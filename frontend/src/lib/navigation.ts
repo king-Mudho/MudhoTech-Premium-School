@@ -1,0 +1,217 @@
+/**
+ * Navigation as DATA, not markup.
+ *
+ * The legacy sidebar was 1,826 lines of hand-written PHP with permission
+ * conditionals inline (CURRENT_UI_UX_AUDIT U7). Because the menu and the
+ * endpoints checked different codes, users saw items they could never open.
+ *
+ * Here every item declares the module code the API itself enforces, so menu
+ * visibility and access can never drift apart.
+ *
+ * Modules not yet built are marked `planned` — they render disabled with a
+ * "Coming soon" hint rather than 404ing, so the roadmap is visible without
+ * pretending functionality exists.
+ */
+
+import type { LucideIcon } from "lucide-react";
+import {
+  Banknote,
+  BookOpen,
+  Bus,
+  BriefcaseBusiness,
+  Calculator,
+  ClipboardCheck,
+  FileBadge,
+  GraduationCap,
+  HeartPulse,
+  Home,
+  LifeBuoy,
+  Package,
+  Settings,
+  Shield,
+  Shirt,
+  Trophy,
+  Users,
+} from "lucide-react";
+
+export interface NavItem {
+  label: string;
+  href: string;
+  /** Permission module code — the same code the API enforces. */
+  module?: string;
+  planned?: boolean;
+}
+
+export interface NavSection {
+  label: string;
+  icon: LucideIcon;
+  /** Permission group used to decide whether the whole section is visible. */
+  group?: string;
+  items: NavItem[];
+}
+
+export const NAVIGATION: NavSection[] = [
+  {
+    label: "Dashboard",
+    icon: Home,
+    items: [{ label: "Overview", href: "/dashboard" }],
+  },
+  {
+    label: "Help Desk",
+    icon: LifeBuoy,
+    group: "helpdesk",
+    items: [
+      { label: "Admission Enquiries", href: "/helpdesk/enquiries", module: "helpdesk.enquiry", planned: true },
+      { label: "Visitor Book", href: "/helpdesk/visitors", module: "helpdesk.visitor", planned: true },
+      { label: "Phone Call Log", href: "/helpdesk/calls", module: "helpdesk.call_log", planned: true },
+      { label: "Postal", href: "/helpdesk/postal", module: "helpdesk.postal", planned: true },
+      { label: "Complaints", href: "/helpdesk/complaints", module: "helpdesk.complaint", planned: true },
+    ],
+  },
+  {
+    label: "Learners",
+    icon: Users,
+    group: "learners",
+    items: [
+      { label: "All Learners", href: "/learners", module: "learners.learner", planned: true },
+      { label: "Guardians", href: "/learners/guardians", module: "learners.guardian", planned: true },
+      { label: "Enrolment", href: "/learners/enrolment", module: "learners.enrolment", planned: true },
+    ],
+  },
+  {
+    label: "Academics",
+    icon: GraduationCap,
+    group: "academics",
+    items: [
+      { label: "Class Levels", href: "/academics/classes", module: "academics.class_level", planned: true },
+      { label: "Subjects", href: "/academics/subjects", module: "academics.subject", planned: true },
+      { label: "Timetable", href: "/academics/timetable", module: "academics.timetable", planned: true },
+    ],
+  },
+  {
+    label: "Attendance",
+    icon: ClipboardCheck,
+    group: "attendance",
+    items: [
+      { label: "Learner Attendance", href: "/attendance/learners", module: "attendance.learner", planned: true },
+      { label: "Staff Attendance", href: "/attendance/staff", module: "attendance.staff", planned: true },
+    ],
+  },
+  {
+    label: "Examinations",
+    icon: FileBadge,
+    group: "examinations",
+    items: [
+      { label: "Exams", href: "/examinations/exams", module: "examinations.exam", planned: true },
+      { label: "Marks Register", href: "/examinations/marks", module: "examinations.mark", planned: true },
+      { label: "Report Cards", href: "/examinations/report-cards", module: "examinations.report_card", planned: true },
+    ],
+  },
+  {
+    label: "Billing",
+    icon: Banknote,
+    group: "billing",
+    items: [
+      { label: "Fee Structure", href: "/billing/fee-structure", module: "billing.fee_structure", planned: true },
+      { label: "Invoices", href: "/billing/invoices", module: "billing.invoice", planned: true },
+      { label: "Payments", href: "/billing/payments", module: "billing.payment", planned: true },
+      { label: "Statements", href: "/billing/statements", module: "billing.statement", planned: true },
+    ],
+  },
+  {
+    label: "Finance",
+    icon: Calculator,
+    group: "finance",
+    items: [
+      { label: "Chart of Accounts", href: "/finance/accounts", module: "finance.account", planned: true },
+      { label: "Journals", href: "/finance/journals", module: "finance.journal", planned: true },
+      { label: "Cash Book", href: "/finance/cashbook", module: "finance.cashbook", planned: true },
+      { label: "Bank Reconciliation", href: "/finance/bank-reconciliation", module: "finance.bank_reconciliation", planned: true },
+      { label: "Statements", href: "/finance/statements", module: "finance.statement", planned: true },
+    ],
+  },
+  {
+    label: "Staff & Payroll",
+    icon: BriefcaseBusiness,
+    group: "payroll",
+    items: [
+      { label: "Staff", href: "/staff", module: "staff.profile", planned: true },
+      { label: "Payslips", href: "/payroll/payslips", module: "payroll.payslip", planned: true },
+      { label: "Leave", href: "/payroll/leave", module: "payroll.leave", planned: true },
+    ],
+  },
+  {
+    label: "Library",
+    icon: BookOpen,
+    group: "library",
+    items: [
+      { label: "Books", href: "/library/books", module: "library.book", planned: true },
+      { label: "Issue & Return", href: "/library/issues", module: "library.issue", planned: true },
+    ],
+  },
+  {
+    label: "Inventory",
+    icon: Package,
+    group: "inventory",
+    items: [
+      { label: "Items", href: "/inventory/items", module: "inventory.item", planned: true },
+      { label: "Stock", href: "/inventory/stock", module: "inventory.stock", planned: true },
+    ],
+  },
+  {
+    label: "Uniforms",
+    icon: Shirt,
+    group: "uniforms",
+    items: [
+      { label: "Point of Sale", href: "/uniforms/pos", module: "uniforms.pos", planned: true },
+      { label: "Stock", href: "/uniforms/stock", module: "uniforms.stock", planned: true },
+    ],
+  },
+  {
+    label: "Transport",
+    icon: Bus,
+    group: "transport",
+    items: [
+      { label: "Routes", href: "/transport/routes", module: "transport.route", planned: true },
+      { label: "Vehicles", href: "/transport/vehicles", module: "transport.vehicle", planned: true },
+    ],
+  },
+  {
+    label: "Medical",
+    icon: HeartPulse,
+    group: "medical",
+    items: [
+      // Sensitive. In MKS this was gated on the Academics `class` permission.
+      { label: "Medical Records", href: "/medical/records", module: "medical.record", planned: true },
+    ],
+  },
+  {
+    label: "Sport",
+    icon: Trophy,
+    group: "sport",
+    items: [
+      { label: "Teams", href: "/sport/teams", module: "sport.team", planned: true },
+    ],
+  },
+  {
+    label: "Administration",
+    icon: Shield,
+    group: "administration",
+    items: [
+      { label: "Roles & Permissions", href: "/admin/roles", module: "administration.role" },
+      { label: "Users", href: "/admin/users", module: "administration.user", planned: true },
+      { label: "Audit Log", href: "/admin/audit-log", module: "administration.audit_log", planned: true },
+    ],
+  },
+  {
+    label: "Settings",
+    icon: Settings,
+    items: [
+      { label: "School Profile", href: "/settings/school", module: "administration.school" },
+      { label: "Academic Years & Terms", href: "/settings/academic", module: "administration.academic_year" },
+      { label: "Grading Scales", href: "/settings/grading", module: "administration.grade_scale" },
+      { label: "Currencies", href: "/settings/currencies", module: "administration.currency" },
+      { label: "Document Numbering", href: "/settings/numbering", module: "administration.numbering" },
+    ],
+  },
+];

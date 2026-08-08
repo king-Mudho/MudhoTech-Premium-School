@@ -1,0 +1,397 @@
+"""
+Seed the permission catalogue, the role matrix and baseline settings.
+
+Idempotent — safe to re-run.
+
+The permission catalogue is derived from the module inventory in
+docs/MASTER_BLUEPRINT.md §3, NOT from the legacy tables. In MKS, 47 controllers
+borrowed the Academics `class` permission because they had none of their own, 7
+permission codes were checked in code but absent from the database, and 22 were
+defined but never checked. Every module here owns its codenames.
+
+Role assignments implement the target matrix in Blueprint §4.5, including the
+owner decision (OQ-1) that Teacher, Accountant and Librarian are real working
+roles — they hold zero permissions in the legacy database.
+"""
+
+from datetime import date
+
+from django.core.management.base import BaseCommand
+from django.db import transaction
+
+from apps.accounts.models import (
+    PermissionGroup,
+    PermissionModule,
+    Role,
+    RolePermission,
+)
+from apps.schoolsettings.models import Currency, NumberSequence, School
+
+# group code -> (name, sequence, [(module code, name, supports_approve)])
+CATALOGUE = {
+    "administration": ("Administration", 10, [
+        ("administration.school", "School Profile", False),
+        ("administration.academic_year", "Academic Years", False),
+        ("administration.academic_term", "Academic Terms", False),
+        ("administration.grade_scale", "Grading Scales", False),
+        ("administration.currency", "Currencies", False),
+        ("administration.numbering", "Document Numbering", False),
+        ("administration.role", "Roles & Permissions", False),
+        ("administration.user", "User Accounts", False),
+        ("administration.audit_log", "Audit Log", False),
+        ("administration.backup", "Backup & Restore", True),
+    ]),
+    "academics": ("Academics", 20, [
+        ("academics.class_level", "Class Levels", False),
+        ("academics.section", "Sections", False),
+        ("academics.subject", "Subjects", False),
+        ("academics.subject_allocation", "Subject Allocation", False),
+        ("academics.class_teacher", "Class Teachers", False),
+        ("academics.timetable", "Timetable", False),
+        ("academics.promotion", "Learner Promotion", True),
+    ]),
+    "learners": ("Learner Information", 30, [
+        ("learners.learner", "Learners", False),
+        ("learners.guardian", "Guardians", False),
+        ("learners.enrolment", "Enrolment", False),
+        ("learners.document", "Learner Documents", False),
+        ("learners.category", "Categories & Houses", False),
+        ("learners.transfer", "Learner Transfer", True),
+        ("learners.report", "Learner Reports", False),
+    ]),
+    "staff": ("Staff", 40, [
+        ("staff.profile", "Staff Profiles", False),
+        ("staff.department", "Departments", False),
+        ("staff.designation", "Designations", False),
+    ]),
+    "attendance": ("Attendance", 50, [
+        ("attendance.learner", "Learner Attendance", False),
+        ("attendance.staff", "Staff Attendance", False),
+        ("attendance.report", "Attendance Reports", False),
+    ]),
+    "examinations": ("Examinations", 60, [
+        ("examinations.exam", "Exams", False),
+        ("examinations.schedule", "Exam Schedules", False),
+        ("examinations.mark", "Marks Register", False),
+        ("examinations.report_card", "Report Cards", True),
+    ]),
+    "homework": ("Homework", 70, [
+        ("homework.assignment", "Homework", False),
+        ("homework.evaluation", "Homework Evaluation", False),
+    ]),
+    "billing": ("Billing", 80, [
+        ("billing.fee_structure", "Fee Structure", False),
+        ("billing.invoice", "Invoices", True),
+        ("billing.payment", "Payments", False),
+        ("billing.discount", "Discounts", True),
+        ("billing.statement", "Statements", False),
+        ("billing.report", "Billing Reports", False),
+    ]),
+    "finance": ("Finance", 90, [
+        ("finance.account", "Chart of Accounts", False),
+        ("finance.journal", "Journal Entries", True),
+        ("finance.cashbook", "Cash Book", False),
+        ("finance.bank_reconciliation", "Bank Reconciliation", True),
+        ("finance.statement", "Financial Statements", False),
+    ]),
+    "fixedassets": ("Fixed Assets", 100, [
+        ("fixedassets.asset", "Assets", False),
+        ("fixedassets.depreciation", "Depreciation", True),
+    ]),
+    "partners": ("Customers & Suppliers", 110, [
+        ("partners.customer", "Customers", False),
+        ("partners.supplier", "Suppliers", False),
+        ("partners.invoice", "Partner Invoices", True),
+        ("partners.mv_expense", "Motor Vehicle Expenses", False),
+    ]),
+    "payroll": ("Payroll", 120, [
+        ("payroll.salary_structure", "Salary Structures", False),
+        ("payroll.payslip", "Payslips", True),
+        ("payroll.leave", "Leave Requests", True),
+        ("payroll.leave_type", "Leave Types", False),
+    ]),
+    "library": ("Library", 130, [
+        ("library.book", "Books", False),
+        ("library.issue", "Issue & Return", False),
+        ("library.member", "Members", False),
+    ]),
+    "inventory": ("Inventory", 140, [
+        ("inventory.item", "Items", False),
+        ("inventory.stock", "Stock", False),
+        ("inventory.store", "Stores", False),
+        ("inventory.issue", "Item Issue", False),
+    ]),
+    "uniforms": ("Uniforms", 150, [
+        ("uniforms.item", "Uniform Items", False),
+        ("uniforms.pos", "Point of Sale", False),
+        ("uniforms.receipting", "Receipting", False),
+        ("uniforms.stock", "Uniform Stock", False),
+        ("uniforms.statement", "Uniform Statements", False),
+    ]),
+    "dormitory": ("Dormitory", 160, [
+        ("dormitory.hostel", "Hostels", False),
+        ("dormitory.room", "Rooms", False),
+        ("dormitory.allocation", "Room Allocation", False),
+    ]),
+    "transport": ("Transport", 170, [
+        ("transport.route", "Routes", False),
+        ("transport.vehicle", "Vehicles", False),
+        ("transport.allocation", "Vehicle Allocation", False),
+    ]),
+    "medical": ("Medical", 180, [
+        # Sensitive. In MKS these were gated on the Academics `class` permission.
+        ("medical.record", "Medical Records", False),
+        ("medical.allergy", "Allergies", False),
+    ]),
+    "sport": ("Sport", 190, [
+        ("sport.sport", "Sports", False),
+        ("sport.team", "Teams", False),
+        ("sport.membership", "Team Membership", False),
+    ]),
+    "discipline": ("Discipline", 200, [
+        ("discipline.incident", "Incidents", True),
+        ("discipline.incident_type", "Incident Types", False),
+    ]),
+    "certificates": ("Certificates", 210, [
+        ("certificates.certificate", "Certificates", False),
+        ("certificates.id_card", "ID Cards", False),
+    ]),
+    "helpdesk": ("Help Desk", 220, [
+        ("helpdesk.enquiry", "Admission Enquiries", False),
+        ("helpdesk.visitor", "Visitor Book", False),
+        ("helpdesk.call_log", "Phone Call Log", False),
+        ("helpdesk.postal", "Postal Dispatch & Receive", False),
+        ("helpdesk.complaint", "Complaints", False),
+        ("helpdesk.setup", "Help Desk Setup", False),
+    ]),
+    "downloads": ("Download Center", 230, [
+        ("downloads.content", "Content", False),
+    ]),
+    "messaging": ("Messaging", 240, [
+        ("messaging.notice", "Notice Board", False),
+        ("messaging.broadcast", "Email & SMS", True),
+    ]),
+    "reporting": ("Reports", 250, [
+        ("reporting.general", "General Reports", False),
+        ("reporting.financial", "Financial Reports", False),
+        ("reporting.bi", "BI Dashboards", False),
+    ]),
+}
+
+FULL = ("view", "add", "change", "delete", "approve")
+RW = ("view", "add", "change")
+RO = ("view",)
+
+# role code -> (name, is_system, is_superuser_role, {module or group prefix: actions})
+ROLES = {
+    "super_admin": ("Super Admin", True, True, {}),
+    "admin": ("Admin", True, False, {
+        "administration.*": RW,
+        "academics.*": FULL,
+        "learners.*": FULL,
+        "staff.*": FULL,
+        "attendance.*": FULL,
+        "examinations.*": FULL,
+        "homework.*": FULL,
+        "billing.*": FULL,
+        "finance.*": RW,
+        "fixedassets.*": RW,
+        "partners.*": RW,
+        "payroll.*": RW,
+        "library.*": FULL,
+        "inventory.*": FULL,
+        "uniforms.*": FULL,
+        "dormitory.*": FULL,
+        "transport.*": FULL,
+        "medical.*": RO,
+        "sport.*": FULL,
+        "discipline.*": FULL,
+        "certificates.*": FULL,
+        "helpdesk.*": FULL,
+        "downloads.*": FULL,
+        "messaging.*": FULL,
+        "reporting.*": RO,
+    }),
+    # OQ-1: a real role. Zero permissions in the legacy DB.
+    "teacher": ("Teacher", True, False, {
+        "academics.subject": RO,
+        "academics.timetable": RO,
+        "learners.learner": RO,
+        "attendance.learner": RW,
+        "attendance.report": RO,
+        "examinations.exam": RO,
+        "examinations.schedule": RO,
+        "examinations.mark": RW,
+        "examinations.report_card": RO,
+        "homework.*": RW,
+        "discipline.incident": ("view", "add"),
+        "medical.record": RO,
+    }),
+    # OQ-1: a real role. Gets the finance access MKS accidentally denied it.
+    "accountant": ("Accountant", True, False, {
+        "learners.learner": RO,
+        "billing.*": FULL,
+        "finance.*": FULL,
+        "fixedassets.*": RW,
+        "partners.*": FULL,
+        "payroll.payslip": RO,
+        "reporting.financial": RO,
+        "reporting.general": RO,
+        "administration.numbering": RO,
+        "administration.currency": RO,
+    }),
+    # OQ-1: a real role.
+    "librarian": ("Librarian", True, False, {
+        "library.*": FULL,
+        "learners.learner": RO,
+        "staff.profile": RO,
+    }),
+    "cashier": ("Cashier", True, False, {
+        "learners.learner": RO,
+        "billing.invoice": RO,
+        "billing.payment": ("view", "add"),
+        "billing.statement": RO,
+        # MKS granted Cashier uniform permissions that had no effect, because the
+        # controllers checked `class` instead. Here the grant actually works.
+        "uniforms.pos": ("view", "add"),
+        "uniforms.receipting": RW,
+        "uniforms.statement": RO,
+        "uniforms.stock": RO,
+        # MKS locked Cashier out of the Cash Book entirely (Blueprint §4.3).
+        "finance.cashbook": RW,
+        "helpdesk.*": RW,
+    }),
+    "hr_officer": ("HR Officer", True, False, {
+        "staff.*": FULL,
+        "attendance.staff": FULL,
+        "attendance.report": RO,
+        "payroll.*": FULL,
+    }),
+}
+
+SEQUENCES = [
+    ("fee_receipt", "Fee Receipt Number", "REC", 6),
+    ("fee_invoice", "Fee Invoice Number", "INV", 6),
+    ("payslip", "Payslip Number", "PSL", 6),
+    ("journal_entry", "Journal Entry Number", "JNL", 6),
+    ("uniform_receipt", "Uniform Receipt Number", "UNI", 6),
+]
+
+CURRENCIES = [
+    ("USD", "United States Dollar", "$", 2, True),
+    ("ZWG", "Zimbabwe Gold", "ZiG", 2, False),
+]
+
+
+class Command(BaseCommand):
+    help = "Seed permission catalogue, roles, and baseline settings (idempotent)."
+
+    @transaction.atomic
+    def handle(self, *args, **options):
+        modules_by_code = self._seed_catalogue()
+        self._seed_roles(modules_by_code)
+        self._seed_settings()
+        self.stdout.write(self.style.SUCCESS("Foundation seed complete."))
+
+    def _seed_catalogue(self):
+        modules_by_code = {}
+        for group_code, (group_name, sequence, modules) in CATALOGUE.items():
+            group, _ = PermissionGroup.objects.update_or_create(
+                code=group_code,
+                defaults={"name": group_name, "sequence": sequence, "is_active": True},
+            )
+            for index, (code, name, approves) in enumerate(modules):
+                module, _ = PermissionModule.objects.update_or_create(
+                    code=code,
+                    defaults={
+                        "group": group,
+                        "name": name,
+                        "sequence": index * 10,
+                        "supports_approve": approves,
+                        "is_active": True,
+                    },
+                )
+                modules_by_code[code] = module
+        self.stdout.write(
+            f"  permission catalogue: {len(CATALOGUE)} groups, "
+            f"{len(modules_by_code)} modules"
+        )
+        return modules_by_code
+
+    def _resolve(self, pattern, modules_by_code):
+        if pattern.endswith(".*"):
+            prefix = pattern[:-1]
+            return [m for code, m in modules_by_code.items() if code.startswith(prefix)]
+        module = modules_by_code.get(pattern)
+        return [module] if module else []
+
+    def _seed_roles(self, modules_by_code):
+        for code, (name, is_system, is_super, grants) in ROLES.items():
+            role, _ = Role.objects.update_or_create(
+                code=code,
+                defaults={
+                    "name": name,
+                    "is_system": is_system,
+                    "is_superuser_role": is_super,
+                    "is_active": True,
+                },
+            )
+            if is_super:
+                # Resolved dynamically in User.get_permission_map().
+                continue
+
+            wanted = {}
+            for pattern, actions in grants.items():
+                for module in self._resolve(pattern, modules_by_code):
+                    current = wanted.setdefault(module.id, set())
+                    current.update(actions)
+
+            for module_id, actions in wanted.items():
+                module = next(
+                    m for m in modules_by_code.values() if m.id == module_id
+                )
+                RolePermission.objects.update_or_create(
+                    role=role,
+                    module=module,
+                    defaults={
+                        "can_view": "view" in actions,
+                        "can_add": "add" in actions,
+                        "can_change": "change" in actions,
+                        "can_delete": "delete" in actions,
+                        # Only meaningful where the module supports it.
+                        "can_approve": "approve" in actions and module.supports_approve,
+                    },
+                )
+            self.stdout.write(f"  role {code}: {len(wanted)} module grants")
+
+    def _seed_settings(self):
+        base = None
+        for code, name, symbol, dp, is_base in CURRENCIES:
+            currency, _ = Currency.objects.update_or_create(
+                code=code,
+                defaults={
+                    "name": name,
+                    "symbol": symbol,
+                    "decimal_places": dp,
+                    "is_base": is_base,
+                    "is_active": True,
+                },
+            )
+            if is_base:
+                base = currency
+
+        school = School.load()
+        if not school.base_currency_id and base:
+            school.base_currency = base
+            school.save(update_fields=["base_currency", "updated_at"])
+
+        for key, name, prefix, padding in SEQUENCES:
+            NumberSequence.objects.get_or_create(
+                key=key,
+                defaults={"name": name, "prefix": prefix, "padding": padding},
+            )
+
+        self.stdout.write(
+            f"  settings: {len(CURRENCIES)} currencies, "
+            f"{len(SEQUENCES)} number sequences, school profile ready"
+        )

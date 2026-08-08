@@ -1,0 +1,64 @@
+"""Core primitives: money, error envelope, Celery wiring."""
+
+from decimal import Decimal
+
+import pytest
+from django.urls import reverse
+from rest_framework.test import APIClient
+
+from apps.core.fields import MONEY_DECIMAL_PLACES, MONEY_MAX_DIGITS, MoneyField
+
+
+def test_money_field_is_decimal_18_4():
+    """
+    BR-FIN-001..004 / BR-PAY-001: legacy money was int(11) for payroll, float for
+    fees, and varchar for the general ledger. Everything here is NUMERIC(18,4).
+    """
+    field = MoneyField()
+    assert field.max_digits == MONEY_MAX_DIGITS == 18
+    assert field.decimal_places == MONEY_DECIMAL_PLACES == 4
+
+
+def test_money_field_default_is_decimal_not_float():
+    field = MoneyField()
+    assert isinstance(field.default, Decimal)
+    assert not isinstance(field.default, float)
+
+
+def test_money_field_deconstructs_cleanly_for_migrations():
+    name, path, args, kwargs = MoneyField().deconstruct()
+    assert "max_digits" not in kwargs
+    assert "decimal_places" not in kwargs
+
+
+@pytest.mark.django_db
+def test_health_endpoint_reports_dependencies():
+    response = APIClient().get(reverse("v1:core:health"))
+    assert response.status_code in (200, 503)
+    assert set(response.data["checks"]) == {"database", "redis"}
+
+
+@pytest.mark.django_db
+def test_error_envelope_shape_on_validation_failure():
+    """
+    One envelope everywhere. MKS used three different key names ("error", "msg",
+    "message") and returned validation messages as pre-rendered HTML.
+    """
+    response = APIClient().post(reverse("v1:accounts:login"), {}, format="json")
+    assert response.status_code == 400
+    assert response.data["error"]["code"] == "validation_error"
+    assert "username" in response.data["error"]["details"]
+    # Plain strings, not HTML.
+    assert "<p>" not in response.data["error"]["details"]["username"][0]
+
+
+@pytest.mark.django_db
+def test_celery_ping_task_runs():
+    """
+    Foundation DoD: Celery is wired. Under the testing settings this runs eagerly;
+    the worker path is verified separately against the real Redis broker.
+    """
+    from apps.core.tasks import ping
+
+    result = ping.delay()
+    assert result.get(timeout=10)["pong"] is True

@@ -1,0 +1,127 @@
+from rest_framework import serializers
+
+from .models import (
+    AcademicTerm,
+    AcademicYear,
+    Currency,
+    GradeBand,
+    GradeScale,
+    NumberSequence,
+    School,
+)
+
+
+class ValidatedModelSerializer(serializers.ModelSerializer):
+    """Runs Model.clean() so DB-level business rules surface as field errors."""
+
+    def validate(self, attrs):
+        instance = self.instance
+        if instance is None:
+            instance = self.Meta.model(**attrs)
+        else:
+            for field, value in attrs.items():
+                setattr(instance, field, value)
+        instance.full_clean(exclude=self._excluded_clean_fields())
+        return attrs
+
+    def _excluded_clean_fields(self):
+        # Skip fields the serializer does not manage (audit FKs etc.).
+        managed = set(self.fields)
+        return [
+            f.name
+            for f in self.Meta.model._meta.fields
+            if f.name not in managed and f.name != "id"
+        ]
+
+
+class CurrencySerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Currency
+        fields = ("id", "code", "name", "symbol", "decimal_places", "is_base", "is_active")
+
+
+class SchoolSerializer(serializers.ModelSerializer):
+    base_currency_code = serializers.CharField(
+        source="base_currency.code", read_only=True
+    )
+
+    class Meta:
+        model = School
+        fields = (
+            "id",
+            "name",
+            "short_name",
+            "email",
+            "phone",
+            "address",
+            "website",
+            "logo",
+            "base_currency",
+            "base_currency_code",
+            "timezone_name",
+            "date_format",
+        )
+
+
+class AcademicTermSerializer(ValidatedModelSerializer):
+    year_name = serializers.CharField(source="year.name", read_only=True)
+
+    class Meta:
+        model = AcademicTerm
+        fields = (
+            "id",
+            "year",
+            "year_name",
+            "name",
+            "sequence",
+            "start_date",
+            "end_date",
+            "is_current",
+        )
+
+
+class AcademicYearSerializer(ValidatedModelSerializer):
+    terms = AcademicTermSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = AcademicYear
+        fields = ("id", "name", "start_date", "end_date", "is_current", "terms")
+
+
+class GradeBandSerializer(ValidatedModelSerializer):
+    class Meta:
+        model = GradeBand
+        fields = (
+            "id",
+            "scale",
+            "name",
+            "description",
+            "mark_from",
+            "mark_to",
+            "points",
+        )
+
+
+class GradeScaleSerializer(serializers.ModelSerializer):
+    bands = GradeBandSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = GradeScale
+        fields = ("id", "name", "description", "is_default", "is_active", "bands")
+
+
+class NumberSequenceSerializer(serializers.ModelSerializer):
+    next_number_preview = serializers.CharField(source="peek", read_only=True)
+
+    class Meta:
+        model = NumberSequence
+        fields = (
+            "id",
+            "key",
+            "name",
+            "prefix",
+            "padding",
+            "next_value",
+            "next_number_preview",
+        )
+        read_only_fields = ("key",)
