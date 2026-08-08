@@ -285,6 +285,18 @@ SEQUENCES = [
     ("uniform_receipt", "Uniform Receipt Number", "UNI", 6),
 ]
 
+# (code, name, short_code, applies_to, counts_as_absence, excluded_from_rate, seq)
+# BR-ATT-001: legacy stored raw HTML in `key_value`, e.g.
+# '<b class="text text-success">P</b>'. Short codes here are plain text.
+ATTENDANCE_TYPES = [
+    ("present", "Present", "P", "both", False, False, 10),
+    ("absent", "Absent", "A", "both", True, False, 20),
+    ("late", "Late", "L", "both", False, False, 30),
+    ("late_excused", "Late with excuse", "E", "learner", False, False, 40),
+    ("half_day", "Half day", "H", "both", False, False, 50),
+    ("holiday", "Holiday", "X", "both", False, True, 60),
+]
+
 CURRENCIES = [
     ("USD", "United States Dollar", "$", 2, True),
     ("ZWG", "Zimbabwe Gold", "ZiG", 2, False),
@@ -393,6 +405,22 @@ class Command(BaseCommand):
             school.base_currency = base
             school.save(update_fields=["base_currency", "updated_at"])
 
+        from apps.attendance.models import AttendanceType
+
+        for code, name, short, applies, absent, excluded, seq in ATTENDANCE_TYPES:
+            AttendanceType.objects.update_or_create(
+                code=code,
+                defaults={
+                    "name": name,
+                    "short_code": short,
+                    "applies_to": applies,
+                    "counts_as_absence": absent,
+                    "is_excluded_from_rate": excluded,
+                    "sequence": seq,
+                    "is_active": True,
+                },
+            )
+
         for key, name, prefix, padding in SEQUENCES:
             NumberSequence.objects.get_or_create(
                 key=key,
@@ -401,5 +429,6 @@ class Command(BaseCommand):
 
         self.stdout.write(
             f"  settings: {len(CURRENCIES)} currencies, "
-            f"{len(SEQUENCES)} number sequences, school profile ready"
+            f"{len(SEQUENCES)} number sequences, "
+            f"{len(ATTENDANCE_TYPES)} attendance types, school profile ready"
         )

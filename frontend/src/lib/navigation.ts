@@ -93,7 +93,8 @@ export const NAVIGATION: NavSection[] = [
     icon: ClipboardCheck,
     group: "attendance",
     items: [
-      { label: "Learner Attendance", href: "/attendance/learners", module: "attendance.learner", planned: true },
+      { label: "Learner Attendance", href: "/attendance/learners", module: "attendance.learner" },
+      { label: "Attendance Report", href: "/attendance/report", module: "attendance.report" },
       { label: "Staff Attendance", href: "/attendance/staff", module: "attendance.staff", planned: true },
     ],
   },

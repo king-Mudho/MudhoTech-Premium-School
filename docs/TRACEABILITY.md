@@ -372,3 +372,101 @@ mks/  DB: staff_roles (66 rows in production)
 | `staff.father_name`, `mother_name` | Not used by any staff workflow found in Step 1 |
 | `staff.facebook` / `twitter` / `linkedin` / `instagram` | Social profile columns with no consumer in the legacy UI |
 | `staff.shift`, `staff.location` | Free-text with no lookup or consumer; raise if actually used |
+
+---
+
+## Module 4 — Attendance
+
+**Status:** DONE · **Tests:** 53 module tests (283 suite-wide, all passing)
+
+### Attendance types
+
+```
+mks/  DB: attendence_type *(sic)* · staff_attendance_type
+  → FR-ATT-001  Configurable attendance types
+  → BR-ATT-001  Short codes are plain text                        [Deprecate] ★
+     legacy: `key_value` stored RAW HTML —
+             '<b class="text text-success">P</b>' — so presentation markup
+             lived in a data column: unstylable, untranslatable, and an
+             injection surface
+     → AttendanceType.short_code, validated to reject < and >
+     → PATCH /api/v1/attendance/types/{id}/
+     → test_parity_no_html_in_the_database
+  → One table for both registers                                  [Deprecate]
+     legacy: two tables, identical structure, near-identical rows
+     → test_parity_single_type_table
+  → Behaviour keys off semantic codes, not ids                    [Improve]
+     legacy: `attendence_type_id = 5` hardcoded for Holiday in the controller;
+             the absent id read from config/mailsms.php
+     → AttendanceCode choices + counts_as_absence / is_excluded_from_rate
+     → test_parity_semantic_codes_replace_magic_ids
+```
+
+### Learner register
+
+```
+mks/application/controllers/admin/Stuattendence.php
+mks/application/models/Stuattendence_model.php
+mks/  DB: student_attendences
+  → FR-ATT-002  Take and correct the daily register
+  → BR-ATT-002  One mark per learner per day                      [Improve] ★
+     legacy: NO unique constraint. Insert-vs-update was decided by a hidden
+             `attendendence_id` form field; a stale value or a double submit
+             wrote a second mark, and every count query double-counted it
+     → UniqueConstraint(enrolment, date) + service upsert
+     → POST /api/v1/attendance/register/mark/
+     → frontend/src/features/attendance/register.tsx
+     → test_parity_no_duplicate_marks
+  → BR-ATT-003  Marks must belong to the class being taken        [Improve]
+     legacy: looped whatever enrolment ids the form posted, unchecked
+     → test_parity_cross_class_marking_rejected
+  → BR-ATT-004  Whole-class holiday in one action                 [Preserve+Improve]
+     → POST /api/v1/attendance/register/holiday/
+  → BR-ATT-007  No registers for future dates                     [Improve]
+     legacy: accepted any date the form supplied
+     → test_parity_future_dates_rejected
+  → Register sheet lists marked AND unmarked learners             [Preserve]
+     legacy: LEFT JOIN in searchAttendenceClassSection, as a hand-built SQL
+             string; same behaviour here via the ORM
+     → GET /api/v1/attendance/register/
+```
+
+### Absence notification
+
+```
+mks/application/controllers/admin/Stuattendence.php:102-110
+  → FR-ATT-003  Report newly-absent learners for guardian notification
+  → BR-ATT-006  Corrections count as newly absent                 [Improve] ★
+     legacy: absentees were collected ONLY inside the INSERT branch, so
+             correcting a learner from present to absent notified nobody
+     → mark_learner_register() returns `newly_absent`, comparing against the
+       previous mark
+     → test_parity_correcting_to_absent_now_reports_it
+  → NOTE: dispatch (SMS/email) lands with the Messaging module. The list is
+    returned by the API meanwhile, so nothing is silently dropped.
+```
+
+### Reporting
+
+```
+mks/application/models/Stuattendence_model.php::count_attendance_obj()
+  → FR-ATT-004  Attendance totals, rates and class reports
+  → BR-ATT-005  Holidays excluded from the attendance rate        [Improve]
+     legacy: counted rows per type and nothing more — no rate existed, and no
+             notion that a school closure is not a learner's absence
+     → learner_attendance_summary() / class_attendance_summary()
+     → GET /api/v1/attendance/summary/ · /attendance/report/
+     → CSV via ?export=csv  (NOT ?format= — DRF reserves that for content
+       negotiation and would 404 looking for a renderer)
+     → frontend/src/app/(app)/attendance/report/
+     → test_parity_attendance_rate_is_new
+```
+
+### Not carried forward
+
+| Legacy | Reason |
+|---|---|
+| `attendence_type.key_value` HTML | Presentation in a data column (BR-ATT-001) |
+| `staff_attendance_type` table | Duplicate of `attendence_type` |
+| `student_attendences.is_active` varchar `'yes'/'no'` vs `staff_attendance.is_active` int | Same concept, two types, two tables — both now native booleans on the type |
+| The misspelling `attendence` | Corrected throughout |
