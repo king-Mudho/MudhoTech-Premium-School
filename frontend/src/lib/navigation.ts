@@ -73,7 +73,7 @@ export const NAVIGATION: NavSection[] = [
     icon: Users,
     group: "learners",
     items: [
-      { label: "All Learners", href: "/learners", module: "learners.learner", planned: true },
+      { label: "All Learners", href: "/learners", module: "learners.learner" },
       { label: "Guardians", href: "/learners/guardians", module: "learners.guardian", planned: true },
       { label: "Enrolment", href: "/learners/enrolment", module: "learners.enrolment", planned: true },
     ],

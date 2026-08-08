@@ -1,0 +1,276 @@
+"""Learner API: endpoints, permissions, pagination, CSV export."""
+
+import pytest
+from django.urls import reverse
+
+from apps.learners.models import Enrolment, Guardian, Learner
+from apps.learners.services import enrolment_service
+
+
+@pytest.mark.django_db
+def test_admit_a_learner_allocates_an_admission_number(admin_client):
+    response = admin_client.post(
+        reverse("v1:learners:learner-list"),
+        {"first_name": "Tanaka", "last_name": "Moyo", "gender": "female"},
+        format="json",
+    )
+    assert response.status_code == 201
+    assert response.data["admission_no"].startswith("ADM")
+    assert response.data["username"]  # portal login provisioned
+
+
+@pytest.mark.django_db
+def test_admit_without_a_login(admin_client):
+    response = admin_client.post(
+        reverse("v1:learners:learner-list"),
+        {
+            "first_name": "No",
+            "last_name": "Login",
+            "gender": "male",
+            "create_login": False,
+        },
+        format="json",
+    )
+    assert response.status_code == 201
+    assert response.data["username"] is None
+
+
+@pytest.mark.django_db
+def test_duplicate_admission_number_returns_409(admin_client, learner):
+    response = admin_client.post(
+        reverse("v1:learners:learner-list"),
+        {
+            "admission_no": "ADM00001",
+            "first_name": "Clash",
+            "last_name": "Case",
+            "gender": "male",
+        },
+        format="json",
+    )
+    assert response.status_code == 409
+    assert response.data["error"]["code"] == "admission_no_taken"
+
+
+@pytest.mark.django_db
+def test_learner_list_is_paginated_and_searchable(admin_client, learner):
+    response = admin_client.get(reverse("v1:learners:learner-list"))
+    assert response.status_code == 200
+    for key in ("count", "page", "page_size", "total_pages", "results"):
+        assert key in response.data
+
+    hit = admin_client.get(reverse("v1:learners:learner-list"), {"search": "Tanaka"})
+    assert hit.data["count"] == 1
+
+    miss = admin_client.get(reverse("v1:learners:learner-list"), {"search": "zzzz"})
+    assert miss.data["count"] == 0
+
+
+@pytest.mark.django_db
+def test_learners_can_be_filtered_by_class(admin_client, learner, year, grade4):
+    enrolment_service.enrol(learner=learner, academic_year=year, class_section=grade4)
+    response = admin_client.get(
+        reverse("v1:learners:learner-list"),
+        {"academic_year": year.id, "class_section": grade4.id},
+    )
+    assert response.data["count"] == 1
+
+
+@pytest.mark.django_db
+def test_withdraw_and_reactivate_a_learner(admin_client, learner):
+    url = reverse("v1:learners:learner-set-active", args=[learner.id])
+
+    off = admin_client.post(url, {"is_active": False}, format="json")
+    assert off.status_code == 200
+    assert off.data["is_active"] is False
+    assert off.data["deactivated_on"] is not None
+
+    on = admin_client.post(url, {"is_active": True}, format="json")
+    assert on.data["is_active"] is True
+
+
+@pytest.mark.django_db
+def test_delete_is_a_soft_delete(admin_client, learner):
+    response = admin_client.delete(
+        reverse("v1:learners:learner-detail", args=[learner.id])
+    )
+    assert response.status_code == 204
+    assert not Learner.objects.filter(pk=learner.id).exists()
+    assert Learner.all_objects.filter(pk=learner.id).exists()
+
+
+@pytest.mark.django_db
+def test_link_a_guardian_and_read_siblings(admin_client, learner, guardian, seeded):
+    link = admin_client.post(
+        reverse("v1:learners:learner-add-guardian", args=[learner.id]),
+        {"guardian": guardian.id, "relationship": "mother", "is_primary": True},
+        format="json",
+    )
+    assert link.status_code == 201
+    assert link.data["is_primary"] is True
+
+    sibling = Learner.objects.create(
+        admission_no="ADM00002", first_name="Sib", last_name="Chikwati", gender="male"
+    )
+    admin_client.post(
+        reverse("v1:learners:learner-add-guardian", args=[sibling.id]),
+        {"guardian": guardian.id, "relationship": "mother"},
+        format="json",
+    )
+
+    siblings = admin_client.get(
+        reverse("v1:learners:learner-siblings", args=[learner.id])
+    )
+    assert siblings.status_code == 200
+    assert len(siblings.data) == 1
+    assert siblings.data[0]["admission_no"] == "ADM00002"
+
+
+@pytest.mark.django_db
+def test_linking_the_same_guardian_twice_returns_409(admin_client, learner, guardian):
+    url = reverse("v1:learners:learner-add-guardian", args=[learner.id])
+    admin_client.post(url, {"guardian": guardian.id}, format="json")
+    again = admin_client.post(url, {"guardian": guardian.id}, format="json")
+    assert again.status_code == 409
+    assert again.data["error"]["code"] == "already_linked"
+
+
+@pytest.mark.django_db
+def test_enrolment_conflict_returns_409(admin_client, learner, year, grade4, grade5):
+    url = reverse("v1:learners:enrolment-list")
+    admin_client.post(
+        url,
+        {"learner": learner.id, "academic_year": year.id, "class_section": grade4.id},
+        format="json",
+    )
+    again = admin_client.post(
+        url,
+        {"learner": learner.id, "academic_year": year.id, "class_section": grade5.id},
+        format="json",
+    )
+    assert again.status_code == 409
+    assert again.data["error"]["code"] == "already_enrolled"
+
+
+@pytest.mark.django_db
+def test_class_register_endpoint(admin_client, learner, year, grade4):
+    enrolment_service.enrol(
+        learner=learner, academic_year=year, class_section=grade4, roll_no="01"
+    )
+    response = admin_client.get(
+        reverse("v1:learners:class-register"),
+        {"academic_year": year.id, "class_section": grade4.id},
+    )
+    assert response.status_code == 200
+    assert len(response.data) == 1
+    assert response.data[0]["admission_no"] == "ADM00001"
+
+
+@pytest.mark.django_db
+def test_class_register_requires_parameters(admin_client):
+    response = admin_client.get(reverse("v1:learners:class-register"))
+    assert response.status_code == 400
+    assert response.data["error"]["code"] == "missing_parameter"
+
+
+@pytest.mark.django_db
+def test_promotion_endpoint(admin_client, learner, year, next_year, grade4, grade5):
+    enrolment_service.enrol(learner=learner, academic_year=year, class_section=grade4)
+    response = admin_client.post(
+        reverse("v1:learners:promote"),
+        {
+            "from_year": year.id,
+            "to_year": next_year.id,
+            "mapping": {str(grade4.id): grade5.id},
+        },
+        format="json",
+    )
+    assert response.status_code == 200
+    assert response.data["promoted"] == 1
+    assert Enrolment.objects.filter(learner=learner).count() == 2
+
+
+@pytest.mark.django_db
+def test_promotion_rejects_the_same_year(admin_client, year, grade4, grade5):
+    response = admin_client.post(
+        reverse("v1:learners:promote"),
+        {"from_year": year.id, "to_year": year.id, "mapping": {str(grade4.id): grade5.id}},
+        format="json",
+    )
+    assert response.status_code == 400
+    assert "to_year" in response.data["error"]["details"]
+
+
+@pytest.mark.django_db
+def test_csv_export(admin_client, learner):
+    """Step 6 — legacy offered a CSV export of students."""
+    response = admin_client.get(reverse("v1:learners:learner-export"))
+    assert response.status_code == 200
+    assert response["Content-Type"] == "text/csv"
+    body = response.content.decode()
+    assert "Admission No" in body
+    assert "ADM00001" in body
+    assert "Tanaka" in body
+
+
+@pytest.mark.django_db
+def test_summary_endpoint(admin_client, learner, guardian):
+    response = admin_client.get(reverse("v1:learners:summary"))
+    assert response.status_code == 200
+    assert response.data["total"] == 1
+    assert response.data["active"] == 1
+    assert response.data["guardians"] == 1
+
+
+# ---------------------------------------------------------------- permissions
+
+
+@pytest.mark.django_db
+def test_teacher_can_read_learners_but_not_create(teacher_client, learner):
+    assert teacher_client.get(reverse("v1:learners:learner-list")).status_code == 200
+
+    response = teacher_client.post(
+        reverse("v1:learners:learner-list"),
+        {"first_name": "No", "last_name": "Way", "gender": "male"},
+        format="json",
+    )
+    assert response.status_code == 403
+    assert response.data["error"]["code"] == "permission_denied"
+
+
+@pytest.mark.django_db
+def test_teacher_cannot_promote(teacher_client, year, next_year, grade4, grade5):
+    """Promotion is an approval-grade action on academics.promotion."""
+    response = teacher_client.post(
+        reverse("v1:learners:promote"),
+        {
+            "from_year": year.id,
+            "to_year": next_year.id,
+            "mapping": {str(grade4.id): grade5.id},
+        },
+        format="json",
+    )
+    assert response.status_code == 403
+
+
+@pytest.mark.django_db
+def test_librarian_can_read_learners(db, seeded, learner):
+    """The librarian needs to look up who is borrowing a book."""
+    from rest_framework.test import APIClient
+
+    from apps.accounts.models import Role, User
+
+    user = User.objects.create_user(username="lib", password="x")
+    user.roles.add(Role.objects.get(code="librarian"))
+    client = APIClient()
+    client.force_authenticate(user=user)
+
+    assert client.get(reverse("v1:learners:learner-list")).status_code == 200
+
+
+@pytest.mark.django_db
+def test_anonymous_access_is_refused():
+    from rest_framework.test import APIClient
+
+    response = APIClient().get(reverse("v1:learners:learner-list"))
+    assert response.status_code in (401, 403)
+    assert "error" in response.data

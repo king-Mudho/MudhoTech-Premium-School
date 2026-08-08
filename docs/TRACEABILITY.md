@@ -162,4 +162,128 @@ mks/  DB: timetables (day_name varchar, start_time varchar, end_time varchar)
 |---|---|
 | `Class_model::get()` role-id branching | Replaced by data-driven `own_class_sections()` (BR-ACAD-009) |
 | `timetables.day_name` varchar | Replaced by `DayOfWeek` integer choices |
-| `academics.promotion` permission | Deferred to Module 2 (Learners) — promotion moves enrolment records, which do not exist yet |
+| `academics.promotion` permission | Deferred to Module 2 (Learners) — **now delivered there** |
+
+---
+
+## Module 2 — Learner Information
+
+**Status:** DONE · **Tests:** 68 module tests (178 suite-wide, all passing)
+
+### Learners & admission
+
+```
+mks/application/controllers/Student.php
+mks/application/models/Student_model.php
+mks/  DB: students (57 columns)
+  → FR-LRN-001  Admit and maintain learners
+  → BR-LRN-001  Admission number unique, optionally auto-allocated  [Preserve+Improve]
+     legacy: is_unique[students.admission_no] in the FORM only — no index, so
+             two concurrent admissions could take the same number
+     → Learner.admission_no unique=True
+     → admission_service.allocate_admission_no() via NumberSequence "admission_no"
+     → POST /api/v1/learners/learners/  (admission_no optional)
+     → frontend/src/features/learners/admit-learner-dialog.tsx
+     → test_admission_number_is_unique_at_the_database
+     → test_admission_number_is_allocated_from_a_sequence
+  → BR-LRN-002  Portal passwords are hashed                         [Deprecate]
+     legacy: 6-char random password stored PLAINTEXT in users.password —
+             varchar(50), too short to hold a bcrypt hash
+     → admission_service._provision_login(), must_change_password=True
+     → test_learner_login_password_is_hashed
+     → test_parity_passwords_are_never_plaintext
+  → BR-LRN-007  Withdraw a learner                                  [Preserve+Improve]
+     legacy: is_active='no' + disable_at, but the users row stayed ACTIVE
+     → admission_service.set_learner_active() disables the login too
+     → POST /api/v1/learners/learners/{id}/set-active/
+     → test_withdrawing_a_learner_also_disables_their_login
+  → BR-LRN-008  Real date types                                     [Deprecate]
+     legacy: dob and admission_date were varchar(100)
+     → DateField
+  → BR-LRN-010  Country-specific fields dropped                     [Deprecate]
+     legacy: rte, cast, adhar_no, samagra_id, ifsc_code — from the Indian
+             codebase this was forked from; meaningless for a Zimbabwean school
+     → test_parity_country_specific_fields_are_not_reproduced
+```
+
+### Guardians & siblings
+
+```
+mks/  DB: students.father_*/mother_*/guardian_* (~15 columns) + users role='parent'
+  → FR-LRN-002  Record guardians and link them to learners
+  → BR-LRN-003  Guardian is a first-class record, M2M to learners   [Improve]
+     legacy: guardian data denormalised onto students; one parent LOGIN per
+             family via students.parent_id; no way to record two contactable
+             parents separately or share a guardian across families
+     → Guardian + LearnerGuardian(relationship, is_primary)
+     → POST /api/v1/learners/learners/{id}/guardians/
+     → test_parity_guardians_are_normalised
+  → BR-LRN-012  Exactly one primary guardian per learner            [Improve]
+     → UniqueConstraint(learner) where is_primary; service demotes the previous
+     → test_only_one_primary_guardian_per_learner
+  → BR-LRN-005  Siblings share a guardian                           [Improve]
+     legacy: derived from students.parent_id, while a `student_sibling` table
+             sat entirely UNUSED — no code references it
+     → Learner.siblings(); GET /api/v1/learners/learners/{id}/siblings/
+     → test_siblings_are_learners_sharing_a_guardian
+     → test_parity_student_sibling_table_is_not_reproduced
+```
+
+### Enrolment, transfer & promotion
+
+```
+mks/  DB: student_session (session_id, student_id, class_id, section_id,
+                           transport_fees float, fees_discount float)
+mks/application/controllers/admin/Stdtransfer.php
+  → FR-LRN-003  Place learners in classes, per year
+  → BR-LRN-006  Enrolment is the year-scoped placement record       [Preserve]
+     → Enrolment(learner, academic_year, class_section, roll_no)
+     → /api/v1/learners/enrolments/ · /learners/class-register/
+     → test_parity_enrolment_is_the_year_scoped_placement_record
+  → BR-LRN-011  One enrolment per learner per year                  [Improve]
+     legacy: no unique constraint — a learner could hold two placements at once
+     → UniqueConstraint(learner, academic_year); service returns 409
+     → test_a_learner_is_enrolled_once_per_year
+  → BR-LRN-009  No money on the placement record                    [Deprecate]
+     legacy: student_session carried transport_fees and fees_discount as FLOATS
+     → moved to Billing; float is never an acceptable money type here
+     → test_parity_money_is_not_stored_on_enrolment
+  → FR-LRN-004  Transfer within a year                              [Preserve]
+     legacy: Stdtransfer.php overwrote class_id/section_id in place
+     → enrolment_service.transfer(); POST /enrolments/{id}/transfer/
+     → test_parity_transfer_updates_placement_in_place
+  → BR-LRN-013  Promotion INSERTS next year; never edits this year  [Improve] ★
+     legacy: promotion UPDATED student_session in place, destroying the previous
+             year's placement — last year's class lists, and every report that
+             joined through them, silently changed
+     → enrolment_service.promote(); POST /api/v1/learners/promote/
+     → gated on academics.promotion + the `approve` action
+     → test_promotion_creates_next_year_and_preserves_history
+     → test_parity_promotion_preserves_history
+  → BR-LRN-014  Only active learners are promoted                   [Improve]
+  → BR-LRN-015  Promotion is idempotent                             [Improve]
+     → test_promotion_is_idempotent · test_inactive_learners_are_not_promoted
+```
+
+### Reports & reference data
+
+```
+mks/application/controllers/Student.php (csv_helper)
+  → FR-LRN-005  Export learners as CSV                              [Preserve]
+     → GET /api/v1/learners/learners/export/ (honours the active filters)
+     → test_csv_export · test_parity_csv_export_exists
+
+mks/  DB: categories · school_houses · student_doc
+  → LearnerCategory · House · LearnerDocument
+  → /api/v1/learners/categories/ · /houses/ · /documents/
+```
+
+### Not carried forward
+
+| Legacy | Reason |
+|---|---|
+| `student_sibling` table | Dead — no code references it (BR-LRN-005) |
+| `users.childs` text list | Denormalised child-id list, written once at creation and never updated when siblings were added; the real lookup used `parent_id` |
+| `students.rte` / `cast` / `adhar_no` / `samagra_id` / `ifsc_code` | Indian-codebase remnants (BR-LRN-010) — **raise with the owner if any were repurposed** |
+| `students.route_id` / `vehroute_id` / `hostel_room_id` | Duplicated on both `students` and `student_session`; these belong to Transport and Dormitory |
+| `student_session.transport_fees` / `fees_discount` | Money on a placement record, stored as float (BR-LRN-009) |

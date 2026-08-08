@@ -10,6 +10,7 @@ api_v1 = [
     path("auth/", include("apps.accounts.urls")),
     path("settings/", include("apps.schoolsettings.urls")),
     path("academics/", include("apps.academics.urls")),
+    path("learners/", include("apps.learners.urls")),
     path("", include("apps.core.urls")),
 ]
 
