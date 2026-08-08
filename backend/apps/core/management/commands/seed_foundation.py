@@ -277,6 +277,7 @@ ROLES = {
 
 SEQUENCES = [
     ("admission_no", "Learner Admission Number", "ADM", 5),
+    ("employee_id", "Staff Employee ID", "EMP", 4),
     ("fee_receipt", "Fee Receipt Number", "REC", 6),
     ("fee_invoice", "Fee Invoice Number", "INV", 6),
     ("payslip", "Payslip Number", "PSL", 6),

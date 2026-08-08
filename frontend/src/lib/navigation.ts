@@ -135,7 +135,7 @@ export const NAVIGATION: NavSection[] = [
     icon: BriefcaseBusiness,
     group: "payroll",
     items: [
-      { label: "Staff", href: "/staff", module: "staff.profile", planned: true },
+      { label: "Staff", href: "/staff", module: "staff.profile" },
       { label: "Payslips", href: "/payroll/payslips", module: "payroll.payslip", planned: true },
       { label: "Leave", href: "/payroll/leave", module: "payroll.leave", planned: true },
     ],

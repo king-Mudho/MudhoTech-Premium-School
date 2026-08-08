@@ -287,3 +287,88 @@ mks/  DB: categories · school_houses · student_doc
 | `students.rte` / `cast` / `adhar_no` / `samagra_id` / `ifsc_code` | Indian-codebase remnants (BR-LRN-010) — **raise with the owner if any were repurposed** |
 | `students.route_id` / `vehroute_id` / `hostel_room_id` | Duplicated on both `students` and `student_session`; these belong to Transport and Dormitory |
 | `student_session.transport_fees` / `fees_discount` | Money on a placement record, stored as float (BR-LRN-009) |
+
+---
+
+## Module 3 — Staff / HR base
+
+**Status:** DONE · **Tests:** 52 module tests (230 suite-wide, all passing)
+
+**Scope:** profiles, departments, designations and role assignment only.
+Payroll, leave and staff attendance are separate roadmap modules.
+
+### Departments & designations
+
+```
+mks/  DB: department (department_name) · staff_designation (designation)
+mks/  DB: fd_department (a SECOND, unrelated department list)
+  → FR-STF-001  Maintain departments and designations
+  → BR-STF-002  Both are real foreign keys                          [Improve] ★
+     legacy: staff.department and staff.designation were varchar(100)
+             holding the lookup id AS A STRING, with no constraint — and the
+             form's placeholder was never excluded, so the literal string
+             'select' was written to the database for several live staff
+     → Department / Designation FKs, null when genuinely unset
+     → /api/v1/hr/departments/ · /hr/designations/
+     → test_parity_department_is_a_real_foreign_key
+     → test_parity_missing_department_is_null_not_a_sentinel
+  → in-use protection: PROTECT + 409 rather than orphaning staff
+     → test_department_in_use_returns_409
+```
+
+### Staff profiles
+
+```
+mks/application/controllers/admin/Staff.php
+mks/application/models/Staff_model.php
+mks/  DB: staff (47 columns)
+  → FR-STF-002  Onboard and maintain staff
+  → BR-STF-001  employee_id unique, optionally auto-allocated       [Preserve+Improve]
+     legacy: UNIQUE KEY employee_id existed (one of the few real constraints),
+             but the value was typed by hand
+     → NumberSequence "employee_id"; POST /api/v1/hr/staff/
+     → test_parity_employee_id_uniqueness_preserved
+  → BR-STF-003  Every staff member has one login account            [Preserve]
+     legacy: staff.password (bcrypt — correct) AND a separate users.user_id
+     → StaffProfile.user OneToOne → accounts.User (user_type='staff')
+  → BR-STF-005  Leaving date is nullable                            [Improve]
+     legacy: date_of_leaving was `date NOT NULL`, so every serving staff member
+             carried MySQL's zero-date '0000-00-00'
+     → test_parity_leaving_date_is_nullable
+  → BR-STF-006  Deactivating disables the login                     [Improve]
+     legacy: flipped staff.is_active but left the account able to sign in
+     → staff_service.set_staff_active(); POST /hr/staff/{id}/set-active/
+     → test_parity_deactivating_also_disables_the_login_is_new
+  → BR-STF-007  Documents are rows, not fixed columns               [Improve]
+     legacy: four FIXED slots — resume, joining_letter, resignation_letter and
+             ONE other_document_name/file pair
+     → StaffDocument; test_parity_documents_are_unlimited
+```
+
+### Roles
+
+```
+mks/application/models/Staff_model.php::checkLogin()
+mks/  DB: staff_roles (66 rows in production)
+  → FR-STF-003  A staff member may hold several roles
+  → BR-STF-004  All roles resolve                                   [Improve] ★
+     legacy: `$record->roles = array($roles[0]->name => $roles[0]->role_id)`
+             — only the FIRST role was ever loaded into the session, silently
+             dropping the rest, despite staff_roles being a real M2M
+     → staff_service.assign_roles(); POST /api/v1/hr/staff/{id}/roles/
+     → frontend/src/app/(app)/staff/[id]/page.tsx  (role checkboxes)
+     → test_staff_can_hold_several_roles — asserts BOTH roles' permissions
+       appear in the resolved map
+     → test_parity_all_roles_resolve
+```
+
+### Not carried forward
+
+| Legacy | Reason |
+|---|---|
+| `staff.basic_salary` (**varchar(200)**), `payscale`, `account_title`, `bank_account_no`, `bank_name`, `bank_branch` | Deferred to **Payroll**, where money is `MoneyField` (BR-STF-008). Modelling them here would repeat the varchar-money mistake |
+| `staff.epf_no`, `staff.ifsc_code` | Indian Employees' Provident Fund and an Indian bank routing code — remnants of the forked codebase (BR-STF-009) |
+| `fd_department` | A second, unrelated department list (Canteen / Computer Science / Sports) alongside `department` (INFANT DEPARTMENT / CLEANING DEPARTMENT). One `Department` model; **if the second list is a genuinely different concept it needs its own name, not a duplicate table** |
+| `staff.father_name`, `mother_name` | Not used by any staff workflow found in Step 1 |
+| `staff.facebook` / `twitter` / `linkedin` / `instagram` | Social profile columns with no consumer in the legacy UI |
+| `staff.shift`, `staff.location` | Free-text with no lookup or consumer; raise if actually used |
