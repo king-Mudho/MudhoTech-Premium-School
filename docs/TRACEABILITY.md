@@ -470,3 +470,90 @@ mks/application/models/Stuattendence_model.php::count_attendance_obj()
 | `staff_attendance_type` table | Duplicate of `attendence_type` |
 | `student_attendences.is_active` varchar `'yes'/'no'` vs `staff_attendance.is_active` int | Same concept, two types, two tables — both now native booleans on the type |
 | The misspelling `attendence` | Corrected throughout |
+
+---
+
+## Module 5 — Homework
+
+**Status:** DONE · **Tests:** 46 module tests (329 suite-wide, all passing)
+
+**Scope note:** legacy homework is *assign + teacher records completion*. There
+is no learner-side submission anywhere in `Homework.php` — `homework_evaluation`
+is the teacher marking each learner Complete/Incomplete. That scope is preserved;
+a submission workflow would be new functionality, not parity.
+
+### Assignment
+
+```
+mks/application/controllers/Homework.php
+mks/application/models/Homework_model.php
+mks/  DB: homework (class_id, section_id, homework_date, submit_date, …)
+  → FR-HW-001  Set homework for a class and subject
+  → BR-HW-001  Homework belongs to an academic year               [Improve] ★
+     legacy: `homework` had class_id and section_id but NO session column, and
+             Homework_model joined student_session on class+section with no
+             session filter — so learners from EVERY past year in that
+             class-section appeared on the evaluation list. The
+             group_by(student_id) hid the duplicate rows without fixing it
+     → Homework.academic_year + evaluation_sheet() scoped to it
+     → test_evaluation_sheet_only_lists_this_years_learners
+     → test_parity_homework_is_year_scoped
+  → BR-HW-002  Due date cannot precede the assigned date          [Improve]
+     legacy: neither date validated; `submit_date` was `date NOT NULL` with no
+             default, so zero-dates were routine
+     → CheckConstraint homework_due_on_or_after_assigned
+     → test_parity_dates_are_validated
+  → BR-HW-006  Subject must be allocated to that class that year  [Improve]
+     legacy: the form listed every subject, so homework could be set for a
+             subject the class is not taught
+     → homework_service.assign_homework() checks SubjectAllocation → 409
+     → frontend subject picker is driven by the same allocations
+     → test_parity_subject_must_be_taught_to_the_class
+  → description is TextField                                      [Improve]
+     legacy: varchar(500), silently truncated under MySQL's non-strict mode
+     → test_parity_description_is_not_length_capped
+```
+
+### Evaluation
+
+```
+mks/  DB: homework_evaluation (homework_id, student_id, date, status varchar(100))
+  → FR-HW-002  Record completion per learner
+  → BR-HW-003  One evaluation per learner per homework            [Improve]
+     legacy: no unique constraint — re-evaluating inserted a second row and the
+             report counted both
+     → UniqueConstraint(homework, enrolment) + service upsert
+     → POST /api/v1/homework/homework/{id}/evaluate/
+     → test_parity_one_evaluation_per_learner
+  → BR-HW-004  Status is a constrained choice                     [Improve]
+     legacy: varchar(100) free text; only 'Complete'/'Incomplete' were ever
+             written, with nothing enforcing it
+     → EvaluationStatus choices (complete / incomplete / not_submitted / excused)
+     → test_parity_status_is_constrained
+  → BR-HW-005  Only learners in that class can be evaluated       [Improve]
+     legacy: looped whatever student ids the form posted
+     → test_parity_cross_class_evaluation_rejected
+  → Evaluation attaches to Enrolment, not the learner             [Improve]
+     legacy: bare student_id lost which year/class the work was set in
+     → GET /api/v1/homework/homework/{id}/evaluations/
+     → frontend/src/app/(app)/homework/[id]/
+```
+
+### Reporting
+
+```
+mks/application/controllers/Homework.php::getreport()
+  → FR-HW-003  Homework completion rollup
+  → homework_service.homework_report(); GET /api/v1/homework/report/
+  → CSV via ?export=csv  (NOT ?format= — DRF reserves it)
+  → test_report_endpoint_and_csv
+```
+
+### Not carried forward
+
+| Legacy | Reason |
+|---|---|
+| `homework.created_by` / `evaluated_by` as bare ints | Audit columns with no foreign key behind them — now real FKs to StaffProfile |
+| `homework_evaluation.student_id` | Points at the learner, losing the year/class context — now the Enrolment |
+| `homework.homework_date` / `create_date` / `submit_date` | Three overlapping dates with unclear semantics — now `assigned_on` and `due_on` |
+| `homework.description` varchar(500) | Too short for real instructions |

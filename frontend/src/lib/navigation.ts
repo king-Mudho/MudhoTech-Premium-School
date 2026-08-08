@@ -26,6 +26,7 @@ import {
   HeartPulse,
   Home,
   LifeBuoy,
+  NotebookPen,
   Package,
   Settings,
   Shield,
@@ -96,6 +97,14 @@ export const NAVIGATION: NavSection[] = [
       { label: "Learner Attendance", href: "/attendance/learners", module: "attendance.learner" },
       { label: "Attendance Report", href: "/attendance/report", module: "attendance.report" },
       { label: "Staff Attendance", href: "/attendance/staff", module: "attendance.staff", planned: true },
+    ],
+  },
+  {
+    label: "Homework",
+    icon: NotebookPen,
+    group: "homework",
+    items: [
+      { label: "Homework", href: "/homework", module: "homework.assignment" },
     ],
   },
   {
