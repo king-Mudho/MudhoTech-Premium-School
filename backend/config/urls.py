@@ -9,6 +9,7 @@ from drf_spectacular.views import (
 api_v1 = [
     path("auth/", include("apps.accounts.urls")),
     path("settings/", include("apps.schoolsettings.urls")),
+    path("academics/", include("apps.academics.urls")),
     path("", include("apps.core.urls")),
 ]
 

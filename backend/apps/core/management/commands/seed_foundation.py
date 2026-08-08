@@ -214,6 +214,12 @@ ROLES = {
     }),
     # OQ-1: a real role. Zero permissions in the legacy DB.
     "teacher": ("Teacher", True, False, {
+        # Teachers need to see the structure they teach within; `?mine=true`
+        # narrows class-sections to their own (BR-ACAD-009).
+        "academics.class_level": RO,
+        "academics.section": RO,
+        "academics.class_teacher": RO,
+        "academics.subject_allocation": RO,
         "academics.subject": RO,
         "academics.timetable": RO,
         "learners.learner": RO,

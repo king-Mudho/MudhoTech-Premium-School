@@ -83,9 +83,9 @@ export const NAVIGATION: NavSection[] = [
     icon: GraduationCap,
     group: "academics",
     items: [
-      { label: "Class Levels", href: "/academics/classes", module: "academics.class_level", planned: true },
-      { label: "Subjects", href: "/academics/subjects", module: "academics.subject", planned: true },
-      { label: "Timetable", href: "/academics/timetable", module: "academics.timetable", planned: true },
+      { label: "Class Levels", href: "/academics/classes", module: "academics.class_level" },
+      { label: "Subjects", href: "/academics/subjects", module: "academics.subject" },
+      { label: "Timetable", href: "/academics/timetable", module: "academics.timetable" },
     ],
   },
   {
