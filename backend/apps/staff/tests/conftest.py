@@ -1,15 +1,9 @@
 import pytest
-from django.core.management import call_command
 from rest_framework.test import APIClient
 
 from apps.accounts.models import Role, User
 from apps.staff.models import Department, Designation
 from apps.staff.services import staff_service
-
-
-@pytest.fixture
-def seeded(db):
-    call_command("seed_foundation", verbosity=0)
 
 
 @pytest.fixture

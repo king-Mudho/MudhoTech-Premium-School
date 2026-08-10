@@ -2,7 +2,6 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
-from django.core.management import call_command
 from rest_framework.test import APIClient
 
 from apps.academics.models import ClassLevel, ClassSection, Section, Subject
@@ -10,11 +9,6 @@ from apps.accounts.models import Role, User
 from apps.examinations.models import Exam, ExamPaper
 from apps.learners.models import Enrolment, Learner
 from apps.schoolsettings.models import AcademicTerm, AcademicYear, GradeBand, GradeScale
-
-
-@pytest.fixture
-def seeded(db):
-    call_command("seed_foundation", verbosity=0)
 
 
 @pytest.fixture

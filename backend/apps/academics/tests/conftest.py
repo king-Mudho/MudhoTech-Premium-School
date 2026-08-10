@@ -1,17 +1,11 @@
 from datetime import date
 
 import pytest
-from django.core.management import call_command
 from rest_framework.test import APIClient
 
 from apps.academics.models import ClassLevel, ClassSection, Section, Subject
 from apps.accounts.models import Role, User
 from apps.schoolsettings.models import AcademicYear
-
-
-@pytest.fixture
-def seeded(db):
-    call_command("seed_foundation", verbosity=0)
 
 
 @pytest.fixture

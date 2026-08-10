@@ -121,9 +121,9 @@ export const NAVIGATION: NavSection[] = [
     icon: Banknote,
     group: "billing",
     items: [
+      { label: "Invoices", href: "/billing/invoices", module: "billing.invoice" },
+      { label: "Outstanding Fees", href: "/billing/outstanding", module: "billing.report" },
       { label: "Fee Structure", href: "/billing/fee-structure", module: "billing.fee_structure", planned: true },
-      { label: "Invoices", href: "/billing/invoices", module: "billing.invoice", planned: true },
-      { label: "Payments", href: "/billing/payments", module: "billing.payment", planned: true },
       { label: "Statements", href: "/billing/statements", module: "billing.statement", planned: true },
     ],
   },

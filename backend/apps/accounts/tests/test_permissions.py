@@ -23,18 +23,40 @@ from apps.accounts.models import (
 
 @pytest.fixture
 def catalogue(db):
-    billing = PermissionGroup.objects.create(code="billing", name="Billing")
-    medical = PermissionGroup.objects.create(code="medical", name="Medical")
+    """
+    A small catalogue these engine tests control exactly.
+
+    The real catalogue is seeded once per session (see the root conftest), and it
+    already owns these codes. `update_or_create` therefore adopts the seeded rows
+    and *forces* the attributes each test depends on — notably that
+    `billing.invoice` supports approve and `billing.payment` does not. Plain
+    `create` would collide, and plain `get_or_create` would silently inherit
+    whatever the seed happens to say, making these tests depend on catalogue
+    content they are not meant to be testing. Changes roll back with the test.
+    """
+    billing, _ = PermissionGroup.objects.update_or_create(
+        code="billing", defaults={"name": "Billing", "is_active": True}
+    )
+    medical, _ = PermissionGroup.objects.update_or_create(
+        code="medical", defaults={"name": "Medical", "is_active": True}
+    )
+
+    def module(group, code, name, *, supports_approve=False):
+        obj, _ = PermissionModule.objects.update_or_create(
+            code=code,
+            defaults={
+                "group": group,
+                "name": name,
+                "supports_approve": supports_approve,
+                "is_active": True,
+            },
+        )
+        return obj
+
     return {
-        "invoice": PermissionModule.objects.create(
-            group=billing, code="billing.invoice", name="Invoices", supports_approve=True
-        ),
-        "payment": PermissionModule.objects.create(
-            group=billing, code="billing.payment", name="Payments"
-        ),
-        "record": PermissionModule.objects.create(
-            group=medical, code="medical.record", name="Medical Records"
-        ),
+        "invoice": module(billing, "billing.invoice", "Invoices", supports_approve=True),
+        "payment": module(billing, "billing.payment", "Payments"),
+        "record": module(medical, "medical.record", "Medical Records"),
     }
 
 

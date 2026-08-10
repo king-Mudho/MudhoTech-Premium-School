@@ -663,3 +663,145 @@ floats, violating API_CONVENTIONS §8.
 | `exam_results.attendence` varchar(10) | Free-text presence flag — now a boolean plus a nullable mark |
 | `exam_schedules.start_to` / `end_from` | varchar times, and misnamed |
 | `exams.sesion_id` | Misspelled, and year-only |
+
+---
+
+## Module 7 — Billing Management
+
+**Status:** DONE · **Tests:** 68 module tests
+
+The module the whole Phase 1 audit pointed at. Legacy contains **four live
+defects** here, so most of the parity suite asserts a deliberate departure from
+legacy behaviour rather than a reproduction of it.
+
+### The defect that shaped the design
+
+```
+mks/application/models/Studentfeemaster_model.php::fee_deposit()
+  → BR-BIL-001  A payment is a ROW                                 [Deprecate] ★
+     legacy:
+        $a = json_decode($row->amount_detail, true);
+        $inv_no = max(array_keys($a)) + 1;
+        $a[$inv_no] = $data['amount_detail'];
+        $this->db->update('student_fees_deposite', $data);
+     Every payment was an entry inside a JSON object in a TEXT column, keyed by
+     an incrementing inv_no. Consequences:
+       * no SUM() — every total was computed in PHP, or inside a view file
+       * read-modify-write with no row lock: two concurrent payments computed
+         the same inv_no and one silently overwrote the other
+       * a payment could not be indexed, joined or constrained — which is why
+         `student_fees_discounts.payment_id` was a varchar(50) holding
+         "{deposit_id}/{inv_no}", a string pseudo-FK pointing INTO the blob
+  → Payment + PaymentAllocation, both real rows with real foreign keys
+  → test_parity_payments_are_rows_not_a_json_blob
+  → test_parity_no_string_pseudo_foreign_keys
+```
+
+### Fee structure
+
+```
+mks/  DB: fee_groups · fee_session_groups · fee_groups_feetype · feetype · feecategory
+  → FR-BIL-001  Define what is charged
+  → FeeCategory · FeeType · FeeStructure · FeeStructureLine
+  → BR-BIL-011  Billing is TERM-scoped                             [Improve]
+     legacy scoped fees to the academic YEAR (fee_session_groups.session_id);
+     per owner decision OQ-2 the school bills per term
+     → test_parity_billing_is_term_scoped
+  → /api/v1/billing/fee-structures/ · fee-types/ · discounts/
+```
+
+### Invoicing
+
+```
+mks/  DB: student_fees_master (amount float(10,2))
+  → FR-BIL-002  Raise what a learner owes
+  → BR-BIL-009  All money is Decimal                               [Deprecate]
+     legacy `student_fees_master.amount` was float(10,2) while the
+     `fee_groups_feetype.amount` it derived from was decimal(10,2) — two money
+     types in one chain
+  → BR-BIL-015  One invoice per enrolment per term per structure   [Improve]
+  → BR-BIL-016  Totals recomputed from rows, never trusted         [Improve]
+  → BR-BIL-019  Status derived from money, not free text           [Improve]
+     legacy had no invoice status at all; "paid" was whatever a report computed
+     — and that computation was the broken one below
+  → POST /api/v1/billing/invoices/raise-for-class/  (idempotent)
+  → frontend/src/app/(app)/billing/invoices/
+```
+
+### Payments and allocation
+
+```
+mks/application/controllers/Studentfee.php::addstudentfee()
+  → FR-BIL-003  Receive and allocate money
+  → BR-BIL-002  Receipt numbers from a sequence                    [Deprecate] ★
+     legacy: `"REC" . sprintf('%04s', COUNT(*) + 1)` — a COUNT, not a MAX, so
+     deleting any deposit made the next receipt collide with an existing one
+     → numbering_service.allocate("fee_receipt") + unique constraint
+     → test_parity_receipt_numbers_cannot_collide
+     → test_deleting_a_payment_does_not_reuse_its_number
+  → BR-BIL-005  The collector is recorded                          [Deprecate]
+     legacy appended an UNDEFINED `$collected_by` to the description, so the
+     collector's identity was lost from every receipt
+  → BR-BIL-007  The money write is permission-gated                [Improve]
+     legacy's addstudentfee() had NO permission check at all
+  → BR-BIL-012  An allocation cannot exceed the receipt            [Improve]
+  → BR-BIL-013  An allocation cannot exceed the invoice balance    [Improve]
+     legacy validated neither — a fee could be overpaid into a negative balance
+  → unallocated credit on account is representable                 [Improve]
+     legacy could not express it: a payment existed only INSIDE one fee's blob
+  → POST /api/v1/billing/payments/ · payments/{id}/allocate/ · receipt/
+  → frontend/src/features/billing/receive-payment-dialog.tsx
+```
+
+### Discounts
+
+```
+mks/  DB: fees_discounts · student_fees_discounts
+  → BR-BIL-006  Discounts actually apply                           [Deprecate] ★
+     legacy `addstudentfee()` passed an UNDEFINED `$student_fees_discount_id`
+     to `fee_deposit()`, so the branch setting `status = 'applied'` never ran —
+     discounts were assigned but never took effect
+  → BR-BIL-017  A discount cannot take an invoice below zero       [Improve]
+  → percentage discounts added (legacy supported only a fixed amount)
+  → POST /api/v1/billing/invoices/{id}/apply-discount/  (approval-gated)
+```
+
+### Reporting
+
+```
+mks/application/models/Studentfeemaster_model.php::get_outstanding_fees()
+  → BR-BIL-004  Outstanding counts payments received               [Deprecate] ★
+     legacy:
+        $amount_detail = json_decode($row['amount_detail'], true);
+        $paid_amount = isset($amount_detail['amount']) ? ... : 0;
+     but fee_deposit() nests payments under inv_no keys — {"1": {...}} — so
+     `$amount_detail['amount']` was NEVER set, paid was always 0, and the BI
+     outstanding-fees dashboard showed every learner owing the full fee
+     regardless of what they had paid. Called live from admin/Bireports.php:141
+  → invoicing_service.outstanding_report() — total minus SUM(allocations)
+  → GET /api/v1/billing/outstanding/ (+ ?export=csv) · /billing/statement/
+  → frontend/src/app/(app)/billing/outstanding/
+  → test_parity_outstanding_report_counts_payments
+```
+
+### A bug the tests caught during this module
+
+```
+recalculate_invoice() originally summed `invoice.lines.all()` and
+`invoice.discounts.all()`. The InvoiceViewSet uses prefetch_related on both, so
+an invoice loaded through the API carried a PREFETCHED cache — stale the moment
+a discount was added. Applying a discount through the API therefore computed a
+discount total of zero and left the invoice mis-totalled.
+  → now aggregates against the database with Sum(), ignoring prefetch caches
+  → caught by test_apply_discount_endpoint
+```
+
+### Not carried forward
+
+| Legacy | Reason |
+|---|---|
+| `student_fees_deposite.amount_detail` JSON blob | BR-BIL-001 — payments are rows |
+| `student_fees_discounts.payment_id` varchar "{id}/{inv_no}" | A string pseudo-FK into the blob |
+| `student_fees_master.amount` float(10,2) | Money is Decimal |
+| `Studentfee::addstudentfee()` `$id = 126`, the unreachable branch, `$collected_by`, `$student_fees_discount_id` | Dead code and undefined variables — not ported |
+| Hard deletes of fees and deposits | Invoices and payments are soft-deleted financial history |

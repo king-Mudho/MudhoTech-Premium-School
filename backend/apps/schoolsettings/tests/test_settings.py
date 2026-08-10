@@ -162,8 +162,12 @@ def test_number_allocation_is_monotonic():
     BR-BIL-002: MKS derived receipt numbers from COUNT(*) + 1, so deleting a row
     made the next receipt collide with an existing one.
     """
-    NumberSequence.objects.create(
-        key="fee_receipt", name="Fee Receipt", prefix="REC", padding=6
+    # `fee_receipt` is part of the catalogue seeded once per session, so adopt the
+    # existing row and reset it to a known starting point rather than colliding
+    # with it. The reset rolls back with the test.
+    NumberSequence.objects.update_or_create(
+        key="fee_receipt",
+        defaults={"name": "Fee Receipt", "prefix": "REC", "padding": 6, "next_value": 1},
     )
 
     issued = [numbering_service.allocate("fee_receipt") for _ in range(3)]
@@ -173,8 +177,12 @@ def test_number_allocation_is_monotonic():
 @pytest.mark.django_db
 def test_deleting_records_does_not_reuse_a_number():
     """The counter never goes backwards, regardless of what happens to documents."""
-    NumberSequence.objects.create(
-        key="fee_receipt", name="Fee Receipt", prefix="REC", padding=6
+    # `fee_receipt` is part of the catalogue seeded once per session, so adopt the
+    # existing row and reset it to a known starting point rather than colliding
+    # with it. The reset rolls back with the test.
+    NumberSequence.objects.update_or_create(
+        key="fee_receipt",
+        defaults={"name": "Fee Receipt", "prefix": "REC", "padding": 6, "next_value": 1},
     )
     numbering_service.allocate("fee_receipt")
     numbering_service.allocate("fee_receipt")
