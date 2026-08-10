@@ -112,8 +112,7 @@ export const NAVIGATION: NavSection[] = [
     icon: FileBadge,
     group: "examinations",
     items: [
-      { label: "Exams", href: "/examinations/exams", module: "examinations.exam", planned: true },
-      { label: "Marks Register", href: "/examinations/marks", module: "examinations.mark", planned: true },
+      { label: "Exams", href: "/examinations/exams", module: "examinations.exam" },
       { label: "Report Cards", href: "/examinations/report-cards", module: "examinations.report_card", planned: true },
     ],
   },

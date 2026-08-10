@@ -14,6 +14,7 @@ api_v1 = [
     path("hr/", include("apps.staff.urls")),
     path("attendance/", include("apps.attendance.urls")),
     path("homework/", include("apps.homework.urls")),
+    path("examinations/", include("apps.examinations.urls")),
     path("", include("apps.core.urls")),
 ]
 

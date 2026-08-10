@@ -557,3 +557,109 @@ mks/application/controllers/Homework.php::getreport()
 | `homework_evaluation.student_id` | Points at the learner, losing the year/class context — now the Enrolment |
 | `homework.homework_date` / `create_date` / `submit_date` | Three overlapping dates with unclear semantics — now `assigned_on` and `due_on` |
 | `homework.description` varchar(500) | Too short for real instructions |
+
+---
+
+## Module 6 — Examinations & Results
+
+**Status:** DONE · **Tests:** 61 module tests (all passing)
+
+The Blueprint flagged this as *"critical academic module — trace calculations
+carefully"*. Three of the defects below silently corrupted marks or percentages.
+
+### Exams and papers
+
+```
+mks/application/controllers/admin/Exam.php · Examschedule.php
+mks/  DB: exams (sesion_id [sic]) · exam_schedules
+  → FR-EXM-001  Define exams and their papers
+  → BR-EXM-001  Exam is year AND term scoped                      [Improve]
+     legacy: `exams.sesion_id` only — no term, though reporting and billing
+             are both term-based
+     → Exam.academic_year + Exam.term, validated to match
+  → BR-EXM-004  Pass mark cannot exceed the full mark             [Improve]
+     legacy: unvalidated, so a paper could be made unpassable
+     → CheckConstraint exampaper_pass_lte_full
+  → BR-EXM-010  Results hidden until the exam is published        [Improve]
+     legacy: no publication gate — a mark appeared on the report the moment it
+             was typed, mid-marking
+     → Exam.is_published; POST /api/v1/examinations/exams/{id}/publish/
+       gated on the `approve` action
+  → paper times are TimeField                                     [Deprecate]
+     legacy: `start_to` / `end_from` varchar(50), and misnamed
+```
+
+### Marks entry
+
+```
+mks/application/controllers/admin/Mark.php
+mks/  DB: exam_results (get_marks float(10,2), attendence varchar(10))
+  → FR-EXM-002  Record marks per learner per paper
+  → BR-EXM-003  Marks cannot exceed the paper's full mark         [Improve] ★
+     legacy Mark.php:207 wrote the posted value straight to the database with
+     NO upper bound — 150 out of 100 was accepted, and every percentage derived
+     from it was wrong
+     → marks_service.record_marks() → 409; ExamResult.clean() as a second guard
+     → test_parity_marks_are_bounded_by_the_full_mark
+  → BR-EXM-006  An absent learner has NO mark, not a zero         [Improve] ★
+     legacy initialised `$record['get_marks'] = 0;` and only overwrote it if a
+     value was posted, so a learner who missed the paper was stored identically
+     to one who sat it and scored nothing — and both depressed the average
+     → marks_obtained nullable + was_present; DB check constraint forbids both
+     → test_parity_absence_is_not_a_zero
+  → BR-EXM-002  One result per learner per paper                  [Improve]
+     legacy: no unique constraint on (exam_schedule_id, student_id)
+  → BR-EXM-005  Marks are Decimal                                 [Deprecate]
+     legacy: float(10,2)
+  → BR-EXM-009  Only learners in the paper's class can be marked  [Improve]
+  → POST /api/v1/examinations/papers/{id}/marks/record/
+     gated on `examinations.mark` (not `examinations.schedule`) via the new
+     `permission_module_map` — scheduling and marking are different concerns
+  → frontend/src/features/examinations/marks-entry.tsx
+```
+
+### Grading and report cards
+
+```
+mks/application/controllers/admin/Endofterm.php
+mks/  DB: grades  (GradeScale/GradeBand already delivered in Foundation)
+  → FR-EXM-003  Grade and report on results
+  → BR-EXM-007  Percentage uses the paper's real full mark        [Improve] ★
+     legacy Endofterm.php:174 computed
+       `$percentage = ($mark / 100) * 100;   // since full mark is 100`
+     — a no-op hardcoding 100, while `exam_schedules.full_marks` was a real
+     column that could hold anything. Any paper not out of 100 produced a wrong
+     percentage and therefore a wrong comment band
+     → ExamResult.percentage; 30/50 is 60%, not 30%
+     → test_parity_percentage_uses_the_papers_real_full_mark
+  → BR-EXM-008  Grade lookup cannot be ambiguous                  [Improve]
+     legacy get_grade_from_db() ran `mark_from <= m AND mark_upto >= m` and took
+     the FIRST row, with no active filter and nothing preventing overlapping
+     bands. GradeBand forbids overlap, so at most one band matches; a gap
+     returns None rather than a silently wrong grade
+  → Aggregates use real totals, not an average of percentages; absent papers
+    are excluded from the denominator rather than counted as zero
+  → GET /api/v1/examinations/report-card/ · /exams/{id}/results/ (+ CSV)
+```
+
+### API contract fix found here
+
+```
+DRF's JSON encoder renders a raw `Decimal` as a FLOAT. Serializer fields avoid
+that via COERCE_DECIMAL_TO_STRING, but a Decimal in a hand-built report dict
+does not pass through a field — so marks would have crossed the wire as JSON
+floats, violating API_CONVENTIONS §8.
+  → apps/core/serialization.py::stringify_decimals(), applied at the view
+    boundary for report-card and class-results payloads
+  → test_parity_marks_cross_the_wire_as_strings
+```
+
+### Not carried forward
+
+| Legacy | Reason |
+|---|---|
+| `exam_results.get_marks` `float(10,2)` | Wrong type for a value that is summed, averaged and compared (BR-EXM-005) |
+| `exam_results.student_id` | Points at the learner, losing year/class context — now the Enrolment |
+| `exam_results.attendence` varchar(10) | Free-text presence flag — now a boolean plus a nullable mark |
+| `exam_schedules.start_to` / `end_from` | varchar times, and misnamed |
+| `exams.sesion_id` | Misspelled, and year-only |

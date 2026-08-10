@@ -37,6 +37,11 @@ class HasModulePermission(BasePermission):
     The view must set `permission_module` (e.g. "billing.invoice"). Views may
     override the derived action per DRF action name via `permission_action_map`,
     e.g. {"approve": "approve"}.
+
+    A view may also override the MODULE per action via `permission_module_map`.
+    That matters when a custom action on one resource semantically belongs to
+    another — recording marks lives on the exam-paper viewset but is governed by
+    `examinations.mark`, because that is the permission a teacher actually holds.
     """
 
     message = "You do not have permission to perform this action."
@@ -48,14 +53,15 @@ class HasModulePermission(BasePermission):
         if user.is_superuser:
             return True
 
-        module = getattr(view, "permission_module", None)
+        drf_action = getattr(view, "action", None)
+        module_map = getattr(view, "permission_module_map", {}) or {}
+        module = module_map.get(drf_action) or getattr(view, "permission_module", None)
         if module is None:
             # Fail closed. A view that forgets to declare its module is a bug,
             # not an open door.
             return False
 
         action_map = getattr(view, "permission_action_map", {}) or {}
-        drf_action = getattr(view, "action", None)
         action = action_map.get(drf_action) or _METHOD_ACTIONS.get(request.method)
         if action is None:
             return False

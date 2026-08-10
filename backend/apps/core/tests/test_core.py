@@ -62,3 +62,58 @@ def test_celery_ping_task_runs():
 
     result = ping.delay()
     assert result.get(timeout=10)["pong"] is True
+
+
+# ------------------------------------------------- permission_module_map
+
+
+@pytest.mark.django_db
+def test_permission_module_map_overrides_the_module_per_action(rf):
+    """
+    A custom action may be governed by a different module than the viewset it
+    lives on. Marks entry sits on the exam-paper viewset for URL reasons but is
+    governed by `examinations.mark` — the permission a teacher actually holds.
+    Without this, teachers could not enter marks at all.
+    """
+    from django.core.management import call_command
+
+    from apps.accounts.models import Role, User
+    from apps.core.permissions import HasModulePermission
+
+    call_command("seed_foundation", verbosity=0)
+
+    teacher = User.objects.create_user(username="tchr-map", password="x")
+    teacher.roles.add(Role.objects.get(code="teacher"))
+
+    class PaperViewLikeExaminations:
+        action = "record_marks"
+        permission_module = "examinations.schedule"   # teacher has view only
+        permission_action_map = {"record_marks": "change"}
+        permission_module_map = {"record_marks": "examinations.mark"}  # teacher has change
+
+    request = rf.post("/")
+    request.user = teacher
+    assert HasModulePermission().has_permission(request, PaperViewLikeExaminations()) is True
+
+
+@pytest.mark.django_db
+def test_without_the_map_the_viewset_module_still_applies(rf):
+    from django.core.management import call_command
+
+    from apps.accounts.models import Role, User
+    from apps.core.permissions import HasModulePermission
+
+    call_command("seed_foundation", verbosity=0)
+
+    teacher = User.objects.create_user(username="tchr-nomap", password="x")
+    teacher.roles.add(Role.objects.get(code="teacher"))
+
+    class PaperViewWithoutMap:
+        action = "record_marks"
+        permission_module = "examinations.schedule"
+        permission_action_map = {"record_marks": "change"}
+
+    request = rf.post("/")
+    request.user = teacher
+    # Teacher holds only `view` on examinations.schedule, so this is refused.
+    assert HasModulePermission().has_permission(request, PaperViewWithoutMap()) is False

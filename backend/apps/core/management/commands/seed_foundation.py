@@ -70,7 +70,7 @@ CATALOGUE = {
         ("attendance.report", "Attendance Reports", False),
     ]),
     "examinations": ("Examinations", 60, [
-        ("examinations.exam", "Exams", False),
+        ("examinations.exam", "Exams", True),
         ("examinations.schedule", "Exam Schedules", False),
         ("examinations.mark", "Marks Register", False),
         ("examinations.report_card", "Report Cards", True),
