@@ -242,6 +242,7 @@ class PaymentViewSet(AuditedViewSet):
                 reference=data.get("reference", ""),
                 note=data.get("note", ""),
                 allocations=data.get("allocations"),
+                tender_currency=data.get("tender_currency"),
                 user=request.user,
             )
             if data.get("auto_allocate"):

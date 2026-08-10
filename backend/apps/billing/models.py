@@ -384,6 +384,36 @@ class Payment(SoftDeleteModel):
         related_name="payments_received",
     )
 
+    # ------------------------------------------------------------ multi-currency
+    # `amount` above is always in the **base** currency — it is what allocations,
+    # invoices and balances are denominated in. The three fields below record what
+    # the payer actually handed over, when the money is not base currency.
+    #
+    # Pinning the rate row on the payment is the point. Legacy looked the rate up
+    # again at *report* time, with no date filter, so a receipt printed in March
+    # and the same receipt reprinted in June showed different amounts.
+    tender_currency = models.ForeignKey(
+        "schoolsettings.Currency",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="payments_tendered",
+        help_text="Currency actually tendered. Null means the base currency.",
+    )
+    tender_amount = MoneyField(
+        null=True,
+        blank=True,
+        help_text="Amount actually tendered, in `tender_currency`.",
+    )
+    exchange_rate = models.ForeignKey(
+        "currency.ExchangeRate",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="payments",
+        help_text="The exact rate row used. Pinned so the receipt never changes.",
+    )
+
     class Meta:
         ordering = ("-received_on", "-id")
         constraints = [

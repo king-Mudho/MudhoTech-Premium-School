@@ -38,6 +38,15 @@ class CurrencySerializer(serializers.ModelSerializer):
     class Meta:
         model = Currency
         fields = ("id", "code", "name", "symbol", "decimal_places", "is_base", "is_active")
+        # `is_base` is read-only here. A single partial unique index allows only
+        # one base currency, so writing it directly would surface as a database
+        # error rather than a clean refusal — and once exchange rates exist,
+        # moving the base silently reinterprets every one of them, since they are
+        # all quoted against it. The guarded `set-base` action is the only way in.
+        read_only_fields = ("is_base",)
+
+    def validate_code(self, value):
+        return value.strip().upper()
 
 
 class SchoolSerializer(serializers.ModelSerializer):

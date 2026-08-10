@@ -805,3 +805,95 @@ discount total of zero and left the invoice mis-totalled.
 | `student_fees_master.amount` float(10,2) | Money is Decimal |
 | `Studentfee::addstudentfee()` `$id = 126`, the unreachable branch, `$collected_by`, `$student_fees_discount_id` | Dead code and undefined variables — not ported |
 | Hard deletes of fees and deposits | Invoices and payments are soft-deleted financial history |
+
+---
+
+## Module 8 — Multi-Currency
+
+Legacy source: `Currency.php` · `Internationalcurrencies.php` · `Homecurrencies.php` ·
+`Dailyrates.php` · `Historyrates.php` · models `Currency_model` /
+`Currencies_model` / `Homecurrencies_model` / `Dailyrates_model` · consumed by
+**nine** controllers (`admin/Trialbalance`, `admin/Incomestatement`,
+`admin/Feessummary`, `admin/Cashflowstatement`, `admin/Outstanding`,
+`admin/Transaction`, `admin/Bireports`, `Jornal`, `multicurrency1`).
+
+Legacy tables: `currency` · `currency_table` · `home_currency` · `bank_rates` ·
+`bank_rates_history`.
+
+```
+mks/application/controllers/Dailyrates.php
+  → FR-CUR-001 record a daily rate per currency
+  → BR-CUR-002 the rate in force is the latest effective_from <= the date
+  → backend/apps/currency/services/currency_service.py::rate_on
+  → GET  /api/v1/currency/exchange-rates/current/?on_date=
+  → frontend/src/app/(app)/settings/exchange-rates/
+  → test_rate_in_force_is_the_most_recent_on_or_before_the_date
+
+mks/application/controllers/Dailyrates.php::edit
+  → FR-CUR-002 correcting a rate must not destroy the previous one
+  → BR-CUR-007 rates are append-only
+  → backend/apps/currency/services/currency_service.py::register_rate
+  → POST /api/v1/currency/exchange-rates/   (no PUT/PATCH/DELETE — 405)
+  → frontend/src/features/currency/record-rate-dialog.tsx
+  → test_parity_editing_a_rate_cannot_destroy_the_previous_one
+
+mks/application/controllers/admin/Feessummary.php:154-190
+  → FR-CUR-003 convert an amount between currencies
+  → BR-CUR-004 cross-rates triangulate through the base
+  → BR-CUR-005 a pair can never disagree with its own inverse
+  → backend/apps/currency/services/currency_service.py::convert
+  → POST /api/v1/currency/convert/
+  → frontend/src/features/billing/receive-payment-dialog.tsx  (preview only)
+  → test_parity_a_pair_cannot_disagree_with_its_own_inverse
+
+mks/application/controllers/Homecurrencies.php
+  → FR-CUR-004 exactly one base currency
+  → BR-CUR-001 the base rate is 1 by definition, not a stored value
+  → backend/apps/currency/services/currency_service.py::set_base_currency
+  → POST /api/v1/settings/currencies/{id}/set-base/
+  → frontend/src/app/(app)/settings/currencies/
+  → test_parity_one_base_currency_is_enforced_by_the_database
+
+mks/application/controllers/Studentfee.php  (payment in a non-home currency)
+  → FR-CUR-005 a receipt records what was tendered and the rate used
+  → BR-CUR-008 the rate is pinned at receipt time, never re-applied
+  → backend/apps/billing/services/payment_service.py::receive_payment
+  → POST /api/v1/billing/payments/   {"tender_currency": "ZAR"}
+  → frontend/src/features/billing/receive-payment-dialog.tsx
+  → test_the_receipt_does_not_change_when_a_new_rate_is_entered
+
+(OQ-4 — legacy data migration)
+  → FR-CUR-006 legacy varchar rates must be parsed or rejected, never guessed
+  → BR-CUR-009 an unparseable rate is a rejection, not a zero
+  → backend/apps/currency/services/currency_service.py::parse_legacy_rate
+  → GET /api/v1/currency/rate-integrity/?export=csv
+  → frontend/src/app/(app)/settings/exchange-rates/  (rate-health panel)
+  → test_legacy_rate_strings_that_must_be_rejected_not_guessed
+```
+
+### Legacy defects found in this module
+
+| # | Legacy behaviour | Decision |
+|---|---|---|
+| **BR-CUR-002** ★ | **No report filtered rates by date.** All nine consuming controllers ran `SELECT * FROM bank_rates WHERE foreign_currency = ?` and took `->row()` — no `WHERE date`, no `ORDER BY`. Every historical figure was recomputed at whatever rate happened to be current, so re-running a March report in June changed the numbers | **Improve** — rate is a function of the transaction date |
+| **BR-CUR-005** | `foreign_rate` and `home_rate` were two independently hand-typed `varchar(50)` values, consumed by two different formulas: `home_rate * amount` on one branch and `amount / foreign_rate` on the other. Nothing enforced reciprocity, so a round trip did not return the original figure | **Deprecate** — one rate per currency against the base |
+| **BR-CUR-007** | `bank_rates_history` exists in the schema and is **empty in the production dump** — no code ever wrote to it. `Dailyrates::edit()` updated `bank_rates` in place, destroying the previous rate | **Deprecate** — append-only rates |
+| **BR-CUR-001** | `home_rate` was a free-text box. Every production row holds `'1'`, and the code multiplies by it — a no-op that would silently scale every base-currency figure the day somebody typed something else | **Deprecate** — the base rate is not user-editable |
+| **BR-CUR-003** | `$row1_rate->home_rate` was read with no null check. An unmatched currency gave null, `null * $amount` gave 0, and the money vanished from the report with nothing logged | **Improve** — raises `NoRateAvailable` |
+| **P0 permissions** | `Dailyrates`, `Historyrates`, `Homecurrencies` and `Internationalcurrencies` all gated on `hasPrivilege('section', …)` — the **Academics section** permission. `Currency.php` gated on a `currency` code **absent from the permissions table**, making it Super-Admin-only. `Dailyrates::edit()` had **no gate at all** | **Deprecate** — `administration.exchange_rate`, granted to Accountant (full) and Cashier (read) |
+| **Data model** | Three overlapping currency lists (`currency` 4 rows, `currency_table` 3 rows foreign-only, `home_currency` 1 row) with no key relating them. `Homecurrencies_model::add()` writes home-currency edits into **`currency_table`**, so editing the home currency silently did nothing to it | **Deprecate** — one `Currency` table |
+| **Types** | Rates and dates are `varchar(50)`; the five tables mix `latin1` and `utf8mb4`; dates appear in **three different textual formats** (`2023-03-31`, `31-03-2023 07:37:22am`, `d-m-Y h:i:sa`) | **Deprecate** — `Decimal(18,8)` and `DateField` |
+| **N+1** | The rate lookup ran *inside* the payment-detail loop — twice per line, on all nine reporting controllers | **Improve** — one indexed lookup |
+| **Modelling** | `ECOCASH` is listed as a **currency**, and the conversion code compares a payment's `payment_mode` against a currency. Mobile money was modelled as a currency | **Deprecate** — `PaymentMethod` and `Currency` are separate; a learner can pay by EcoCash *in* USD |
+
+### Not carried forward
+
+| Legacy | Reason |
+|---|---|
+| `bank_rates.home_rate` | Always `'1'`; the base rate is a definition, not data |
+| `bank_rates_history` | Never written to; superseded by append-only rates |
+| `currency_table` and `home_currency` | Folded into the single `Currency` master |
+| `ECOCASH` / `RTGS` as currency rows | `ECOCASH` is a payment method; `RTGS` is a settlement rail |
+| `Dailyrates_model::check_data_exists()` / `class_exists()` | Query **`uniform_group`** — copy-paste from the uniforms module, dead code |
+| `Dailyrates_model::displayrecordsById()` | Raw string interpolation into SQL — injection |
+| `multicurrency1.php` | Already on the do-not-port list |

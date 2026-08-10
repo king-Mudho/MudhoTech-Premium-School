@@ -22,6 +22,7 @@ from django.utils import timezone
 from apps.billing.models import Invoice, InvoiceStatus, Payment, PaymentAllocation
 from apps.billing.services.invoicing_service import BillingError, recalculate_invoice
 from apps.core.fields import ZERO
+from apps.currency.services import currency_service
 from apps.schoolsettings.services import numbering_service
 
 
@@ -40,6 +41,7 @@ def receive_payment(
     note="",
     allocations=None,
     received_by=None,
+    tender_currency=None,
     user=None,
 ):
     """
@@ -49,20 +51,54 @@ def receive_payment(
     the money as an unallocated credit on the learner's account — something
     legacy could not represent at all, because a payment only existed *inside* a
     fee's JSON blob and therefore had to belong to exactly one fee.
+
+    `amount` is always expressed in `tender_currency`. When that is a non-base
+    currency the payment stores what was tendered *and* the exact rate row used,
+    and `Payment.amount` becomes the base-currency equivalent — because invoices,
+    allocations and balances are all denominated in the base currency.
     """
     amount = _quantise(amount)
     if amount <= ZERO:
         raise BillingError("amount_not_positive", "A payment must be greater than zero.")
 
+    received_on = received_on or timezone.localdate()
+
+    base_amount = amount
+    tender_amount = None
+    rate_row = None
+    if tender_currency is not None and not tender_currency.is_base:
+        # Convert at the rate in force on the day the money was received — not the
+        # day the report is run. Legacy re-looked-up the rate at report time with
+        # no date filter at all, so historical figures moved every time somebody
+        # entered a new rate.
+        try:
+            rate_row = currency_service.rate_row_on(tender_currency, received_on)
+            base_amount = _quantise(
+                currency_service.to_base(amount, tender_currency, received_on)
+            )
+        except currency_service.NoRateAvailable as exc:
+            raise BillingError("no_exchange_rate", str(exc)) from exc
+        if base_amount <= ZERO:
+            raise BillingError(
+                "amount_not_positive",
+                "That amount converts to zero in the base currency.",
+            )
+        tender_amount = amount
+    else:
+        tender_currency = None
+
     payment = Payment.objects.create(
         number=numbering_service.allocate("fee_receipt"),
         learner=learner,
-        amount=amount,
+        amount=base_amount,
         method=method,
-        received_on=received_on or timezone.localdate(),
+        received_on=received_on,
         reference=reference,
         note=note,
         received_by=received_by or user,
+        tender_currency=tender_currency,
+        tender_amount=tender_amount,
+        exchange_rate=rate_row,
         created_by=user,
         updated_by=user,
     )
@@ -198,7 +234,14 @@ def reverse_allocation(*, allocation, user=None):
 
 
 def receipt(payment):
-    """Everything needed to print or render a receipt."""
+    """
+    Everything needed to print or render a receipt.
+
+    When the money was tendered in another currency the receipt shows both
+    figures and the rate used — read off the payment row, never re-looked-up.
+    Legacy re-queried `bank_rates` at print time with no date filter, so
+    reprinting an old receipt produced a different amount.
+    """
     allocations = payment.allocations.select_related("invoice__term").all()
     return {
         "number": payment.number,
@@ -206,6 +249,13 @@ def receipt(payment):
         "admission_no": payment.learner.admission_no,
         "received_on": payment.received_on,
         "amount": payment.amount,
+        "tender_currency": (
+            payment.tender_currency.code if payment.tender_currency_id else None
+        ),
+        "tender_amount": payment.tender_amount,
+        "rate_applied": (
+            payment.exchange_rate.rate if payment.exchange_rate_id else None
+        ),
         "method": payment.get_method_display(),
         "reference": payment.reference,
         "received_by": (

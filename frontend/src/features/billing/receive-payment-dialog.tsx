@@ -28,6 +28,7 @@ import {
 } from "@/components/ui/select";
 import { billingService } from "@/services/billing";
 import { ApiError } from "@/services/client";
+import { currencyService } from "@/services/currency";
 import { learnersService } from "@/services/learners";
 import { PAYMENT_METHODS, type PaymentMethodCode } from "@/types/billing";
 
@@ -40,11 +41,36 @@ export function ReceivePaymentDialog() {
   const [method, setMethod] = useState<PaymentMethodCode>("cash");
   const [reference, setReference] = useState("");
   const [autoAllocate, setAutoAllocate] = useState(true);
+  /** Currency actually tendered. Empty means the base currency. */
+  const [tenderCurrency, setTenderCurrency] = useState("");
 
   const learners = useQuery({
     queryKey: ["learners", "picker", search],
     queryFn: () => learnersService.list({ search: search || undefined, page_size: 20 }),
     enabled: open,
+  });
+
+  const currencies = useQuery({
+    queryKey: ["currency", "currencies"],
+    queryFn: () => currencyService.listCurrencies({ page_size: 100 }),
+    enabled: open,
+  });
+  const baseCurrency = currencies.data?.results.find((c) => c.is_base);
+  const foreign = tenderCurrency !== "" && tenderCurrency !== baseCurrency?.code;
+
+  // What the cashier is about to bank, in the base currency. A preview only —
+  // the authoritative conversion happens server-side and is pinned to the
+  // payment, so this can never be the number that gets recorded.
+  const preview = useQuery({
+    queryKey: ["currency", "convert", amount, tenderCurrency],
+    queryFn: () =>
+      currencyService.convert({
+        amount,
+        from_currency: tenderCurrency,
+        to_currency: baseCurrency!.code,
+      }),
+    enabled: open && foreign && amount.trim() !== "" && Number(amount) > 0,
+    retry: false,
   });
 
   // Show what the learner currently owes, so the cashier has context.
@@ -63,6 +89,8 @@ export function ReceivePaymentDialog() {
         method,
         reference,
         auto_allocate: autoAllocate,
+        // Omitted for the base currency, which keeps the common case identical.
+        ...(foreign ? { tender_currency: tenderCurrency } : {}),
       }),
     onSuccess: (payment) => {
       toast.success(`Receipt ${payment.number} recorded.`);
@@ -71,6 +99,7 @@ export function ReceivePaymentDialog() {
       setLearnerId("");
       setAmount("");
       setReference("");
+      setTenderCurrency("");
     },
     onError: (error) => {
       // 409 for over-allocation, learner mismatch, cancelled invoice.
@@ -158,6 +187,28 @@ export function ReceivePaymentDialog() {
               </div>
 
               <div className="space-y-2">
+                <Label htmlFor="pay-currency">Currency tendered</Label>
+                <Select
+                  value={tenderCurrency || (baseCurrency?.code ?? "")}
+                  onValueChange={setTenderCurrency}
+                >
+                  <SelectTrigger id="pay-currency">
+                    <SelectValue placeholder="Base currency" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {currencies.data?.results
+                      .filter((c) => c.is_active)
+                      .map((c) => (
+                        <SelectItem key={c.id} value={c.code}>
+                          {c.code} — {c.name}
+                          {c.is_base ? " (base)" : ""}
+                        </SelectItem>
+                      ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-2">
                 <Label htmlFor="pay-method">Method</Label>
                 <Select
                   value={method}
@@ -176,6 +227,37 @@ export function ReceivePaymentDialog() {
                 </Select>
               </div>
             </div>
+
+            {foreign ? (
+              <div className="rounded-md border bg-muted/40 p-3 text-sm">
+                {preview.isError ? (
+                  <p className="text-destructive">
+                    No exchange rate is in force for {tenderCurrency} today. Record
+                    one under Settings → Exchange Rates before taking this payment.
+                  </p>
+                ) : preview.data ? (
+                  <>
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">
+                        Banked in {preview.data.to_currency}
+                      </span>
+                      <MoneyDisplay
+                        amount={preview.data.converted}
+                        className="font-medium"
+                      />
+                    </div>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      At today&apos;s rate. The rate in force on the receipt date is
+                      recorded against the payment and never re-applied later.
+                    </p>
+                  </>
+                ) : (
+                  <p className="text-muted-foreground">
+                    Enter an amount to see the converted value.
+                  </p>
+                )}
+              </div>
+            ) : null}
 
             <div className="space-y-2">
               <Label htmlFor="pay-ref">Reference</Label>

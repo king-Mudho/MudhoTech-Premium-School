@@ -1,5 +1,7 @@
 from rest_framework import serializers
 
+from apps.schoolsettings.models import Currency
+
 from .models import (
     Discount,
     FeeCategory,
@@ -202,6 +204,18 @@ class PaymentSerializer(serializers.ModelSerializer):
     allocations = PaymentAllocationSerializer(many=True, read_only=True)
     allocated = serializers.DecimalField(read_only=True, **MONEY)
     unallocated = serializers.DecimalField(read_only=True, **MONEY)
+    # Multi-currency. `amount` above is always the base-currency value; these
+    # describe what was actually handed over, and at what rate.
+    tender_currency_code = serializers.CharField(
+        source="tender_currency.code", read_only=True, default=None
+    )
+    rate_applied = serializers.DecimalField(
+        source="exchange_rate.rate",
+        max_digits=18,
+        decimal_places=8,
+        read_only=True,
+        default=None,
+    )
 
     class Meta:
         model = Payment
@@ -222,11 +236,30 @@ class PaymentSerializer(serializers.ModelSerializer):
             "allocations",
             "allocated",
             "unallocated",
+            "tender_currency",
+            "tender_currency_code",
+            "tender_amount",
+            "rate_applied",
         )
-        read_only_fields = ("number", "received_by")
+        read_only_fields = (
+            "number",
+            "received_by",
+            "tender_currency",
+            "tender_amount",
+            "exchange_rate",
+        )
 
 
 class AllocationEntrySerializer(serializers.Serializer):
+    """
+    One invoice and how much of the receipt goes against it.
+
+    `amount` here is always in the **base currency**, because that is what
+    invoices are denominated in — even when the payment itself was tendered in
+    another currency. Only `ReceivePaymentSerializer.amount` is in the tender
+    currency.
+    """
+
     invoice = serializers.IntegerField()
     amount = serializers.DecimalField(**MONEY)
 
@@ -249,6 +282,15 @@ class ReceivePaymentSerializer(serializers.Serializer):
     allocations = AllocationEntrySerializer(many=True, required=False)
     #: Spread the money across outstanding invoices, oldest first.
     auto_allocate = serializers.BooleanField(default=False)
+    #: Currency actually tendered, by code. Omit for the base currency.
+    #: `amount` is always expressed in this currency; the service converts it and
+    #: pins the rate it used onto the payment.
+    tender_currency = serializers.SlugRelatedField(
+        slug_field="code",
+        queryset=Currency.objects.filter(is_active=True),
+        required=False,
+        allow_null=True,
+    )
 
     def validate_amount(self, value):
         if value <= 0:

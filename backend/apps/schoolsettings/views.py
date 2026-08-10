@@ -5,6 +5,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.core.exceptions import build_error
 from apps.core.permissions import HasModulePermission
 
 from .models import (
@@ -60,16 +61,58 @@ class SchoolView(APIView):
 
 
 class CurrencyViewSet(AuditedViewSet):
+    """
+    The single currency master.
+
+    MKS spread this across three overlapping tables — `currency` (4 rows),
+    `currency_table` (foreign only) and `home_currency` (1 row) — with no key
+    relating them, and `Homecurrencies_model::add()` wrote home-currency edits
+    into `currency_table`, so editing the home currency silently did nothing.
+    """
+
     queryset = Currency.objects.all()
     serializer_class = CurrencySerializer
     permission_module = "administration.currency"
     search_fields = ("code", "name")
+    filterset_fields = ("is_active", "is_base")
+    permission_action_map = {"set_base": "change", "base": "view"}
 
     def perform_create(self, serializer):
         serializer.save()
 
     def perform_update(self, serializer):
         serializer.save()
+
+    @extend_schema(request=None, responses=CurrencySerializer)
+    @action(detail=True, methods=["post"], url_path="set-base")
+    def set_base(self, request, pk=None):
+        """Move the base currency. Refused once any exchange rate exists."""
+        from apps.currency.services import currency_service
+
+        currency = self.get_object()
+        try:
+            currency_service.set_base_currency(currency=currency, user=request.user)
+        except currency_service.CurrencyError as exc:
+            return build_error(
+                "base_currency_change_blocked",
+                str(exc),
+                status_code=status.HTTP_409_CONFLICT,
+            )
+        return Response(CurrencySerializer(currency).data)
+
+    @extend_schema(responses=CurrencySerializer)
+    @action(detail=False, methods=["get"])
+    def base(self, request):
+        """The current base currency, or 404 if the school has not set one."""
+        from apps.currency.services import currency_service
+
+        try:
+            base = currency_service.get_base_currency()
+        except currency_service.NoBaseCurrency as exc:
+            return build_error(
+                "no_base_currency", str(exc), status_code=status.HTTP_404_NOT_FOUND
+            )
+        return Response(CurrencySerializer(base).data)
 
 
 class AcademicYearViewSet(AuditedViewSet):

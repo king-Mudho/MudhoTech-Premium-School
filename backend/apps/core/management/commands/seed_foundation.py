@@ -35,6 +35,7 @@ CATALOGUE = {
         ("administration.academic_term", "Academic Terms", False),
         ("administration.grade_scale", "Grading Scales", False),
         ("administration.currency", "Currencies", False),
+        ("administration.exchange_rate", "Exchange Rates", False),
         ("administration.numbering", "Document Numbering", False),
         ("administration.role", "Roles & Permissions", False),
         ("administration.user", "User Accounts", False),
@@ -245,6 +246,10 @@ ROLES = {
         "reporting.general": RO,
         "administration.numbering": RO,
         "administration.currency": RO,
+        # Entering the daily rate is a finance operation, not an IT one — in MKS
+        # it was gated on the Academics `section` permission, which is why an
+        # accountant could not do it and a class teacher could.
+        "administration.exchange_rate": FULL,
     }),
     # OQ-1: a real role.
     "librarian": ("Librarian", True, False, {
@@ -257,6 +262,10 @@ ROLES = {
         "billing.invoice": RO,
         "billing.payment": ("view", "add"),
         "billing.statement": RO,
+        # A cashier has to see today's rate to take a foreign-currency payment,
+        # but must not be able to set it — that separation is the whole control.
+        "administration.currency": RO,
+        "administration.exchange_rate": RO,
         # MKS granted Cashier uniform permissions that had no effect, because the
         # controllers checked `class` instead. Here the grant actually works.
         "uniforms.pos": ("view", "add"),

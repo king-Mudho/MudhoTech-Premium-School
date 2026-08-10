@@ -220,6 +220,7 @@ export const NAVIGATION: NavSection[] = [
       { label: "Academic Years & Terms", href: "/settings/academic", module: "administration.academic_year" },
       { label: "Grading Scales", href: "/settings/grading", module: "administration.grade_scale" },
       { label: "Currencies", href: "/settings/currencies", module: "administration.currency" },
+      { label: "Exchange Rates", href: "/settings/exchange-rates", module: "administration.exchange_rate" },
       { label: "Document Numbering", href: "/settings/numbering", module: "administration.numbering" },
     ],
   },
