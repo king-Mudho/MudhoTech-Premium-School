@@ -897,3 +897,121 @@ mks/application/controllers/Studentfee.php  (payment in a non-home currency)
 | `Dailyrates_model::check_data_exists()` / `class_exists()` | Query **`uniform_group`** — copy-paste from the uniforms module, dead code |
 | `Dailyrates_model::displayrecordsById()` | Raw string interpolation into SQL — injection |
 | `multicurrency1.php` | Already on the do-not-port list |
+
+---
+
+## Module 9 — Finance cluster (General Ledger · Journal · Cash Book · Bank Reconciliation)
+
+Legacy source: `Cashbook.php` · `Cashbook_accounts.php` · `Jornal.php` *(sic)* ·
+`Journal_accounts.php` · `Gl_accounts_types.php` · `Glledger_accounts.php` ·
+`Glsub_accounts.php` · `Bankreconciliation.php` · `Make_deposits.php` ·
+`admin/Trialbalance.php` · `admin/Incomestatement.php` · `admin/Balancesheet.php` ·
+`admin/Cashflowstatement.php` · models `Cashbook_model`, `Jornal_model`,
+`Bankrec_model` · **plus 2,890 lines of calculation inside three view files**
+(`views/admin/financialreport/trialbal.php` 1,400 · `incomestate.php` 951 ·
+`cashflow.php` 539) and `views/bankreconciliation/Bankrec_model12.php` — a model
+living in the views directory.
+
+Legacy tables: `glaccount_types` · `glledger_account` · `glsub_account` ·
+`cashbook` · `cashbook_accounts` · `cashbook_temp` · `undeposited_funds` ·
+`transfered_funds` · `journal` · `journal_accounts` · `journaltemp` · `bankrec` ·
+`bankrec_yrperiod`.
+
+```
+mks/application/controllers/Jornal.php::index
+  → FR-FIN-001 record a balanced transaction
+  → BR-FIN-010 debits must equal credits · BR-FIN-011 at least two lines
+  → backend/apps/finance/services/posting_service.py::create_entry
+  → POST /api/v1/finance/entries/
+  → frontend/src/features/finance/journal-entry-dialog.tsx
+  → test_an_unbalanced_entry_is_refused · test_parity_an_entry_groups_its_lines
+
+mks/application/controllers/Jornal.php::delete_temp
+  → FR-FIN-002 an in-progress entry belongs to its author
+  → BR-FIN-015 an entry and its lines are written in one transaction
+  → backend/apps/finance/services/posting_service.py::delete_draft
+  → DELETE /api/v1/finance/entries/{id}/   (drafts only)
+  → frontend/src/app/(app)/finance/journal/
+  → test_parity_drafts_are_not_held_in_a_shared_table
+
+mks/application/controllers/Cashbook.php  (+ `cashbook` table)
+  → FR-FIN-003 a cash book per cash/bank account
+  → BR-FIN-020 balances are aggregated, never stored
+  → backend/apps/finance/services/ledger_service.py::cash_book
+  → GET /api/v1/finance/cash-book/?account=&date_from=&date_to=
+  → frontend/src/app/(app)/finance/cash-book/
+  → test_parity_the_cash_book_is_not_a_second_table
+
+mks/application/views/admin/financialreport/trialbal.php  (1,400 lines)
+  → FR-FIN-004 trial balance
+  → BR-FIN-021 drafts never appear · BR-FIN-022 it must balance
+  → backend/apps/finance/services/ledger_service.py::trial_balance
+  → GET /api/v1/finance/trial-balance/?export=csv
+  → frontend/src/app/(app)/finance/trial-balance/
+  → test_parity_statements_are_derived_from_the_ledger
+
+mks/application/controllers/admin/Incomestatement.php  (+ 951-line view)
+  → FR-FIN-005 income statement and balance sheet
+  → BR-FIN-023 signs follow the account's normal balance
+  → backend/apps/finance/services/ledger_service.py::income_statement / balance_sheet
+  → GET /api/v1/finance/income-statement/ · /balance-sheet/
+  → frontend/src/app/(app)/finance/trial-balance/  (statements share the ledger)
+  → test_a_balance_sheet_balances
+
+mks/application/controllers/Bankreconciliation.php  (+ `bankrec`)
+  → FR-FIN-006 reconcile a bank account to a statement
+  → BR-FIN-030 inputs stored, difference derived · BR-FIN-033 zero to complete
+  → backend/apps/finance/services/reconciliation_service.py
+  → POST /api/v1/finance/reconciliations/{id}/clear/ · /complete/
+  → (frontend page planned — API and service complete)
+  → test_completing_is_refused_while_the_statement_is_out
+
+mks/application/controllers/Bankreconciliation.php::bankrec_yrperiod
+  → FR-FIN-007 close the books on a period
+  → BR-FIN-013 nothing posts into a closed period
+  → backend/apps/finance/services/posting_service.py::close_period
+  → POST /api/v1/finance/periods/{id}/close/
+  → frontend/src/services/finance.ts::closePeriod
+  → test_nothing_posts_into_a_closed_period
+
+(no legacy source — the ledger received nothing)
+  → FR-FIN-008 billing activity posts to the ledger
+  → BR-FIN-040/041/042
+  → backend/apps/finance/services/billing_posting_service.py
+  → PATCH /api/v1/finance/settings/  {"auto_post_billing": true}
+  → GET   /api/v1/finance/gl-integrity/?export=csv
+  → frontend/src/services/finance.ts::glIntegrity
+  → test_the_receivable_control_equals_what_learners_owe
+```
+
+### Legacy defects found in this module
+
+| # | Legacy behaviour | Decision |
+|---|---|---|
+| **BR-FIN-010** ★ | **There is no double entry.** `journal` has one row per posting with a single `debit`, a single `credit` and one `account varchar(200)`. No entry groups lines, so the schema *cannot express* "debits equal credits" — and `Jornal::index()` writes exactly one one-sided row, filling `$dr_cr` and setting the other side to `0.00` | **Deprecate** — `JournalEntry` + `JournalLine`, balance enforced before posting |
+| **BR-FIN-040** ★ | **Nothing ever posts to the ledger.** `Studentfee` only *reads* `journal` and `cashbook`. The trial balance is rebuilt inside a 1,400-line view file by re-aggregating fee invoices, customer invoices, uniform sales, discounts and fines and hand-assigning each to a GL code. Ledger and operational data were unrelated sets of numbers | **Improve** — Billing posts automatically; a control-account check proves they agree |
+| **BR-FIN-001** | `cashbook.debit/credit/balance varchar(100)`; `journal` the same; `glledger_account.balance_totals varchar(100)`; **`bankrec.cbb_dr varchar(10)`**, too short for an eight-figure balance | **Deprecate** — `NUMERIC(18,4)` |
+| **BR-FIN-020** | `balance` stored on every row as `$debit - $credit` — the line's own signed amount, not a running total, and stale after any edit | **Deprecate** — computed on read |
+| **BR-FIN-030** | `bankrec` stores **eight pre-computed `varchar(10)` columns** (`cbb_dr`…`diff_cr`). A stored result cannot be re-derived, and `diff_dr` could hold a non-zero string while the reconciliation was called done | **Deprecate** — inputs only; difference derived; zero required to complete |
+| **BR-FIN-005** | Drafts in `cashbook_temp` / `journaltemp` — **no owning-user column**. `delete_temp()` runs `empty_table()`, wiping every user's work | **Deprecate** — a draft is a real entry with its own identity |
+| **BR-FIN-014** | `Cashbook_model::add()` `UPDATE`s when an id is present, and controllers expose `delete($id)` — a signed-off trial balance could silently change | **Deprecate** — posted entries are immutable; corrections are reversals |
+| **BR-FIN-013** | `bankrec_yrperiod` is a table of year strings with an `active` flag used only to fill a dropdown; nothing references it, so backdating into a finalised year was unrestricted | **Improve** — `FiscalPeriod` with a real close |
+| **Joins** | `join('glledger_account', 'cashbook.account = glledger_account.name')` — the ledger joins to accounts **on a name**. Renaming an account detaches its history | **Deprecate** — foreign keys |
+| **Chart** | Three fixed levels (`glaccount_types` → `glledger_account` → `glsub_account`) linked by name strings, with **no statement class** — no report could tell an asset from an expense without a hardcoded name list | **Deprecate** — `AccountType.account_class` + self-referencing `Account.parent` |
+| **P0 permissions** | `Cashbook`, `Jornal`, `Bankreconciliation`, `Gl_accounts_types`, `Glledger_accounts`, `Glsub_accounts`, `Journal_accounts`, `Make_deposits` — **every one** gates on `hasPrivilege('class', …)`, the Academics class permission. A class teacher could edit the general ledger; the **Cashier could not open the Cash Book** | **Deprecate** — five own module codes; Cashier granted `finance.cashbook` |
+| **Dead code** | `Jornal::index()` queries `bank_rates`, reads `$home_rate`/`$foreign_rate`… then does `$converted_amt = $debit;`. **The rate is fetched and never used**, and both `if` branches are otherwise identical | **Not carried forward** — the ledger is single-currency; conversion is pinned at receipt (module 8) |
+
+### Not carried forward
+
+| Legacy | Reason |
+|---|---|
+| `cashbook` as a separate table | The cash book is the ledger filtered to cash accounts |
+| `cashbook.balance`, `journal.balance` | Running balances are computed |
+| `cashbook_temp`, `journaltemp` | Global drafts with no owner |
+| `bankrec.cbb_dr…diff_cr` (8 columns) | Stored results that cannot be re-derived |
+| `cashbook.date_from` / `date_to` | Report filter parameters stored on the transaction row |
+| `bankrec_yrperiod` | Replaced by `FiscalPeriod` with a real close |
+| `glsub_account` | Folded into the `Account` tree |
+| Rate lookup inside `Jornal` | Dead code — fetched, never used |
+| `views/bankreconciliation/Bankrec_model12.php` | A model in the views directory, 48 DB calls |
+| `undeposited_funds`, `transfered_funds` | Deferred with `Make_deposits` — see PROGRESS |

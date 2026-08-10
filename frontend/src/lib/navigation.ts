@@ -132,9 +132,10 @@ export const NAVIGATION: NavSection[] = [
     icon: Calculator,
     group: "finance",
     items: [
-      { label: "Chart of Accounts", href: "/finance/accounts", module: "finance.account", planned: true },
-      { label: "Journals", href: "/finance/journals", module: "finance.journal", planned: true },
-      { label: "Cash Book", href: "/finance/cashbook", module: "finance.cashbook", planned: true },
+      { label: "Chart of Accounts", href: "/finance/accounts", module: "finance.account" },
+      { label: "Journal", href: "/finance/journal", module: "finance.journal" },
+      { label: "Cash Book", href: "/finance/cash-book", module: "finance.cashbook" },
+      { label: "Trial Balance", href: "/finance/trial-balance", module: "finance.statement" },
       { label: "Bank Reconciliation", href: "/finance/bank-reconciliation", module: "finance.bank_reconciliation", planned: true },
       { label: "Statements", href: "/finance/statements", module: "finance.statement", planned: true },
     ],

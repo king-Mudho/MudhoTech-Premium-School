@@ -89,6 +89,29 @@ def _derive_status(invoice):
     return InvoiceStatus.PART_PAID
 
 
+
+def _post_to_ledger(kind, *, user=None, **kwargs):
+    """
+    Mirror a billing document into the General Ledger.
+
+    Off unless the school has switched auto-posting on (`FinanceSettings`), and
+    inside the caller's transaction when it is on — so a posting failure rolls
+    the invoice or receipt back with it rather than leaving the two sets of books
+    disagreeing. That is BR-FIN-041, and it is the failure mode legacy lived in
+    permanently: its ledger simply never received anything at all.
+    """
+    from apps.finance.services import billing_posting_service
+
+    if not billing_posting_service.auto_post_enabled():
+        return None
+    poster = {
+        "invoice": billing_posting_service.post_invoice,
+        "payment": billing_posting_service.post_payment,
+        "discount": billing_posting_service.post_discount,
+    }[kind]
+    return poster(user=user, **kwargs)
+
+
 @transaction.atomic
 def raise_invoice(*, enrolment, structure, issued_on=None, due_on=None, user=None):
     """
@@ -152,7 +175,10 @@ def raise_invoice(*, enrolment, structure, issued_on=None, due_on=None, user=Non
         ]
     )
 
-    return recalculate_invoice(invoice)
+    recalculate_invoice(invoice)
+    _post_to_ledger("invoice", invoice=invoice, user=user)
+    invoice.refresh_from_db()
+    return invoice
 
 
 @transaction.atomic
@@ -224,7 +250,17 @@ def apply_discount(*, invoice, discount, note="", user=None):
         created_by=user,
         updated_by=user,
     )
-    return recalculate_invoice(invoice)
+    recalculate_invoice(invoice)
+
+    # Dr Discounts Allowed, Cr Accounts Receivable — the discount reduces what
+    # the learner owes, so the control account has to move with it or it stops
+    # agreeing with the outstanding total.
+    _post_to_ledger(
+        "discount", invoice=invoice, amount=amount, note=note or discount.name, user=user
+    )
+
+    invoice.refresh_from_db()
+    return invoice
 
 
 @transaction.atomic

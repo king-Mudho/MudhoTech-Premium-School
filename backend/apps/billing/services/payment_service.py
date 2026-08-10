@@ -26,6 +26,15 @@ from apps.currency.services import currency_service
 from apps.schoolsettings.services import numbering_service
 
 
+def _post_to_ledger_payment(*, payment, user=None):
+    """Dr Cash/Bank, Cr Accounts Receivable — see invoicing_service._post_to_ledger."""
+    from apps.finance.services import billing_posting_service
+
+    if not billing_posting_service.auto_post_enabled():
+        return None
+    return billing_posting_service.post_payment(payment=payment, user=user)
+
+
 def _quantise(value):
     return Decimal(value).quantize(Decimal("0.0001"))
 
@@ -102,6 +111,8 @@ def receive_payment(
         created_by=user,
         updated_by=user,
     )
+
+    _post_to_ledger_payment(payment=payment, user=user)
 
     for entry in allocations or []:
         allocate(
