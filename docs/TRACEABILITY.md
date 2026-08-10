@@ -1015,3 +1015,123 @@ mks/application/controllers/Bankreconciliation.php::bankrec_yrperiod
 | Rate lookup inside `Jornal` | Dead code — fetched, never used |
 | `views/bankreconciliation/Bankrec_model12.php` | A model in the views directory, 48 DB calls |
 | `undeposited_funds`, `transfered_funds` | Deferred with `Make_deposits` — see PROGRESS |
+
+---
+
+## Module 10 — Fixed Assets
+
+Legacy source: `Asset.php` · `Assettypes.php` · `Book_depreciation.php` ·
+`Depreciationmethods.php` · `Depreciationexpenses.php` · `Accummdeprec.php` ·
+models `Asset_model`, `Assettypes_model`, `Book_depreciation_model`,
+`Depreciationmethods_model`, `Depreciationexpenses_model`, `Accummdeprec_model` ·
+views `fixedassetsreports/listing`, `fixedassetsreports/depreciation`.
+
+Legacy tables: `assets` · `assettypes` · `depreciationmethods` ·
+`book_depreciation` · `depreciationexpenses` · `accummdeprec`.
+
+### ★ Blueprint correction — BR-FIN-006, Preserve → Deprecate
+
+The Blueprint recorded depreciation as a *data-driven* design worth **preserving**
+and marked the calculation site as **UNKNOWN-2**. This module located the site —
+`Book_depreciation::calculate()` — and having read it, Preserve is wrong.
+
+The decision is changed to **Deprecate**. Evidence, all from that one method:
+
+| Finding | Detail |
+|---|---|
+| The method is never read | `dpmethod` is written onto the row, but nothing reads `depreciation_basis`, `percentage`, `no_of_years`, `total_units` or `initial_percentage`. Straight Line, Reducing Balance and Units of Production all produce an identical number — the data-driven table has **no effect at all** |
+| The arithmetic is dimensionally incoherent | `$amount = ($purchasevalue - $residual_vale) / $days` is a **per-day** rate. Then `$currentperiod = $amount / 30` divides a daily rate by thirty; a monthly figure would multiply. `$currentyear = $currentperiod * 12` therefore yields the daily rate × 0.4 |
+| The denominator is the wrong quantity | `$days` is the time **elapsed since purchase**, not the asset's useful life — so the charge shrinks the longer you leave it, and running the screen later makes the asset depreciate more slowly |
+| Prior years is a copy | `$prioryears = $currentyear` |
+| Two fields are hardcoded to zero | `$initial_allowance = 0` and `$impairements = 0`, despite `initial_percentage` existing in the methods table |
+| No residual cap | `$nbv = $purchasevalue - ($currentyear * ($days/365))` ignores the residual value; net book value can go negative |
+| Division by zero | `$days` is 0 whenever `startdate` equals `purchasedate` |
+| Nothing supersedes | Each press inserts a new `book_depreciation` row, so the table fills with contradictory answers for the same asset with nothing marking which is current |
+
+```
+mks/application/controllers/Book_depreciation.php::calculate
+  → FR-FAS-001 depreciate an asset over a period
+  → BR-FAS-001 the basis determines the calculation
+  → BR-FAS-002 never below residual · BR-FAS-003 starts at in-service date
+  → BR-FAS-004 pro-rated by days
+  → backend/apps/fixedassets/services/depreciation_service.py::charge_for
+  → GET /api/v1/fixed-assets/runs/preview/
+  → frontend/src/app/(app)/fixed-assets/depreciation/
+  → test_parity_the_depreciation_basis_actually_changes_the_answer
+
+mks/application/controllers/Book_depreciation.php  (one asset at a time)
+  → FR-FAS-002 depreciate the whole register for a period, once
+  → BR-FAS-007 a run covers the register · BR-FAS-006 accumulated is from posted runs
+  → backend/apps/fixedassets/services/depreciation_service.py::create_run
+  → POST /api/v1/fixed-assets/runs/
+  → frontend/src/app/(app)/fixed-assets/depreciation/
+  → test_parity_a_run_supersedes_rather_than_accumulating_answers
+
+mks/application/controllers/Assettypes.php  (+ `assettypes.accum_dep`)
+  → FR-FAS-003 post depreciation to the General Ledger
+  → BR-FAS-008 one balanced entry per run
+  → backend/apps/fixedassets/services/depreciation_service.py::post_run
+  → POST /api/v1/fixed-assets/runs/{id}/post/
+  → frontend/src/services/fixedassets.ts::postRun
+  → test_parity_depreciation_posts_to_the_ledger
+
+mks/application/controllers/Asset.php
+  → FR-FAS-004 maintain an asset register
+  → BR-FAS-010 codes from a sequence · BR-FAS-011 never hard-deleted
+  → backend/apps/fixedassets/services/asset_service.py::register_asset
+  → POST /api/v1/fixed-assets/assets/
+  → frontend/src/features/fixedassets/register-asset-dialog.tsx
+  → test_an_asset_is_soft_deleted_not_destroyed
+
+mks/application/controllers/Asset.php::delete  (there is no disposal)
+  → FR-FAS-005 dispose of an asset and recognise the gain or loss
+  → BR-FAS-012 gain/loss against NBV · BR-FAS-013 stops depreciating
+  → BR-FAS-014 the disposal posts to the ledger
+  → backend/apps/fixedassets/services/asset_service.py::dispose_asset
+  → POST /api/v1/fixed-assets/assets/{id}/dispose/
+  → frontend/src/services/fixedassets.ts::disposeAsset
+  → test_parity_disposal_exists_at_all
+
+mks/application/views/fixedassetsreports/listing
+  → FR-FAS-006 asset register with net book value
+  → backend/apps/fixedassets/services/asset_service.py::register_report
+  → GET /api/v1/fixed-assets/register/?export=csv
+  → frontend/src/app/(app)/fixed-assets/register/
+  → test_the_register_report_shows_net_book_value
+```
+
+### Legacy defects found in this module
+
+| # | Legacy behaviour | Decision |
+|---|---|---|
+| **BR-FIN-006** ★ | The depreciation method is stored and never read; the arithmetic divides a per-day rate by thirty to get a "month"; the denominator is time elapsed since purchase | **Preserve → Deprecate** (Blueprint correction) |
+| **BR-FAS-002** | No residual cap — net book value goes negative | **Improve** |
+| **BR-FAS-003** | Depreciation runs from the purchase date; there is no in-service date at all | **Improve** — separate `in_service_date` |
+| **BR-FIN-002** | `assets.purchase_price`, `.insured_value`, `.scrap_value`, `.replacement_cost`, `.base_cost` and every `book_depreciation` column are `varchar` | **Deprecate** — `NUMERIC(18,4)` |
+| **Dates** | `purchase_date varchar(60)`, `replacement_date varchar(60)`, `date_captured varchar(60)` | **Deprecate** — `DateField` |
+| **Relationships** | `asset_type`, `master_asset`, `department`, `employee`, `supplier` all `varchar` name strings; `assettypes.accum_dep` / `.dep_expenses` are GL account **names** | **Deprecate** — foreign keys |
+| **Disposal** | There is none. `Asset::delete($id)` hard-deletes, taking cost and history with it | **Deprecate** — `AssetDisposal` with gain/loss and a ledger posting |
+| **Stored derived values** | `book_depreciation.total`, `.prioryears`, `.currentyear`, `.currentperiod`, `.nbv` all stored as `varchar(100)` and recomputed each time | **Deprecate** — derived on read |
+| **P0 permissions** | `Asset`, `Assettypes`, `Accummdeprec`, `Book_depreciation`, `Depreciationexpenses`, `Depreciationmethods` all gate on `hasPrivilege('class', …)` — the Academics class permission — and **`Asset::edit()` has no gate at all** | **Deprecate** — five own module codes |
+| **Ledger** | Nothing posts. `assettypes` carries the account names as intent only | **Improve** — capitalisation, depreciation and disposal all post |
+
+### A gap this build found and closed
+
+Depreciation credits accumulated depreciation and disposal credits the asset
+account. Both only make sense if the cost was **debited** there first. The first
+implementation had no acquisition posting, so `test_a_disposal_removes_the_asset
+_from_the_ledger_entirely` drove the asset account to −10,000. Fixed by
+capitalising on registration (`Asset.acquisition_entry`), gated on the same
+category wiring that governs the rest of the lifecycle.
+
+### Not carried forward
+
+| Legacy | Reason |
+|---|---|
+| `book_depreciation` as a table of answers | Replaced by `DepreciationRun` + `DepreciationCharge` |
+| `book_depreciation.nbv`, `.total`, `.prioryears`, `.currentyear`, `.currentperiod` | Derived values stored as `varchar` |
+| `assettypes.revaluation`, `.insurance`, `.tax_dep`, `.book_dep` | Four account-name columns nothing in the codebase references |
+| `accummdeprec` and `depreciationexpenses` tables | Name lists standing in for GL accounts; now real FKs on the category |
+| `assets.capex_order`, `.roll_over_relief`, `.asset_type2` | Unreferenced anywhere in the application |
+| `residual_vale` | The legacy column's spelling |
+| `NBV CALCULATION.php` | **UNKNOWN-1, resolved:** not code — a 15-line plain-text note with no `<?php` tag, saved into `controllers/`. The formula it records is correct straight-line depreciation and is *not* what `Book_depreciation::calculate()` implements |

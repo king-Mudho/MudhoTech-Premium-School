@@ -141,6 +141,16 @@ export const NAVIGATION: NavSection[] = [
     ],
   },
   {
+    label: "Fixed Assets",
+    icon: Package,
+    group: "finance",
+    items: [
+      { label: "Asset Register", href: "/fixed-assets/register", module: "fixedassets.report" },
+      { label: "Depreciation", href: "/fixed-assets/depreciation", module: "fixedassets.depreciation" },
+      { label: "Disposals", href: "/fixed-assets/disposals", module: "fixedassets.disposal", planned: true },
+    ],
+  },
+  {
     label: "Staff & Payroll",
     icon: BriefcaseBusiness,
     group: "payroll",

@@ -97,7 +97,10 @@ CATALOGUE = {
     ]),
     "fixedassets": ("Fixed Assets", 100, [
         ("fixedassets.asset", "Assets", False),
+        ("fixedassets.category", "Asset Categories", False),
         ("fixedassets.depreciation", "Depreciation", True),
+        ("fixedassets.disposal", "Asset Disposals", True),
+        ("fixedassets.report", "Fixed Asset Reports", False),
     ]),
     "partners": ("Customers & Suppliers", 110, [
         ("partners.customer", "Customers", False),
@@ -239,7 +242,10 @@ ROLES = {
         "learners.learner": RO,
         "billing.*": FULL,
         "finance.*": FULL,
-        "fixedassets.*": RW,
+        # Posting a depreciation run and approving a disposal are `approve`
+        # actions, so RW would leave the accountant able to prepare a run but
+        # not post it — the same shape of gap MKS had everywhere.
+        "fixedassets.*": FULL,
         "partners.*": FULL,
         "payroll.payslip": RO,
         "reporting.financial": RO,
@@ -291,6 +297,7 @@ SEQUENCES = [
     ("fee_invoice", "Fee Invoice Number", "INV", 6),
     ("payslip", "Payslip Number", "PSL", 6),
     ("journal_entry", "Journal Entry Number", "JNL", 6),
+    ("asset_code", "Fixed Asset Code", "FA", 5),
     ("uniform_receipt", "Uniform Receipt Number", "UNI", 6),
 ]
 
