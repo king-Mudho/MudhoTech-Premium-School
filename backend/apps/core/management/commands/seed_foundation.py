@@ -122,7 +122,9 @@ CATALOGUE = {
         ("costing.analysis", "Cost Centre Analysis", False),
     ]),
     "payroll": ("Payroll", 120, [
+        ("payroll.component", "Salary Components", False),
         ("payroll.salary_structure", "Salary Structures", False),
+        ("payroll.run", "Payroll Runs", True),
         ("payroll.payslip", "Payslips", True),
         ("payroll.leave", "Leave Requests", True),
         ("payroll.leave_type", "Leave Types", False),
@@ -214,7 +216,7 @@ ROLES = {
         "finance.*": RW,
         "fixedassets.*": RW,
         "partners.*": RW,
-        "payroll.*": RW,
+        "payroll.*": FULL,
         "library.*": FULL,
         "inventory.*": FULL,
         "uniforms.*": FULL,
@@ -263,6 +265,11 @@ ROLES = {
         "fleet.*": FULL,
         "costing.*": FULL,
         "payroll.payslip": RO,
+        # The other half of the separation: finance authorises and pays what HR
+        # prepared. MKS had no approval step at all — a payslip existed the
+        # moment the form was submitted.
+        "payroll.run": FULL,
+        "payroll.component": RO,
         "reporting.financial": RO,
         "reporting.general": RO,
         "administration.numbering": RO,
@@ -301,7 +308,15 @@ ROLES = {
         "staff.*": FULL,
         "attendance.staff": FULL,
         "attendance.report": RO,
-        "payroll.*": FULL,
+        "payroll.component": FULL,
+        "payroll.salary_structure": FULL,
+        "payroll.leave_type": FULL,
+        "payroll.leave": FULL,
+        # HR prepares a run but does not approve it: approving posts money to
+        # the ledger, and preparing and authorising pay should not be the same
+        # person. RW deliberately excludes `approve`.
+        "payroll.run": RW,
+        "payroll.payslip": RO,
     }),
 }
 

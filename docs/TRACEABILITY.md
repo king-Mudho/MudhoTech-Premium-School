@@ -1349,3 +1349,115 @@ mks `vehicles` table
 | `partners.mv_expense` permission | Moved to `fleet.expense` — vehicle spend is not a partner concern |
 | `vehicles.driver_licence` / `driver_contact` | Belong to the driver, not the vehicle; the `StaffProfile` FK carries them |
 | The `echo` and the commented-out debug lines | Debug output in a production controller |
+
+---
+
+## Module 13 — HR & Payroll
+
+Legacy source: `admin/Payroll.php` (443 lines) · `admin/Leaverequest.php` ·
+`admin/Leavetypes.php` · models `Payroll_model`, `Staff_model` · views
+`admin/payroll/create`, `payslipview`, `payslippdf`.
+
+Legacy tables: `staff_payroll` · `staff_payslip` · `staff_payslip_allowance` ·
+`staff_leave_request` · `staff_leave_details` · `leave_types`.
+
+### ★ The payslip is never calculated
+
+`Payroll::payslip()`:
+
+```php
+$basic           = $this->input->post("basic");
+$total_allowance = $this->input->post("total_allowance");
+$total_deduction = $this->input->post("total_deduction");
+$net_salary      = $this->input->post("net_salary");
+$tax             = $this->input->post("tax");
+```
+
+`net_salary` appears **three times in the entire controller** — read from POST,
+validated as `trim|required`, written to the database. The server never computes
+it, never checks it, and would never detect a wrong one. The arithmetic lived in
+the browser, so anyone who could reach the endpoint could pay themselves any
+amount. The allowance and deduction rows are written *after* the totals, in a
+loop with no transaction, and nothing reconciles the two.
+
+This is a money-integrity defect and an authorisation defect at once, and it is
+the most serious single finding in the audit.
+
+```
+mks/application/controllers/admin/Payroll.php::payslip
+  → FR-PAY-001 compute a payslip
+  → BR-PAY-001 net pay is computed, never supplied
+  → BR-PAY-003 the lines must sum to the totals
+  → backend/apps/payroll/services/payroll_service.py::calculate
+  → POST /api/v1/payroll/runs/{id}/generate/   (no payslip create route exists)
+  → frontend/src/app/(app)/payroll/runs/
+  → test_parity_net_pay_is_never_supplied_by_a_caller
+
+mks `staff_payslip.basic/total_allowance/total_deduction/net_salary int(11)`
+  → FR-PAY-002 payroll has cents
+  → BR-PAY-002
+  → backend/apps/payroll/models.py::Payslip  (MoneyField, NUMERIC(18,4))
+  → test_parity_payroll_money_is_decimal_not_int
+
+mks/application/controllers/admin/Payroll.php  `'leave_deduction' => '0'`
+  → FR-PAY-003 unpaid leave reduces pay
+  → BR-PAY-005
+  → backend/apps/payroll/services/payroll_service.py::unpaid_leave_days
+  → test_parity_leave_is_actually_deducted
+
+mks `staff_payroll` (one mutable row per employee)
+  → FR-PAY-004 a pay rise must not rewrite history
+  → BR-PAY-008 the structure in force on the pay date is used
+  → backend/apps/payroll/services/payroll_service.py::structure_for
+  → /api/v1/payroll/structures/
+  → test_parity_a_pay_rise_does_not_rewrite_history
+
+mks `staff_payslip.month varchar(200)` + `year varchar(200)`
+  → FR-PAY-005 a pay period is a date range
+  → backend/apps/payroll/models.py::PayrollRun
+  → /api/v1/payroll/runs/
+  → test_parity_a_pay_period_is_a_date_range
+
+(no legacy source — there was no approval step)
+  → FR-PAY-006 preparing and authorising pay are separate acts
+  → BR-PAY-009 an approved run is immutable · BR-PAY-010 payroll posts
+  → backend/apps/payroll/services/payroll_service.py::approve_run, mark_paid
+  → POST /api/v1/payroll/runs/{id}/approve/ · /pay/
+  → test_parity_preparing_and_authorising_pay_are_separate
+
+mks/application/controllers/admin/Leaverequest.php
+  → FR-PAY-007 leave requests, entitlements and balances
+  → BR-LVE-001…005
+  → backend/apps/payroll/services/leave_service.py
+  → /api/v1/payroll/leave-requests/ · /balances/
+  → test_parity_leave_days_can_be_halves
+```
+
+### Legacy defects found in this module
+
+| # | Legacy behaviour | Decision |
+|---|---|---|
+| **BR-PAY-001** ★ | **The payslip is never calculated.** Every figure is read off the request and stored | **Deprecate** — computed server-side; no create route exists |
+| **BR-PAY-002** ★ | `staff_payroll.basic_salary int(11)`, and `staff_payslip.basic`, `.total_allowance`, `.total_deduction`, `.leave_deduction`, `.net_salary` all `int(11)`. **Payroll has no cents.** `tax varchar(200)` | **Deprecate** — `NUMERIC(18,4)` |
+| **BR-PAY-005** ★ | `'leave_deduction' => '0'` hardcoded in the insert. The form posts `$leave_deduction`, which is never used, and `create()` counts leave days that nothing consumes | **Deprecate** — unpaid leave is deducted, pro-rated over working days |
+| **Authorisation** ★ | **Three permission checks are commented out**: `Payroll::create()`, `Leaverequest::leaveRecord()`, `Leaverequest::addLeave()`. Generating payroll is unauthorised | **Deprecate** — six module codes, all enforced |
+| **Permission borrowing** | `payslipView()` gates on `staff`, not `staff_payroll` | **Deprecate** |
+| **Validation** | Only `net_salary` is validated, and only as `trim|required` — not numeric. `"abc"` stores as 0 under `int(11)` | **Deprecate** — nothing is accepted at all |
+| **BR-PAY-004** | The period is `month varchar(200)` + `year varchar(200)`, so payslips cannot be ordered or compared by period | **Deprecate** — a date range |
+| **BR-PAY-008** | One mutable `staff_payroll` row per employee: a pay rise rewrote the basis of every past payslip | **Improve** — dated structures, superseded not edited |
+| **Atomicity** | Allowance and deduction rows inserted in a loop with no transaction — a failure part-way leaves a payslip with some of its lines | **Improve** |
+| **No approval** | A payslip existed the moment the form was submitted; there was nothing to approve and nothing to post | **Improve** — draft → approved → paid, with two ledger postings |
+| **BR-LVE-001** | `staff_leave_request.leave_days int(11)` — whole days only | **Deprecate** — decimal, so half-days work |
+| **BR-LVE-005** | `applied_by varchar(200)` is a name string; nothing at all records who approved | **Deprecate** — both are users |
+| **Types** | `staff_leave_details.alloted_leave varchar(100)`; `leave_types.is_active varchar(50)`; `staff_leave_request.status varchar(100)` | **Deprecate** — decimal, boolean, constrained choice |
+| **Overlaps** | Nothing stopped one person being on two kinds of leave at once, which made any balance meaningless | **Improve** |
+
+### Not carried forward
+
+| Legacy | Reason |
+|---|---|
+| `staff_payslip` as a writable endpoint | Payslips are generated, never posted |
+| `tax varchar(200)` | Tax is a deduction component like any other, computed on a basis |
+| `staff_payroll.pay_scale` / `.grade` as `varchar` with `is_active varchar(50)` | Replaced by dated `SalaryStructure` with a typed `pay_grade` |
+| The `$name` and `$leave_deduction` POST variables | Read and never used |
+| `staff_leave_details` | Replaced by `LeaveAllocation` with a real year and decimal days |

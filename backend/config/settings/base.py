@@ -57,6 +57,7 @@ LOCAL_APPS = [
     "apps.fixedassets",
     "apps.partners",
     "apps.fleet",
+    "apps.payroll",
 ]
 
 INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
@@ -170,6 +171,12 @@ SPECTACULAR_SETTINGS = {
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
     "COMPONENT_SPLIT_REQUEST": True,
+    # Note: several modules have a `kind` or `status` field over different
+    # choice sets, and spectacular resolves the component-name clash with a hash
+    # suffix (`KindBdeEnum`). ENUM_NAME_OVERRIDES would name them, but some sets
+    # are value-identical across apps (Billing and Partners invoice status),
+    # which makes a complete mapping a duplicate and errors the build. The hash
+    # names are stable and harmless; left alone deliberately.
 }
 
 # ------------------------------------------------------------- celery / redis
