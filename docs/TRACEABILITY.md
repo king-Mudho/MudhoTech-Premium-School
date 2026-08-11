@@ -1135,3 +1135,113 @@ category wiring that governs the rest of the lifecycle.
 | `assets.capex_order`, `.roll_over_relief`, `.asset_type2` | Unreferenced anywhere in the application |
 | `residual_vale` | The legacy column's spelling |
 | `NBV CALCULATION.php` | **UNKNOWN-1, resolved:** not code — a 15-line plain-text note with no `<?php` tag, saved into `controllers/`. The formula it records is correct straight-line depreciation and is *not* what `Book_depreciation::calculate()` implements |
+
+---
+
+## Module 11 — Customer / Supplier
+
+Legacy source: `Customer.php` (463 lines) · `Supplier.php` (453 lines) · models
+`Customer_model`, `Supplier_model` · views `customer/`, `supplier/`.
+
+Legacy tables: `customer` · `customer_invoice` · `customer_statement` ·
+`supplier` · `supplier_invoice` · `supplier_statement` · `tempsup_invoice`.
+
+### ★ Two money defects, from one calculation written twice
+
+The same line-total arithmetic exists in both controllers, and the two copies
+drifted into **different bugs in opposite directions**.
+
+| Controller | Code | Effect |
+|---|---|---|
+| `Customer::customer_invoice()` | `$total_discount = $price * ($discount/100);`<br>`$total_amount = $price - $total_discount;` | **Quantity is collected, stored, and never multiplied.** Ten units at 100 invoice as 100. The school **under-bills its customers** by a factor of the quantity |
+| `Supplier::supplier_invoice()` | `$total_discount = ($price)*($discount/100);`<br>`$total_amount = ($quantity*$price) - $total_discount;` | **The discount comes off one unit, not the line.** Ten units at 100 less 10% comes to 990 instead of 900. The school **overstates what it owes suppliers** |
+
+Both are replaced by one function, `invoicing_service.compute_line()`, used by
+both directions and by the UI preview, with a database check constraint behind
+it (`line_total = gross − discount_amount`).
+
+```
+mks/application/controllers/Customer.php::customer_invoice
+mks/application/controllers/Supplier.php::supplier_invoice
+  → FR-PTR-001 raise a trade invoice
+  → BR-PTR-001 line total is (quantity x price) less a discount on that product
+  → BR-PTR-002 an invoice has a header; its lines belong to it
+  → backend/apps/partners/services/invoicing_service.py::compute_line
+  → POST /api/v1/partners/invoices/ · POST /api/v1/partners/line-preview/
+  → frontend/src/app/(app)/partners/invoices/
+  → test_parity_the_customer_invoice_no_longer_ignores_quantity
+  → test_parity_the_supplier_discount_applies_to_the_line
+
+mks `customer` + `supplier` (two identical tables)
+  → FR-PTR-002 one register for both directions
+  → BR-PTR-021 one party, one record
+  → backend/apps/partners/services/partner_service.py::create_partner
+  → /api/v1/partners/partners/
+  → frontend/src/app/(app)/partners/list/
+  → test_parity_one_party_needs_only_one_record
+
+mks/application/controllers/Customer.php::customer_statement
+  → FR-PTR-003 a statement covering both directions
+  → backend/apps/partners/services/invoicing_service.py::statement
+  → GET /api/v1/partners/partners/{id}/statement/?export=csv
+  → frontend/src/services/partners.ts::statement
+  → test_parity_a_statement_covers_both_directions
+
+mks/application/controllers/Customer.php::customer_receipt
+  → FR-PTR-004 settle a trade invoice
+  → BR-PTR-010 numbers from a sequence · BR-PTR-011/012 bounded allocation
+  → backend/apps/partners/services/settlement_service.py
+  → POST /api/v1/partners/settlements/
+  → frontend/src/services/partners.ts::settle
+  → test_settlement_numbers_come_from_a_sequence
+
+mks/application/controllers/Supplier.php::delete_temp
+  → FR-PTR-005 a draft invoice belongs to its author
+  → backend/apps/partners/services/invoicing_service.py  (draft = a real invoice)
+  → POST /api/v1/partners/invoices/ {"issue": false}
+  → test_parity_drafts_are_not_held_in_a_shared_table
+
+(no legacy source — nothing posted)
+  → FR-PTR-006 trade invoices and settlements post to the ledger
+  → BR-PTR-008 · BR-PTR-015
+  → backend/apps/partners/services/invoicing_service.py::_post_invoice
+  → frontend/src/app/(app)/partners/invoices/
+  → test_parity_trade_invoices_post_to_the_ledger
+
+(no legacy source — no due date existed)
+  → FR-PTR-007 aged outstanding report
+  → backend/apps/partners/services/invoicing_service.py::outstanding
+  → GET /api/v1/partners/outstanding/?kind=&as_of=&export=csv
+  → frontend/src/app/(app)/partners/invoices/
+  → test_outstanding_ages_by_due_date
+```
+
+### Legacy defects found in this module
+
+| # | Legacy behaviour | Decision |
+|---|---|---|
+| **BR-PTR-001a** ★ | `Customer::customer_invoice()` ignores quantity entirely — `$total_amount = $price - discount` | **Deprecate** — the school was under-billing customers |
+| **BR-PTR-001b** ★ | `Supplier::supplier_invoice()` applies the discount to the unit price, not the line | **Deprecate** — the school was overstating payables |
+| **BR-PTR-002** | No invoice header. Each row *is* a line, repeating `inv_date`, `inv_number`, `name` and `currency`, with nothing keeping the copies consistent | **Deprecate** — `PartnerInvoice` + `PartnerInvoiceLine` |
+| **BR-PTR-003** | `$countStmt = count_all('customer_statement'); $seqStmt = $countStmt + 1;` — invoice numbers from a COUNT of a **different table** | **Deprecate** — a sequence |
+| **BR-PTR-010** | Receipt numbers from `num_rows() + 1` | **Deprecate** — a sequence |
+| **BR-FIN-003** | `quantity`, `price`, `discount`, `total_amount` all `varchar(100)`; `inv_date`, `date_created` `varchar(30)` | **Deprecate** — `NUMERIC(18,4)` and `DateField` |
+| **BR-PTR-021** | `customer` and `supplier` are two tables with **identical columns**, so a party trading both ways exists twice with nothing linking the records — and has two half-statements | **Deprecate** — one `Partner` with role flags |
+| **Name-string keys** | `customer_invoice.name varchar(200)` holds the customer's **name**; `gl_account varchar(100)` holds an account **name** | **Deprecate** — foreign keys |
+| **BR-FIN-005** | `tempsup_invoice` — a global draft table with no owning user, cleared for everyone by `delete_temp()` running `empty_table()` | **Deprecate** — a draft is a real invoice |
+| **No due date** | Nothing said when an invoice fell due, so no ageing was possible | **Improve** — `due_date` from the partner's terms, with an aged report |
+| **P0 permissions** | Every method gates on `hasPrivilege('class', …)` — the Academics class permission — and `Customer::edit()` and `Supplier::edit()` have **no gate at all**. Write paths are gated on `can_view`, so anyone who could read could invoice | **Deprecate** — five own module codes |
+| **Cross-wiring** | `Supplier::supplier_invoice()` increments uniform stock with `$itemcode = $this->input->post('account_name')` — the **GL account name** used as an item code | **Not carried forward** — stock belongs to Inventory, keyed on a real item |
+| **Field-name typo** | The invoice array reads `post('descriptions')` while the statement array reads `post('description')` — two different form fields for one value, so the invoice and its statement line diverge | **Not carried forward** |
+| **Ledger** | Nothing posts. `gl_account` is an account name on the row and no code acts on it | **Improve** — invoices and settlements both post |
+
+### Not carried forward
+
+| Legacy | Reason |
+|---|---|
+| `customer` / `supplier` as separate tables | One `Partner` with `is_customer` / `is_supplier` |
+| `customer_statement` / `supplier_statement` | A statement is derived from invoices and settlements, not stored |
+| `tempsup_invoice` | Global draft table with no owner |
+| `supplier_invoice.warehouse`, `.originalqnty` | Stock fields on a finance document — Inventory's concern |
+| `supplier_invoice.mv_expense` | Deferred to module 12 (MV Expenses) rather than carried as a name string |
+| Stock movement inside invoicing | Keyed on the GL account name; belongs to Inventory |

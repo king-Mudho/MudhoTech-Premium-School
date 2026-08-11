@@ -106,6 +106,8 @@ CATALOGUE = {
         ("partners.customer", "Customers", False),
         ("partners.supplier", "Suppliers", False),
         ("partners.invoice", "Partner Invoices", True),
+        ("partners.settlement", "Receipts & Payments", False),
+        ("partners.report", "Partner Reports", False),
         ("partners.mv_expense", "Motor Vehicle Expenses", False),
     ]),
     "payroll": ("Payroll", 120, [
@@ -298,6 +300,11 @@ SEQUENCES = [
     ("payslip", "Payslip Number", "PSL", 6),
     ("journal_entry", "Journal Entry Number", "JNL", 6),
     ("asset_code", "Fixed Asset Code", "FA", 5),
+    ("partner_code", "Customer / Supplier Code", "P", 5),
+    ("sales_invoice", "Sales Invoice Number", "SIN", 6),
+    ("purchase_invoice", "Purchase Invoice Number", "PIN", 6),
+    ("partner_receipt", "Customer Receipt Number", "CRC", 6),
+    ("partner_payment", "Supplier Payment Number", "SPY", 6),
     ("uniform_receipt", "Uniform Receipt Number", "UNI", 6),
 ]
 

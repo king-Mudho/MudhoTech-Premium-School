@@ -35,6 +35,7 @@ ACCOUNTS = [
     ("1000", "Cash on Hand", "Current Assets", "1", True, False),
     ("1100", "Bank — Current Account", "Current Assets", "1", True, True),
     ("1200", "Accounts Receivable — School Fees", "Current Assets", "1", False, False),
+    ("1250", "Accounts Receivable — Trade", "Current Assets", "1", False, False),
     ("1300", "Inventory — Uniforms", "Current Assets", "1", False, False),
     ("1500", "Property, Plant and Equipment", "Non-Current Assets", "1", False, False),
     # Liabilities
@@ -50,6 +51,7 @@ ACCOUNTS = [
     ("4000", "Tuition and Levy Income", "Fee Income", "4", False, False),
     ("4100", "Uniform Sales", "Other Income", "4", False, False),
     ("4200", "Other Income", "Other Income", "4", False, False),
+    ("4300", "Trade Sales", "Other Income", "4", False, False),
     # Expenses
     ("5", "EXPENSES", "Operating Expenses", None, False, False),
     ("5000", "Cost of Uniforms Sold", "Cost of Sales", "5", False, False),
@@ -58,6 +60,7 @@ ACCOUNTS = [
     ("5300", "Utilities", "Operating Expenses", "5", False, False),
     ("5400", "Repairs and Maintenance", "Operating Expenses", "5", False, False),
     ("5500", "Bank Charges", "Operating Expenses", "5", False, False),
+    ("5600", "Purchases and Supplies", "Operating Expenses", "5", False, False),
 ]
 
 

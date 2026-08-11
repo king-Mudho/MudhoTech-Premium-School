@@ -141,6 +141,16 @@ export const NAVIGATION: NavSection[] = [
     ],
   },
   {
+    label: "Customers & Suppliers",
+    icon: Users,
+    group: "finance",
+    items: [
+      { label: "Partners", href: "/partners/list", module: "partners.customer" },
+      { label: "Trade Invoices", href: "/partners/invoices", module: "partners.invoice" },
+      { label: "Receipts & Payments", href: "/partners/settlements", module: "partners.settlement", planned: true },
+    ],
+  },
+  {
     label: "Fixed Assets",
     icon: Package,
     group: "finance",
