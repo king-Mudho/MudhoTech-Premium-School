@@ -1245,3 +1245,107 @@ mks/application/controllers/Supplier.php::delete_temp
 | `supplier_invoice.warehouse`, `.originalqnty` | Stock fields on a finance document — Inventory's concern |
 | `supplier_invoice.mv_expense` | Deferred to module 12 (MV Expenses) rather than carried as a name string |
 | Stock movement inside invoicing | Keyed on the GL account name; belongs to Inventory |
+
+---
+
+## Module 12 — MV Expenses → Fleet + Cost Centres
+
+Legacy source: `MV_expenses.php` (227 lines) · `Supplier_model::mv_expense_history_search()`,
+`::mv_expense_history_TO_FROM()`, `::mv_expense_report_search()`,
+`::mv_expense_report_TO_FROM()` · `Cashbook_model::select_vehicle()` · views
+`mv_expense/mv_expense_history`, `mv_expense/mv_expense_report`.
+
+Legacy tables: `vehicles` (real) · `cashbook.mv_expense varchar(100)` ·
+`supplier_invoice.mv_expense varchar(100)`. **There is no `mv_expenses` table.**
+
+### ★ Blueprint correction — module 12 is not a module
+
+The Blueprint listed MV Expenses as roadmap module 12 with its own permission
+code `partners.mv_expense` under Customers & Suppliers, flagged "confirm actual
+meaning/scope from Blueprint before building". Confirmed: it is a **report over
+a `varchar` tag**, not a module.
+
+Building it as an entity would have reproduced the mistake at higher cost — the
+next request to analyse spend by department, project or building would need a
+fourth bespoke table and a fifth bespoke report. So the attribution became a
+**ledger dimension**: `finance.CostCentre` on `JournalLine`. A vehicle is one
+kind of cost centre; the MV expense report is that general report filtered to
+vehicles.
+
+Permissions moved out of `partners` into their own `fleet` and `costing` groups.
+Filing vehicle spend under Customers & Suppliers would be permission borrowing —
+the defect this rebuild exists to remove.
+
+### The three defects in those two screens
+
+| # | Legacy behaviour | Decision |
+|---|---|---|
+| **BR-FLT-003** ★ | **The "All" branch drops the filter entirely.** `mv_expense_history_TO_FROM($from,$to)` and `mv_expense_report_TO_FROM($from,$to)` both select from `cashbook` with only a date range — **no `mv_expense` condition**. Choosing "All vehicles" reported the entire cash book as motor-vehicle expense | **Deprecate** — "all" means all *attributed* spend |
+| **Cross-wired parameter** | `mv_expense_report()` calls `mv_expense_report_search($gl_account, $from, $to)` and the model does `WHERE mv_expense = $gl_account` — the **GL-account filter applied to the vehicle column**. It matched nothing unless an account name happened to equal a vehicle number | **Deprecate** — account and cost centre are separate fields, each filtering itself |
+| **String dates** | `cashbook.date` is `varchar(20)` and the query does `WHERE date >= '…'` — a lexical comparison, wrong for any format that is not ISO, and legacy writes several | **Deprecate** — `DateField` |
+
+```
+mks/application/controllers/MV_expenses.php::index
+  → FR-FLT-001 what each vehicle cost over a period
+  → BR-FLT-003 "all vehicles" is attributed spend, never the whole cash book
+  → backend/apps/fleet/services/fleet_service.py::expense_summary
+  → GET /api/v1/fleet/expenses/?vehicle=&date_from=&date_to=&export=csv
+  → frontend/src/app/(app)/fleet/expenses/
+  → test_parity_all_vehicles_does_not_return_the_whole_cash_book
+
+mks `cashbook.mv_expense varchar(100)`
+  → FR-FLT-002 attribute a cost to a vehicle by key
+  → BR-FLT-002 never by number string
+  → backend/apps/finance/models.py::CostCentre + JournalLine.cost_centre
+  → POST /api/v1/finance/entries/  {"lines": [{"cost_centre": …}]}
+  → test_parity_a_vehicle_is_referenced_by_key_not_by_number_string
+
+mks `supplier_invoice.mv_expense varchar(100)`
+  → FR-FLT-003 attribute a purchase invoice to a vehicle
+  → backend/apps/partners/services/invoicing_service.py::_post_invoice
+  → POST /api/v1/partners/invoices/  {"cost_centre": …}
+  → test_a_supplier_invoice_can_be_attributed_to_a_vehicle
+
+mks `vehicles` table
+  → FR-FLT-004 maintain the fleet
+  → BR-FLT-001 a vehicle owns a cost centre · BR-FLT-004 retired, never deleted
+  → backend/apps/fleet/services/fleet_service.py::register_vehicle
+  → /api/v1/fleet/vehicles/
+  → frontend/src/app/(app)/fleet/vehicles/
+  → test_registering_a_vehicle_creates_its_cost_centre
+
+(no legacy source — the dimension did not exist)
+  → FR-FLT-005 analyse spend by any dimension
+  → backend/apps/finance/services/ledger_service.py::cost_centre_analysis
+  → GET /api/v1/fleet/cost-centre-analysis/?kind=&export=csv
+  → frontend/src/app/(app)/fleet/expenses/
+  → test_parity_the_same_report_serves_any_dimension
+
+(no legacy source — no readings existed)
+  → FR-FLT-006 cost per kilometre
+  → BR-FLT-005 an odometer never goes backwards
+  → backend/apps/fleet/services/fleet_service.py::distance_travelled
+  → /api/v1/fleet/readings/
+  → test_parity_cost_per_kilometre_is_answerable
+```
+
+### Other legacy defects
+
+| # | Legacy behaviour | Decision |
+|---|---|---|
+| **Name-string key** | `cashbook.mv_expense` and `supplier_invoice.mv_expense` hold the **vehicle number**, so renumbering a vehicle detached its entire expense history | **Deprecate** — FK to `CostCentre` |
+| **Typed fields** | `vehicles.manufacture_year varchar(4)`, `driver_name varchar(50)`, `driver_licence varchar(50) DEFAULT 'None'` | **Improve** — an integer year and a `StaffProfile` FK |
+| **P0 permissions** | Every method gates on `hasPrivilege('class', …)` — the Academics class permission | **Deprecate** — `fleet.*` and `costing.*` |
+| **Debug output** | `echo "PLEASE NOTHING HAS BEEN SUBMITTED TO  FORM";` shipped to production, breaking the page layout; plus commented-out `//$data['print'] = "ITS PRINTING IN if statement";` | **Not carried forward** |
+| **Copy-paste branches** | The if/else duplicates eight lines to change one model call, in both methods | **Not carried forward** |
+| **No distance** | No odometer readings existed, so the report could say what a vehicle cost but never whether that was reasonable for the distance covered | **Improve** — `OdometerReading` and cost per kilometre |
+
+### Not carried forward
+
+| Legacy | Reason |
+|---|---|
+| `cashbook.mv_expense`, `supplier_invoice.mv_expense` | Replaced by a real ledger dimension |
+| `MV_expenses.php` as a module | It is a report; the module is the fleet plus the dimension |
+| `partners.mv_expense` permission | Moved to `fleet.expense` — vehicle spend is not a partner concern |
+| `vehicles.driver_licence` / `driver_contact` | Belong to the driver, not the vehicle; the `StaffProfile` FK carries them |
+| The `echo` and the commented-out debug lines | Debug output in a production controller |

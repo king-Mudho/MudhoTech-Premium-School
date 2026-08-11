@@ -207,6 +207,49 @@ class FiscalPeriod(AuditedModel):
         return self.name
 
 
+class CostCentre(AuditedModel):
+    """
+    A ledger dimension: *what* a cost or income relates to, beyond which account
+    it hits.
+
+    **This is a Blueprint gap, filled deliberately.**
+
+    The Blueprint listed MV Expenses (module 12) as a module under Customers &
+    Suppliers. It is not a module — in legacy it is a `varchar(100)` column
+    called `mv_expense` on `cashbook` and `supplier_invoice` holding a vehicle
+    number, plus two report screens that read it. Building that as its own
+    entity would reproduce the mistake at a higher cost: the next request —
+    attribute a cost to a department, a project, a building — would need a
+    fourth bespoke table and a fifth bespoke report.
+
+    What legacy actually needed was a **dimension on the ledger**. A vehicle is
+    one kind of cost centre; a department is another. Analysing spend by any of
+    them is then one report, not one per kind.
+
+    Attribution is optional: most postings do not belong to a cost centre, and
+    forcing one would be worse than having none.
+    """
+
+    class Kind(models.TextChoices):
+        VEHICLE = "vehicle", "Vehicle"
+        DEPARTMENT = "department", "Department"
+        PROJECT = "project", "Project"
+        LOCATION = "location", "Location"
+        OTHER = "other", "Other"
+
+    code = models.CharField(max_length=32, unique=True, db_index=True)
+    name = models.CharField(max_length=150)
+    kind = models.CharField(max_length=16, choices=Kind.choices, default=Kind.OTHER)
+    description = models.CharField(max_length=250, blank=True)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ("kind", "code")
+
+    def __str__(self):
+        return f"{self.code} {self.name}"
+
+
 class EntryStatus(models.TextChoices):
     DRAFT = "draft", "Draft"
     POSTED = "posted", "Posted"
@@ -320,6 +363,16 @@ class JournalLine(TimeStampedModel):
     credit = MoneyField(default=ZERO, validators=[MinValueValidator(ZERO)])
     description = models.CharField(max_length=400, blank=True)
     sequence = models.PositiveSmallIntegerField(default=0)
+    #: Optional analysis dimension — which vehicle, department or project this
+    #: line relates to. Legacy carried a `varchar(100)` vehicle number on the
+    #: cashbook row and could analyse nothing else.
+    cost_centre = models.ForeignKey(
+        CostCentre,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="lines",
+    )
 
     class Meta:
         ordering = ("entry", "sequence", "id")
@@ -331,7 +384,10 @@ class JournalLine(TimeStampedModel):
                 name="line_is_exactly_one_sided",
             )
         ]
-        indexes = [models.Index(fields=("account", "entry"))]
+        indexes = [
+            models.Index(fields=("account", "entry")),
+            models.Index(fields=("cost_centre", "entry")),
+        ]
 
     def __str__(self):
         side = f"Dr {self.debit}" if self.debit else f"Cr {self.credit}"

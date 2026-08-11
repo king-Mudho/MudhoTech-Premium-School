@@ -143,6 +143,7 @@ def create_invoice(
     description="",
     currency=None,
     account=None,
+    cost_centre=None,
     issue=True,
     user=None,
 ) -> PartnerInvoice:
@@ -191,6 +192,7 @@ def create_invoice(
         currency=currency or partner.currency,
         description=description,
         account=account,
+        cost_centre=cost_centre,
         status=InvoiceStatus.ISSUED if issue else InvoiceStatus.DRAFT,
         created_by=user,
         updated_by=user,
@@ -336,13 +338,25 @@ def _post_invoice(*, invoice, user=None):
         income_or_expense = invoice.account or account(TRADE_SALES)
         lines = [
             {"account": control, "debit": invoice.total, "sequence": 0},
-            {"account": income_or_expense, "credit": invoice.total, "sequence": 1},
+            {
+                "account": income_or_expense,
+                "credit": invoice.total,
+                "sequence": 1,
+                "cost_centre": invoice.cost_centre,
+            },
         ]
     else:
         control = account(TRADE_PAYABLE)
         income_or_expense = invoice.account or account(PURCHASES)
         lines = [
-            {"account": income_or_expense, "debit": invoice.total, "sequence": 0},
+            {
+                "account": income_or_expense,
+                "debit": invoice.total,
+                "sequence": 0,
+                # The expense line carries the dimension; the payable does not.
+                # Booking both sides to a cost centre would double-count it.
+                "cost_centre": invoice.cost_centre,
+            },
             {"account": control, "credit": invoice.total, "sequence": 1},
         ]
 

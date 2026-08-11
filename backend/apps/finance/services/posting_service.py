@@ -128,6 +128,8 @@ def _validate_lines(lines):
                 "credit": credit,
                 "description": raw.get("description", ""),
                 "sequence": raw.get("sequence", index),
+                # Optional analysis dimension — see finance.CostCentre.
+                "cost_centre": raw.get("cost_centre"),
             }
         )
 
@@ -209,6 +211,7 @@ def post_entry(*, entry: JournalEntry, user=None) -> JournalEntry:
                 "credit": line.credit,
                 "description": line.description,
                 "sequence": line.sequence,
+                "cost_centre": line.cost_centre,
             }
             for line in entry.lines.select_related("account")
         ]
@@ -274,6 +277,9 @@ def reverse_entry(*, entry: JournalEntry, on_date=None, user=None) -> JournalEnt
                 credit=line.debit,
                 description=line.description,
                 sequence=line.sequence,
+                # Carry the dimension, or reversing would leave the cost centre
+                # showing a charge that the ledger no longer holds.
+                cost_centre=line.cost_centre,
             )
             for line in entry.lines.select_related("account")
         ]

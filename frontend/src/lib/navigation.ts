@@ -151,6 +151,15 @@ export const NAVIGATION: NavSection[] = [
     ],
   },
   {
+    label: "Fleet",
+    icon: Bus,
+    group: "finance",
+    items: [
+      { label: "Vehicles", href: "/fleet/vehicles", module: "fleet.vehicle" },
+      { label: "Vehicle Expenses", href: "/fleet/expenses", module: "fleet.expense" },
+    ],
+  },
+  {
     label: "Fixed Assets",
     icon: Package,
     group: "finance",

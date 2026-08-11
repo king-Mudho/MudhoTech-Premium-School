@@ -20,6 +20,7 @@ api_v1 = [
     path("finance/", include("apps.finance.urls")),
     path("fixed-assets/", include("apps.fixedassets.urls")),
     path("partners/", include("apps.partners.urls")),
+    path("fleet/", include("apps.fleet.urls")),
     path("", include("apps.core.urls")),
 ]
 

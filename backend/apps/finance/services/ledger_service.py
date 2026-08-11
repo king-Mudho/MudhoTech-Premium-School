@@ -345,3 +345,107 @@ def cash_position(*, as_of=None):
         )
         total += result["balance"]
     return {"as_of": as_of, "rows": rows, "total": total}
+
+
+def cost_centre_analysis(*, cost_centre=None, kind=None, date_from=None, date_to=None):
+    """
+    Spend and income by cost centre, straight from the ledger.
+
+    This is the general form of what legacy called "MV Expenses" — a report over
+    a `varchar(100)` vehicle number on the cash book, which could analyse
+    vehicles and nothing else. Because the dimension lives on the journal line,
+    the same report serves departments, projects and locations.
+
+    Its "All vehicles" branch also dropped the filter entirely and returned
+    **every cash book row in the range**, so selecting All reported the whole
+    cash book as motor-vehicle expense. Here, "all" means all *attributed*
+    lines: an untagged posting is never counted against a cost centre.
+    """
+    from apps.finance.models import CostCentre
+
+    lines = _posted_lines(date_from=date_from, date_to=date_to).exclude(
+        cost_centre__isnull=True
+    )
+    if cost_centre is not None:
+        lines = lines.filter(cost_centre=cost_centre)
+    if kind:
+        lines = lines.filter(cost_centre__kind=kind)
+
+    rows = []
+    total_debit = ZERO
+    total_credit = ZERO
+    grouped = (
+        lines.values("cost_centre_id", "cost_centre__code", "cost_centre__name",
+                     "cost_centre__kind")
+        .annotate(
+            debit=Coalesce(Sum("debit"), Value(ZERO), output_field=MONEY),
+            credit=Coalesce(Sum("credit"), Value(ZERO), output_field=MONEY),
+        )
+        .order_by("cost_centre__code")
+    )
+    for row in grouped:
+        net = row["debit"] - row["credit"]
+        rows.append(
+            {
+                "cost_centre": row["cost_centre_id"],
+                "code": row["cost_centre__code"],
+                "name": row["cost_centre__name"],
+                "kind": row["cost_centre__kind"],
+                "debit": row["debit"],
+                "credit": row["credit"],
+                # Net spend: debits are costs, credits are recoveries.
+                "net": net,
+            }
+        )
+        total_debit += row["debit"]
+        total_credit += row["credit"]
+
+    return {
+        "date_from": date_from,
+        "date_to": date_to,
+        "kind": kind,
+        "rows": rows,
+        "total_debit": total_debit,
+        "total_credit": total_credit,
+        "total_net": total_debit - total_credit,
+    }
+
+
+def cost_centre_detail(*, cost_centre, date_from=None, date_to=None):
+    """Every attributed line for one cost centre — the drill-down."""
+    lines = (
+        _posted_lines(date_from=date_from, date_to=date_to)
+        .filter(cost_centre=cost_centre)
+        .select_related("entry", "account")
+        .order_by("entry__entry_date", "entry_id", "sequence", "id")
+    )
+    rows = []
+    total = ZERO
+    for line in lines:
+        net = line.debit - line.credit
+        total += net
+        rows.append(
+            {
+                "date": line.entry.entry_date,
+                "entry": line.entry.number,
+                "entry_id": line.entry_id,
+                "account_code": line.account.code,
+                "account_name": line.account.name,
+                "narration": line.description or line.entry.narration,
+                "reference": line.entry.reference,
+                "debit": line.debit,
+                "credit": line.credit,
+            }
+        )
+    return {
+        "cost_centre": {
+            "id": cost_centre.pk,
+            "code": cost_centre.code,
+            "name": cost_centre.name,
+            "kind": cost_centre.kind,
+        },
+        "date_from": date_from,
+        "date_to": date_to,
+        "rows": rows,
+        "total": total,
+    }

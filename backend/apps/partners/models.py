@@ -156,6 +156,16 @@ class PartnerInvoice(SoftDeleteModel):
         on_delete=models.PROTECT,
         related_name="partner_invoices",
     )
+    #: What the spend relates to — a vehicle, a department, a project. Legacy
+    #: had `supplier_invoice.mv_expense varchar(100)` holding a vehicle number,
+    #: readable only by one bespoke report.
+    cost_centre = models.ForeignKey(
+        "finance.CostCentre",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="partner_invoices",
+    )
 
     class Meta:
         ordering = ("-invoice_date", "-id")

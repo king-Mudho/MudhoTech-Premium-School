@@ -108,7 +108,18 @@ CATALOGUE = {
         ("partners.invoice", "Partner Invoices", True),
         ("partners.settlement", "Receipts & Payments", False),
         ("partners.report", "Partner Reports", False),
-        ("partners.mv_expense", "Motor Vehicle Expenses", False),
+    ]),
+    # Module 12. The Blueprint filed "MV Expenses" under Customers & Suppliers,
+    # but it is spend analysis over a ledger dimension, not a partner concern —
+    # so it gets its own group rather than borrowing one. Borrowing a
+    # neighbouring permission is the defect this rebuild exists to remove.
+    "fleet": ("Fleet", 115, [
+        ("fleet.vehicle", "Vehicles", False),
+        ("fleet.expense", "Vehicle Expenses", False),
+    ]),
+    "costing": ("Cost Centres", 116, [
+        ("costing.cost_centre", "Cost Centres", False),
+        ("costing.analysis", "Cost Centre Analysis", False),
     ]),
     "payroll": ("Payroll", 120, [
         ("payroll.salary_structure", "Salary Structures", False),
@@ -249,6 +260,8 @@ ROLES = {
         # not post it — the same shape of gap MKS had everywhere.
         "fixedassets.*": FULL,
         "partners.*": FULL,
+        "fleet.*": FULL,
+        "costing.*": FULL,
         "payroll.payslip": RO,
         "reporting.financial": RO,
         "reporting.general": RO,
