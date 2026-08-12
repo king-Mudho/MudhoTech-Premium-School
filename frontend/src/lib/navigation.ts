@@ -184,8 +184,9 @@ export const NAVIGATION: NavSection[] = [
     icon: BookOpen,
     group: "library",
     items: [
-      { label: "Books", href: "/library/books", module: "library.book", planned: true },
-      { label: "Issue & Return", href: "/library/issues", module: "library.issue", planned: true },
+      { label: "Catalogue", href: "/library/catalogue", module: "library.report" },
+      { label: "Loans", href: "/library/loans", module: "library.issue" },
+      { label: "Members", href: "/library/members", module: "library.member", planned: true },
     ],
   },
   {

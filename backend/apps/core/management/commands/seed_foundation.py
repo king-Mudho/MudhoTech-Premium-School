@@ -131,8 +131,11 @@ CATALOGUE = {
     ]),
     "library": ("Library", 130, [
         ("library.book", "Books", False),
-        ("library.issue", "Issue & Return", False),
+        # Returning a book can waive a fine, so it supports approve — legacy's
+        # `bookreturn()` had no permission check at all.
+        ("library.issue", "Issue & Return", True),
         ("library.member", "Members", False),
+        ("library.report", "Library Reports", False),
     ]),
     "inventory": ("Inventory", 140, [
         ("inventory.item", "Items", False),

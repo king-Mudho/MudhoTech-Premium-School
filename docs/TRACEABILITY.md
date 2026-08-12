@@ -1461,3 +1461,109 @@ mks/application/controllers/admin/Leaverequest.php
 | `staff_payroll.pay_scale` / `.grade` as `varchar` with `is_active varchar(50)` | Replaced by dated `SalaryStructure` with a typed `pay_grade` |
 | The `$name` and `$leave_deduction` POST variables | Read and never used |
 | `staff_leave_details` | Replaced by `LeaveAllocation` with a real year and decimal days |
+
+---
+
+## Module 14 — Library
+
+Legacy source: `admin/Book.php` (137 lines) · `admin/Member.php` (277 lines) ·
+`user/Book.php` · models `Book_model`, `Bookissue_model`,
+`Librarymember_model`, `Librarymanagement_model` · views `admin/librarian/issue`.
+
+Legacy tables: `books` · `book_issues` · **`libarary_members`** *(misspelled in
+production)*.
+
+### ★ `return_date` means two different things
+
+`Member::issue()` writes the **due date** into `book_issues.return_date`:
+
+```php
+'return_date' => date('Y-m-d', $this->customlib->datetostrtotime($this->input->post('return_date'))),
+'issue_date'  => date('Y-m-d'),
+```
+
+`Member::bookreturn()` then overwrites the same column with the **actual return
+date**:
+
+```php
+$data = array('id' => $id, 'return_date' => $date, 'is_returned' => 1);
+```
+
+One column, two meanings, and the first destroyed by the second. The moment a
+book came back, the date it had been due was gone — so nothing could say whether
+it was late, by how much, or how often a borrower is late. **There are no fine
+fields anywhere in the schema**, which follows directly: overdue could not be
+computed, so it was never charged.
+
+```
+mks/application/controllers/admin/Member.php::issue + ::bookreturn
+  → FR-LIB-001 lend and take back a book
+  → BR-LIB-001 due date and return date are separate fields
+  → BR-LIB-005 overdue is computed from the due date
+  → backend/apps/library/services/library_service.py::issue_book, return_book
+  → POST /api/v1/library/loans/ · POST /api/v1/library/loans/{id}/return/
+  → frontend/src/app/(app)/library/loans/
+  → test_parity_due_date_and_return_date_are_separate_fields
+  → test_parity_lateness_survives_the_return
+
+mks `books.available varchar(10)` beside `books.qty`
+  → FR-LIB-002 availability
+  → BR-LIB-002 derived from copies less outstanding loans
+  → backend/apps/library/services/library_service.py::copies_available
+  → GET /api/v1/library/catalogue/?export=csv
+  → frontend/src/app/(app)/library/catalogue/
+  → test_parity_availability_is_derived_not_stored
+
+mks `libarary_members.member_type varchar(50)` + `member_id int(11)`
+  → FR-LIB-003 membership
+  → BR-LIB-004 a member is a learner or a staff member, exactly one
+  → backend/apps/library/models.py::LibraryMember
+  → /api/v1/library/members/
+  → test_parity_a_member_is_not_a_polymorphic_string
+
+(no legacy source — fines did not exist)
+  → FR-LIB-004 overdue fines
+  → backend/apps/library/services/library_service.py::fine_for
+  → GET /api/v1/library/overdue/?as_of=&export=csv
+  → frontend/src/app/(app)/library/loans/
+  → test_parity_fines_exist_at_all
+
+(no legacy source — there was no limit)
+  → FR-LIB-005 a borrowing limit
+  → BR-LIB-003
+  → backend/apps/library/services/library_service.py::issue_book
+  → test_parity_a_borrowing_limit_exists
+
+(no legacy source — no notion of a lost book)
+  → FR-LIB-006 write a copy off at cost
+  → backend/apps/library/services/library_service.py::mark_lost
+  → POST /api/v1/library/loans/{id}/lost/
+  → test_parity_a_lost_book_closes_its_loan
+```
+
+### Legacy defects found in this module
+
+| # | Legacy behaviour | Decision |
+|---|---|---|
+| **BR-LIB-001** ★ | `return_date` holds the **due date** on issue and is **overwritten with the actual return date** on return. Lateness becomes unknowable the moment a book comes back | **Deprecate** — `due_on` and `returned_on` are separate fields |
+| **Fines** ★ | There are **no fine fields anywhere** — a direct consequence of the above | **Improve** — computed on return, waivable, capped |
+| **Authorisation** ★ | `Member::bookreturn()` has **no permission check at all** — any authenticated user can mark any loan returned | **Deprecate** — `library.issue`, with `approve` for waiving a fine |
+| **Permission on a write** | `Member::issue()` gates a *write* on `can_view` | **Deprecate** |
+| **SQL injection** | `Bookissue_model::getAvailQuantity()` and `::checkAvailQuantity()` interpolate straight into SQL: `WHERE books.id=$id` | **Deprecate** — an ORM aggregate |
+| **BR-LIB-002** | `books.available varchar(10) DEFAULT 'yes'` sits beside `books.qty` with nothing keeping them in step | **Deprecate** — derived |
+| **Redundant flag** | `book_issues.is_returned int(11)` duplicates what the return date already says, and can disagree with it | **Deprecate** — `returned_on IS NULL` is the definition |
+| **BR-FIN-004** | `books.perunitcost float(10,2)` | **Deprecate** — `NUMERIC(18,4)` |
+| **Types** | `books.is_active varchar(255) DEFAULT 'no'` — a boolean in a 255-character column, defaulting to *inactive*; `books.updated_at varchar(100)` beside a real `created_at timestamp` | **Deprecate** |
+| **BR-LIB-004** | `libarary_members` (misspelled) holds `member_type varchar(50)` + `member_id int(11)` — a polymorphic key into two tables that no foreign key can protect | **Deprecate** — two nullable keys with a check constraint |
+| **No limit** | Nothing capped how many books a member could hold | **Improve** — a per-member `borrowing_limit` |
+| **No lost-book handling** | A copy never returned counted as out forever, permanently understating availability | **Improve** — `mark_lost` charges cost and closes the loan |
+
+### Not carried forward
+
+| Legacy | Reason |
+|---|---|
+| `book_issues.return_date` | One column with two meanings |
+| `book_issues.is_returned` | Duplicates the return date |
+| `books.available` | Duplicates copies less loans |
+| `libarary_members.member_type` / `.member_id` | A polymorphic string key |
+| The `books` / `book_issues` raw-SQL availability queries | Injection, replaced by an aggregate |
