@@ -27,6 +27,7 @@ api_v1 = [
     path("uniforms/", include("apps.uniforms.urls")),
     path("dormitory/", include("apps.dormitory.urls")),
     path("transport/", include("apps.transport.urls")),
+    path("medical/", include("apps.medical.urls")),
     path("", include("apps.core.urls")),
 ]
 

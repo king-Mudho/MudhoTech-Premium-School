@@ -236,8 +236,12 @@ export const NAVIGATION: NavSection[] = [
     icon: HeartPulse,
     group: "medical",
     items: [
-      // Sensitive. In MKS this was gated on the Academics `class` permission.
-      { label: "Medical Records", href: "/medical/records", module: "medical.record", planned: true },
+      // Sensitive. In MKS all six checks named the Academics `class` code.
+      // `alert` and `record` are separate: a teacher is told what to do, and
+      // does not get the consultation history.
+      { label: "Medical Alerts", href: "/medical/alerts", module: "medical.alert" },
+      { label: "Health Records", href: "/medical/records", module: "medical.record" },
+      { label: "Access Log", href: "/medical/access-log", module: "medical.access_log" },
     ],
   },
   {

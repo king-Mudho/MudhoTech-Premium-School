@@ -179,9 +179,20 @@ CATALOGUE = {
         ("transport.report", "Transport Roll & Reports", False),
     ]),
     "medical": ("Medical", 180, [
-        # Sensitive. In MKS these were gated on the Academics `class` permission.
+        # Sensitive. In MKS all six checks across the three controllers named the
+        # Academics `class` code, `edit()` had no check at all, and creating a
+        # record happened inside a `can_view`-gated `index()`.
+        #
+        # `alert` and `record` are deliberately separate. A class teacher needs
+        # to know a child carries an adrenaline pen; they do not need the
+        # consultation history. MKS had one undifferentiated record behind one
+        # borrowed permission, so the only options were everything or nothing.
+        ("medical.alert", "Medical Alerts", False),
         ("medical.record", "Medical Records", False),
-        ("medical.allergy", "Allergies", False),
+        ("medical.allergy", "Allergy Register", False),
+        ("medical.practitioner", "Practitioners", False),
+        # Who has read health data. MKS recorded nothing at all.
+        ("medical.access_log", "Medical Access Log", False),
     ]),
     "sport": ("Sport", 190, [
         ("sport.sport", "Sports", False),
@@ -243,7 +254,13 @@ ROLES = {
         "uniforms.*": FULL,
         "dormitory.*": FULL,
         "transport.*": FULL,
-        "medical.*": RO,
+        # Deliberately NOT `medical.*`: an administrator manages the registers
+        # and can audit who read what, but the clinical detail belongs to the
+        # people who need it clinically.
+        "medical.alert": FULL,
+        "medical.allergy": FULL,
+        "medical.practitioner": FULL,
+        "medical.access_log": RO,
         "sport.*": FULL,
         "discipline.*": FULL,
         "certificates.*": FULL,
@@ -271,7 +288,10 @@ ROLES = {
         "examinations.report_card": RO,
         "homework.*": RW,
         "discipline.incident": ("view", "add"),
-        "medical.record": RO,
+        # BR-MED-002: the alert, not the record. A teacher must know a child
+        # carries an adrenaline pen; the consultation history is not theirs.
+        # `?mine=true` narrows it to their own class-sections.
+        "medical.alert": RO,
         # BR-DRM-007 / BR-TRN-006: gated here and narrowed to their own
         # class-sections in the view. MKS gated both on nothing and commented
         # the narrowing out — in the transport case by copy-pasting the hostel
@@ -316,6 +336,19 @@ ROLES = {
     "librarian": ("Librarian", True, False, {
         "library.*": FULL,
         "learners.learner": RO,
+        "staff.profile": RO,
+    }),
+    # OQ-1 shape: MKS had no role for this, which is exactly why health records
+    # ended up behind the Academics `class` code. Separating `alert` from
+    # `record` only means something if someone holds `record` — otherwise it is
+    # the payroll gap again, where nobody could do the job.
+    "school_nurse": ("School Nurse", True, False, {
+        "learners.learner": RO,
+        "medical.alert": FULL,
+        "medical.record": FULL,
+        "medical.allergy": FULL,
+        "medical.practitioner": FULL,
+        "medical.access_log": RO,
         "staff.profile": RO,
     }),
     "cashier": ("Cashier", True, False, {

@@ -2143,3 +2143,151 @@ mks `vehicles` (a second vehicle register)
 | `vehicles` | A second vehicle register; `fleet.Vehicle` replaces it |
 | `student_transport_fees` | A parallel fee ledger with three float money columns |
 | `Route_model::getClass()` / `::getSection()` | Dead code containing an injection sink |
+
+---
+
+## Module 19 — Medical
+
+### ★ The delete button on every medical screen deletes a department
+
+All three controllers do the same thing:
+
+```php
+// Medical.php, Medical_details.php, Allergies.php
+function delete($id) {
+    if (!$this->rbac->hasPrivilege('class', 'can_delete')) { access_denied(); }
+    $data['title'] = 'Cashbook_details';          // copy-paste residue
+    $this->departments_model->remove($id);
+    redirect('medical');
+}
+```
+
+`Departments_model::remove()` is `DELETE FROM fd_department WHERE id = $id`. So
+pressing delete on a practitioner, a medical detail **or** an allergy deletes a
+**department** by that id, and the medical row survives. Each medical model has
+a correct `remove($id)` of its own — dead code, called by nothing.
+
+### ★ Health records are gated on the Academics `class` permission
+
+All **six** `hasPrivilege` calls across the three controllers name `class`, and
+only role 1 (Admin) holds `class` among the live roles (Blueprint §4.3). Two
+consequences are worse than the borrowed code itself:
+
+* Creating a health record happens inside `index()`, gated on `can_view` — so
+  **permission to look at the class list is enough to write one**.
+* `edit($id)` has **no permission check at all**, in all three controllers.
+  That is 6 checks across 12 methods.
+
+### ★ What a teacher needs to know is not the whole record
+
+A class teacher must know a child carries an adrenaline pen. They do not need
+the consultation history, the diagnosis or the practitioner's notes. Legacy had
+one undifferentiated `medical_details` row behind one borrowed permission, so
+the only options were everything or nothing.
+
+```
+mks/application/controllers/Medical.php::delete
+mks/application/controllers/Medical_details.php::delete
+mks/application/controllers/Allergies.php::delete
+  → FR-MED-001 deleting a medical row deletes that row
+  → BR-MED-004 and nothing else
+  → backend/apps/medical/views.py::MedicalPractitionerViewSet.destroy
+  → DELETE /api/v1/medical/practitioners/{id}/ · /allergies/{id}/
+  → test_parity_deleting_a_practitioner_does_not_delete_a_department
+  → test_parity_withdrawing_an_allergy_does_not_delete_a_department
+
+mks: 6 × hasPrivilege('class', …) across 3 controllers
+  → FR-MED-002 medical has its own permission codes
+  → IMP-P0-01 every module gets its own codes
+  → backend/apps/core/management/commands/seed_foundation.py (medical.*)
+  → test_parity_medical_has_its_own_permission_codes
+
+mks/application/controllers/Medical_details.php::index  (write inside can_view)
+  → FR-MED-003 writing a health record needs `add`, not `view`
+  → backend/apps/medical/views.py::MedicalRecordViewSet.create
+  → POST /api/v1/medical/records/
+  → test_parity_writing_a_record_is_not_a_view_permission
+
+mks: `edit($id)` with no check, in all three controllers
+  → FR-MED-004 editing is gated
+  → test_parity_editing_is_gated
+
+(no legacy source — one record, one borrowed permission)
+  → FR-MED-005 staff are told what to do without being given the file
+  → BR-MED-002 a class teacher sees safety-critical alerts, never records
+  → backend/apps/medical/models.py::MedicalAlert
+  → backend/apps/medical/services/medical_service.py::staff_alerts
+  → GET /api/v1/medical/staff-alerts/?mine=true&export=csv
+  → frontend/src/app/(app)/medical/alerts/
+  → test_parity_a_teacher_is_told_what_to_do_not_given_the_file
+  → test_a_teacher_sees_the_action_not_the_history
+
+(no legacy source — no audit trail of any kind)
+  → FR-MED-006 every read of a clinical record is logged
+  → BR-MED-003
+  → backend/apps/medical/models.py::MedicalAccessLog
+  → backend/apps/medical/services/medical_service.py::log_access, access_report
+  → GET /api/v1/medical/access-log/?export=csv
+  → frontend/src/app/(app)/medical/access-log/
+  → test_parity_reads_are_recorded
+  → test_parity_the_access_log_is_append_only
+
+mks `medical_details.student_id/doctor/allergy varchar(200)`
+  → FR-MED-007 the learner, practitioner and allergy are keys
+  → BR-MED-006
+  → backend/apps/medical/models.py::MedicalRecord, MedicalAlert
+  → test_parity_the_learner_is_a_key_not_a_string
+  → test_the_practitioner_is_a_key
+
+mks `medical_details.status varchar(200)` / `period varchar(200)`
+  → FR-MED-008 severity is a defined scale
+  → backend/apps/medical/models.py::AlertSeverity
+  → test_parity_severity_is_a_choice_not_free_text
+
+mks `active int(11)` (all three tables), no created_at/updated_at anywhere
+  → FR-MED-009 real booleans and real timestamps
+  → test_parity_active_is_a_boolean
+  → test_parity_there_are_timestamps
+
+(no legacy source — nowhere to put a follow-up date)
+  → FR-MED-010 consultations whose follow-up has arrived
+  → backend/apps/medical/services/medical_service.py::follow_ups_due
+  → GET /api/v1/medical/follow-ups/?export=csv
+  → test_follow_ups_due
+```
+
+### Legacy defects found in this module
+
+| # | Legacy behaviour | Decision |
+|---|---|---|
+| **BR-MED-004** ★ | `delete()` in **all three** controllers calls `departments_model->remove($id)` — `DELETE FROM fd_department` — so deleting a practitioner, medical detail or allergy destroys a **department** and leaves the medical row. Each model's own correct `remove()` is dead code | **Deprecate** — deleting a row deletes that row |
+| **Authorisation** ★ | All **six** `hasPrivilege` calls name the Academics `class` code; only Admin holds it | **Deprecate** — five medical codes (IMP-P0-01) |
+| **Write via view** ★ | Creating a health record happens inside `index()`, gated on `can_view` | **Deprecate** — writing needs `medical.record` `add` |
+| **Unguarded edit** ★ | `edit($id)` has **no check at all**, in all three controllers — 6 checks across 12 methods | **Deprecate** |
+| **BR-MED-002** ★ | One undifferentiated record behind one permission: a teacher saw everything or nothing | **Improve** — `medical.alert` (what to do) is separate from `medical.record` (the file) |
+| **BR-MED-003** ★ | **No audit trail of any kind** — not who wrote a row, not who read one, not when it was created | **Improve** — `MedicalAccessLog`, append-only |
+| **BR-MED-006** | `medical_details.student_id`, `.doctor` and `.allergy` are `varchar(200)` free text, though `medical` and `allergies` both exist as tables to point at | **Deprecate** — foreign keys |
+| **Date as text** | `date_captured` is `varchar(200)` in `medical` and `varchar(20)` in `medical_details` — the same field, two widths — written as `date('d-m-Y h:i:sa')`, a **21-character** string. In the `varchar(20)` column that is one character too long | **Deprecate** — real timestamps |
+| **Undefined fields** | `period varchar(200)` and `status varchar(200)` are free text with no defined meaning, so nothing could sort, filter or escalate | **Deprecate** — `duration` is descriptive; `severity` is a defined scale |
+| **BR-MED-005** | No dates on an alert, so a note about a broken arm stayed on the record for ever | **Improve** — `starts_on` / `ends_on`, and withdrawal |
+| **Types** | `active int(11)` for a boolean in all three tables; `allergies.allergies` — a column named after its own table | **Deprecate** |
+| **Insert-or-update** | `add()` does both on the presence of `id`, and `Medical_model::update($id)` is a **getter** that runs a SELECT | **Deprecate** |
+| **Copy-paste residue** | `$data['title'] = 'Cashbook_details';` sits in the delete methods of `Medical_details.php` and `Allergies.php` | **Deprecate** |
+| **Never used** | All three tables are **empty in the production data**: the module was built and never used | Noted — there is no legacy data to migrate, and no baseline to compare against |
+
+### Not carried forward
+
+| Legacy | Reason |
+|---|---|
+| `medical_details.student_id` / `.doctor` / `.allergy` | The learner, doctor and allergy as free text |
+| `medical_details.period` / `.status` | Free text with no defined meaning |
+| `date_captured` | A hand-formatted string that overflows its own column |
+| `Medical_model::update()` as a getter | A method whose name says the opposite of what it does |
+
+### A note on scope
+
+Because the legacy tables are empty, this module has **no migration source and
+no parity baseline**. Every decision here is an Improve or a Deprecate against
+the *code*, not against observed behaviour — recorded so that nobody later reads
+a green parity suite as evidence the two systems agree on data. They have no data
+to agree on.
