@@ -16,6 +16,7 @@
 import type { LucideIcon } from "lucide-react";
 import {
   Banknote,
+  BedDouble,
   BookOpen,
   Bus,
   BriefcaseBusiness,
@@ -208,6 +209,16 @@ export const NAVIGATION: NavSection[] = [
       { label: "Accounts", href: "/uniforms/accounts", module: "uniforms.statement" },
       { label: "Stock", href: "/uniforms/stock", module: "uniforms.stock" },
       { label: "Catalogue", href: "/uniforms/catalogue", module: "uniforms.item" },
+    ],
+  },
+  {
+    label: "Dormitory",
+    icon: BedDouble,
+    group: "dormitory",
+    items: [
+      { label: "Boarder Roll", href: "/dormitory/roll", module: "dormitory.report" },
+      { label: "Allocations", href: "/dormitory/allocations", module: "dormitory.allocation" },
+      { label: "Hostels & Rooms", href: "/dormitory/hostels", module: "dormitory.hostel" },
     ],
   },
   {

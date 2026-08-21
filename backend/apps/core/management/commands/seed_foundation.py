@@ -160,6 +160,11 @@ CATALOGUE = {
         ("dormitory.hostel", "Hostels", False),
         ("dormitory.room", "Rooms", False),
         ("dormitory.allocation", "Room Allocation", False),
+        # The boarder roll carries learners' and guardians' phone numbers. In
+        # MKS it was one of only two methods in `admin/Hostelroom.php` with no
+        # permission check at all, and the class-teacher narrowing beside it was
+        # commented out. It gets its own code.
+        ("dormitory.report", "Boarder Roll & Occupancy", False),
     ]),
     "transport": ("Transport", 170, [
         ("transport.route", "Routes", False),
@@ -260,6 +265,9 @@ ROLES = {
         "homework.*": RW,
         "discipline.incident": ("view", "add"),
         "medical.record": RO,
+        # BR-DRM-007: gated here and narrowed to their own class-sections in the
+        # view. MKS gated it on nothing and commented the narrowing out.
+        "dormitory.report": RO,
     }),
     # OQ-1: a real role. Gets the finance access MKS accidentally denied it.
     "accountant": ("Accountant", True, False, {

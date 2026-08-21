@@ -1821,3 +1821,157 @@ mks `uniformpostemp` / `unifreceipttemp` (global, unowned drafts)
 | `uniformpostemp`, `unifreceipttemp`, `uniformpostemprec` | Global, unowned, and typed differently from the real tables |
 | `unif_stock_level`, `unif_stock_mgnt`, `unif_stock_mvmnt` | A parallel stock system, double-writing its movements and holding a denormalised on-hand that went negative in production; `inventory` from module 15 replaces all three |
 | `uniform_summary` (a view) | `decimal(46,0)` / `decimal(65,0)` — a summary that cannot express a cent |
+
+---
+
+## Module 17 — Dormitory
+
+### ★ The boarder roll has no permission check, and its scoping is commented out
+
+`admin/Hostelroom.php` has four `hasPrivilege` calls across eight methods. The
+two without one are `studenthosteldetails()` and `printHostelReport()` — the
+screens that list every boarder's **name, admission number, mobile number and
+guardian's phone number**. In both, the class-teacher narrowing is commented
+out:
+
+```php
+//    if(($userdata["role_id"] == 2) && ($userdata["class_teacher"] == "yes")){
+// $data["classlist"] =   $this->customlib->getClassbyteacher($userdata["id"]);
+    if (!empty($data["classlist"])) {
+        foreach ($data["classlist"] as $ckey => $cvalue) {
+            $carray[] = $cvalue["id"];
+        }
+    }
+// }
+```
+
+…while `$carray` is still built from `$this->class_model->get()` — *every* class
+— and handed to `studentHostelDetails($carray)`. The guard that would narrow the
+roll is disabled, and the method that would refuse the request does not exist.
+
+### ★ The module is duplicated four ways, with authorisation removed from three
+
+| Controller | Base class | `hasPrivilege` | Methods |
+|---|---|---|---|
+| `admin/Hostel` | `Admin_Controller` | 4 | 5 |
+| `admin/Hostelroom` | `Admin_Controller` | 4 | 8 |
+| `admin/Roomtype` | `Admin_Controller` | 4 | 5 |
+| `user/Hostel` | **`CI_Controller`** | **0** | 5 |
+| `user/Hostelroom` | `Student_Controller` | **0** | 5 |
+| `parent/Hostel` | `Parent_Controller` | **0** | 5 |
+| `parent/Hostelroom` | `Parent_Controller` | **0** | 2 |
+
+**17 of 35 methods have no permission check.** `user/Hostel.php` extends bare
+`CI_Controller` rather than a session-checked base, so it requires **no login at
+all** — and exposes `create()`, `edit()` and `delete()`. It still redirects to
+`admin/hostel/index`, still loads `admin/hostel/createhostel`, and still carries
+`$data['title'] = 'Add Library';`: these are the admin controller with the four
+guards deleted. The Blueprint recorded `user/Hostel.php`; the `parent/` pair was
+found on this pass.
+
+```
+mks/application/controllers/admin/Hostelroom.php::studenthosteldetails
+mks/application/controllers/admin/Hostelroom.php::printHostelReport
+  → FR-DRM-001 who is boarding
+  → BR-DRM-007 the roll is permissioned, and narrowed for a class teacher
+  → IMP-P0-01 every module gets its own permission codes
+  → backend/apps/dormitory/services/allocation_service.py::boarder_roll
+  → backend/apps/dormitory/views.py::BoarderRollView (dormitory.report)
+  → GET /api/v1/dormitory/roll/?mine=true&export=csv
+  → frontend/src/app/(app)/dormitory/roll/
+  → test_parity_the_boarder_roll_needs_a_permission
+  → test_parity_the_class_teacher_narrowing_is_applied
+
+mks/application/controllers/user/Hostel.php  (extends CI_Controller, 0 checks)
+mks/application/controllers/parent/Hostel.php  (0 checks)
+mks/application/controllers/user/Hostelroom.php  (0 checks)
+mks/application/controllers/parent/Hostelroom.php  (0 checks)
+  → FR-DRM-002 one hostel endpoint, behind one permission
+  → backend/apps/dormitory/views.py::HostelViewSet, RoomViewSet
+  → frontend/src/app/(app)/dormitory/hostels/
+  → test_parity_there_is_one_hostel_endpoint_and_it_needs_a_login
+  → test_parity_a_learner_cannot_manage_rooms
+
+mks `students.hostel_room_id int(11) NOT NULL`
+  → FR-DRM-003 a learner occupies a bed between two dates
+  → BR-DRM-002 a learner has at most one current bed
+  → BR-DRM-004 vacating records a date; it does not delete the allocation
+  → backend/apps/dormitory/models.py::RoomAllocation
+  → backend/apps/dormitory/services/allocation_service.py::allocate, vacate
+  → POST /api/v1/dormitory/allocations/ · POST .../{id}/vacate/
+  → frontend/src/app/(app)/dormitory/allocations/
+  → test_parity_allocation_is_a_record_not_a_column
+  → test_parity_a_day_scholar_has_no_dangling_room
+
+mks `students.hostel_room_id` (overwritten on every move)
+  → FR-DRM-004 move a learner between beds, keeping the old stay
+  → BR-DRM-005 the old bed is vacated and the new one taken together
+  → backend/apps/dormitory/services/allocation_service.py::transfer
+  → POST /api/v1/dormitory/allocations/transfer/
+  → test_transferring_moves_the_learner
+  → test_a_learner_keeps_a_bed_history
+
+mks `hostel_rooms.no_of_bed` / `hostel.intake`  (captured, never read)
+  → FR-DRM-005 a room and a house have real limits
+  → BR-DRM-001 a room cannot hold more learners than it has beds
+  → BR-DRM-006 a house cannot hold more learners than its intake
+  → backend/apps/dormitory/services/allocation_service.py::beds_taken, allocate
+  → test_parity_capacity_is_enforced_not_merely_captured
+  → test_the_house_intake_is_enforced
+
+mks `Customlib::getHostaltype()` + `hostel.type varchar(50)`
+  → FR-DRM-006 a hostel takes girls, boys or anyone
+  → BR-DRM-003 a girls' hostel takes girls; a boys' hostel takes boys
+  → backend/apps/dormitory/models.py::HostelType
+  → backend/apps/dormitory/services/allocation_service.py::_check_gender
+  → test_parity_the_hostel_type_is_checked
+
+mks `hostel_rooms.cost_per_bed float(10,2)`  (written by 4, read by 0)
+  → FR-DRM-007 what the beds are worth
+  → backend/apps/dormitory/models.py::Room.boarding_fee
+  → backend/apps/dormitory/services/allocation_service.py::occupancy
+  → GET /api/v1/dormitory/occupancy/?export=csv
+  → test_parity_the_boarding_fee_is_not_a_float
+  → test_parity_the_boarding_fee_is_read
+
+(no legacy source — one column could not hold a history)
+  → FR-DRM-008 every bed a learner has had
+  → backend/apps/dormitory/services/allocation_service.py::learner_history
+  → GET /api/v1/dormitory/history/?learner=
+  → test_a_learner_keeps_a_bed_history
+```
+
+### Legacy defects found in this module
+
+| # | Legacy behaviour | Decision |
+|---|---|---|
+| **BR-DRM-007** ★ | `studenthosteldetails()` and `printHostelReport()` are the only two methods in `admin/Hostelroom.php` with **no permission check**, and they list every boarder with their guardian's phone number. The class-teacher narrowing beside them is **commented out** while `$carray` is still built from every class | **Deprecate** — `dormitory.report`, with `?mine=true` narrowing actually applied |
+| **Authorisation** ★ | The module is duplicated four ways and **17 of 35 methods have no permission check**. `user/Hostel.php` extends bare `CI_Controller` — **no login at all** — and exposes `create`, `edit`, `delete` | **Deprecate** — one endpoint per resource, four permission codes, fails closed |
+| **BR-DRM-002/004** ★ | Allocation is `students.hostel_room_id int(11) NOT NULL` — one integer on the learner, overwritten on every move. `NOT NULL` with no default means a day scholar carries `0`, a reference to a room that does not exist | **Deprecate** — `RoomAllocation` with `allocated_on` and `vacated_on` |
+| **BR-DRM-001/006** ★ | `hostel_rooms.no_of_bed` and `hostel.intake` are validated as required on four controllers and read by **none** — nothing stopped a fifth learner in a four-bed room | **Deprecate** — both enforced, under a row lock |
+| **BR-DRM-003** | `Customlib::getHostaltype()` is a hardcoded `Girls`/`Boys`/`Combine` array stored in a `varchar(50)`, **compared to nothing** | **Improve** — an allocation is checked against the house's type |
+| **Money as a float** | `hostel_rooms.cost_per_bed float(10,2)` — written by four controllers, **read by none**. Boarding was never billed from it | **Deprecate** — `NUMERIC(18,4)`, and it reaches the occupancy report |
+| **Insert-or-update** | `Hostel_model::addhostel()` is one function doing both on the presence of `id`, so a forged `id` in a create post silently overwrites another hostel | **Deprecate** — create and update are separate operations |
+| **`is_active`** | `hostel.is_active varchar(255) DEFAULT 'no'` — never set by `create()` and never read by anything, so every hostel was born inactive and it made no difference | **Deprecate** — a real boolean, defaulting to active, and honoured |
+| **Name keys** | `Hostelroom_model::searchHostelDetails()` matches on `hostel.hostel_name`, a name string | **Deprecate** — foreign keys |
+| **BR-ACAD-009** | `studentHostelDetails()` carries the hardcoded `role_id == 2` class-teacher test | **Deprecate** — narrowing comes from the allocation data, via `own_class_sections` |
+| **Misnamed method** | `Hostel_model::get_hostel($id)` queries **`hostel_rooms`** | **Deprecate** |
+| **Types** | `updated_at varchar(50)` beside a real `created_at timestamp` | **Deprecate** |
+
+### Not carried forward
+
+| Legacy | Reason |
+|---|---|
+| `user/Hostel.php`, `user/Hostelroom.php` | The admin controller with the guards deleted; the first requires no login |
+| `parent/Hostel.php`, `parent/Hostelroom.php` | The same, for the parent portal |
+| `students.hostel_room_id` | One integer holding a whole boarding history |
+| `hostel_rooms.cost_per_bed` | Money as a float that nothing read |
+| `hostel_rooms.title` | A second name on a room beside `room_no`, referenced nowhere |
+
+### Checked and *not* a defect
+
+`Hostelroom_model::searchHostelDetails()` has a double comma in its select list
+— `students.admission_no,,students.guardian_phone`. CodeIgniter 3's
+`DB_query_builder::select()` explodes on `,` and skips empty values, so it is
+swallowed rather than producing a syntax error. Noted here because it looks like
+a fatal bug and is not.
