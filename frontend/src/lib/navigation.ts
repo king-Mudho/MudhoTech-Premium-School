@@ -226,8 +226,9 @@ export const NAVIGATION: NavSection[] = [
     icon: Bus,
     group: "transport",
     items: [
-      { label: "Routes", href: "/transport/routes", module: "transport.route", planned: true },
-      { label: "Vehicles", href: "/transport/vehicles", module: "transport.vehicle", planned: true },
+      { label: "Transport Roll", href: "/transport/roll", module: "transport.report" },
+      { label: "Allocations", href: "/transport/allocations", module: "transport.allocation" },
+      { label: "Routes & Buses", href: "/transport/routes", module: "transport.route" },
     ],
   },
   {

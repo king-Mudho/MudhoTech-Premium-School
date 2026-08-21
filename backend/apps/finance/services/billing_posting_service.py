@@ -157,6 +157,31 @@ def post_discount(*, invoice, amount, note="", user=None):
     )
 
 
+def post_invoice_charge(*, invoice, amount, income_code, note="", user=None):
+    """
+    Dr Accounts Receivable, Cr <income account>.
+
+    A charge added to an invoice that has already been posted. `post_invoice`
+    recorded the original total, so the delta has to reach the ledger on its own
+    or the receivable control stops agreeing with the outstanding total — the
+    mirror image of `post_discount`.
+    """
+    if amount <= ZERO:
+        return None
+
+    return posting_service.create_entry(
+        entry_date=invoice.issued_on,
+        narration=f"Charge on {invoice.number}{f' — {note}' if note else ''}"[:400],
+        reference=invoice.number,
+        source=EntrySource.BILLING_INVOICE,
+        lines=[
+            {"account": _account(RECEIVABLE), "debit": amount, "sequence": 0},
+            {"account": _account(income_code), "credit": amount, "sequence": 1},
+        ],
+        user=user,
+    )
+
+
 def receivable_control_balance(*, as_of=None):
     """
     What the ledger says learners owe.

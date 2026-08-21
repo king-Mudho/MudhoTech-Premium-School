@@ -168,8 +168,15 @@ CATALOGUE = {
     ]),
     "transport": ("Transport", 170, [
         ("transport.route", "Routes", False),
-        ("transport.vehicle", "Vehicles", False),
-        ("transport.allocation", "Vehicle Allocation", False),
+        # Which bus serves which route. The vehicles themselves are `fleet`.
+        ("transport.vehicle", "Vehicle Assignment", False),
+        # Charging a term's fare raises money onto a learner's invoice, so it is
+        # an approve action rather than an ordinary change.
+        ("transport.allocation", "Route Allocation", True),
+        # The roll carries both parents' phone numbers and the driver's contact.
+        # In MKS it was one of two methods in `admin/Route.php` with no check at
+        # all, copy-pasted from the hostel roll. It gets its own code.
+        ("transport.report", "Transport Roll & Reports", False),
     ]),
     "medical": ("Medical", 180, [
         # Sensitive. In MKS these were gated on the Academics `class` permission.
@@ -265,9 +272,12 @@ ROLES = {
         "homework.*": RW,
         "discipline.incident": ("view", "add"),
         "medical.record": RO,
-        # BR-DRM-007: gated here and narrowed to their own class-sections in the
-        # view. MKS gated it on nothing and commented the narrowing out.
+        # BR-DRM-007 / BR-TRN-006: gated here and narrowed to their own
+        # class-sections in the view. MKS gated both on nothing and commented
+        # the narrowing out — in the transport case by copy-pasting the hostel
+        # method, disabled guard included.
         "dormitory.report": RO,
+        "transport.report": RO,
     }),
     # OQ-1: a real role. Gets the finance access MKS accidentally denied it.
     "accountant": ("Accountant", True, False, {
@@ -289,6 +299,10 @@ ROLES = {
         "payroll.component": RO,
         "uniforms.statement": RO,
         "uniforms.stock": RO,
+        # A fare lands on a fee invoice and in the ledger, so the accountant
+        # both raises it and reports on it.
+        "transport.allocation": FULL,
+        "transport.report": RO,
         "reporting.financial": RO,
         "reporting.general": RO,
         "administration.numbering": RO,

@@ -264,6 +264,56 @@ def apply_discount(*, invoice, discount, note="", user=None):
 
 
 @transaction.atomic
+def add_charge(
+    *, invoice, fee_type, amount, description="", income_code=None, user=None
+):
+    """
+    Add one charge to an existing invoice, and post the delta.
+
+    Used by modules that bill a per-learner amount which no class-wide fee
+    structure can express — transport fares are the first. Legacy's answer was a
+    **parallel fee table** (`student_transport_fees`, with three `float(10,2)`
+    money columns and a `varchar(50)` date) that the fee ledger knew nothing
+    about, so a learner had two balances and neither was complete.
+
+    `income_code` names the account the credit goes to, so a fare is not buried
+    in tuition income; it defaults to fee income.
+    """
+    from apps.finance.services import billing_posting_service
+
+    if invoice.status == InvoiceStatus.CANCELLED:
+        raise BillingError("invoice_cancelled", "This invoice has been cancelled.")
+
+    amount = _quantise(amount)
+    if amount <= ZERO:
+        raise BillingError(
+            "amount_not_positive", "A charge must be above zero."
+        )
+
+    line = InvoiceLine.objects.create(
+        invoice=invoice,
+        fee_type=fee_type,
+        description=description or fee_type.name,
+        amount=amount,
+        created_by=user,
+        updated_by=user,
+    )
+    recalculate_invoice(invoice)
+
+    if billing_posting_service.auto_post_enabled():
+        billing_posting_service.post_invoice_charge(
+            invoice=invoice,
+            amount=amount,
+            income_code=income_code or billing_posting_service.FEE_INCOME,
+            note=description or fee_type.name,
+            user=user,
+        )
+
+    invoice.refresh_from_db()
+    return line
+
+
+@transaction.atomic
 def cancel_invoice(*, invoice, user=None):
     """
     BR-BIL-018. An invoice with money against it cannot be cancelled — that would

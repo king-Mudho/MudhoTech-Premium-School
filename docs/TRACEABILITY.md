@@ -1975,3 +1975,171 @@ mks `hostel_rooms.cost_per_bed float(10,2)`  (written by 4, read by 0)
 `DB_query_builder::select()` explodes on `,` and skips empty values, so it is
 swallowed rather than producing a syntax error. Noted here because it looks like
 a fatal bug and is not.
+
+---
+
+## Module 18 — Transport
+
+### ★ The transport roll *is* the hostel roll, copy-pasted — disabled guard and all
+
+`admin/Route.php::studenttransportdetails()` opens with:
+
+```php
+$data['title'] = 'Student Hostel Details';
+```
+
+It is `admin/Hostelroom.php::studenthosteldetails()` with the model swapped, and
+it carried the broken parts across intact. Both it and `printTransportReport()`
+have **no `hasPrivilege` call** — the only two methods in `admin/Route.php`
+without one — and both contain the same commented-out narrowing, verbatim down
+to the stray spacing on the closing brace:
+
+```php
+//    if(($userdata["role_id"] == 2) && ($userdata["class_teacher"] == "yes")){
+// $data["classlist"] =   $this->customlib->getClassbyteacher($userdata["id"]);
+    if (!empty($data["classlist"])) {
+        foreach ($data["classlist"] as $ckey => $cvalue) {
+            $carray[] = $cvalue["id"];
+        }
+    }
+//   }
+```
+
+This is the module-17 defect **propagated by copy-paste**, and this copy selects
+*more* than the original:
+
+```
+students.father_name, students.mother_name,
+students.father_phone, students.mother_phone, students.mobileno,
+vehicles.driver_name, vehicles.driver_contact
+```
+
+Every child on a bus, both parents' names and phone numbers, the child's own
+mobile, and the driver's contact — behind no permission check at all.
+
+### ★ Money is a float in four places
+
+`transport_route.fare float(10,2)`, and `student_transport_fees.amount`,
+`.amount_discount` and `.amount_fine` — all `float(10,2)`, in a table whose
+entire purpose is money, and in a **parallel fee table** the fee ledger knew
+nothing about.
+
+```
+mks/application/controllers/admin/Route.php::studenttransportdetails
+mks/application/controllers/admin/Route.php::printTransportReport
+  → FR-TRN-001 who rides which route
+  → BR-TRN-006 the roll is permissioned, and narrowed for a class teacher
+  → IMP-P0-01 every module gets its own permission codes
+  → backend/apps/transport/services/transport_service.py::transport_roll
+  → backend/apps/transport/views.py::TransportRollView (transport.report)
+  → GET /api/v1/transport/roll/?mine=true&export=csv
+  → frontend/src/app/(app)/transport/roll/
+  → test_parity_the_transport_roll_needs_a_permission
+  → test_parity_the_class_teacher_narrowing_is_applied
+
+mks/application/controllers/admin/Vehroute.php  (1 check / 4 methods)
+mks/application/controllers/user/Route.php  (0 checks / 3 methods)
+mks/application/controllers/parent/Route.php  (0 checks / 3 methods)
+  → FR-TRN-002 one endpoint per resource, behind one permission
+  → backend/apps/transport/views.py::RouteViewSet, VehicleAssignmentViewSet
+  → frontend/src/app/(app)/transport/routes/
+  → test_parity_a_learner_cannot_manage_routes
+  → test_parity_vehicle_assignment_is_gated
+
+mks `students.vehroute_id int(11)`  (0 when blank)
+  → FR-TRN-003 a learner rides a route between two dates
+  → BR-TRN-001 a learner rides at most one route at a time
+  → BR-TRN-002 ending a ride records a date; it does not delete the allocation
+  → backend/apps/transport/models.py::TransportAllocation
+  → backend/apps/transport/services/transport_service.py::allocate, end_ride
+  → POST /api/v1/transport/allocations/ · POST .../{id}/end/
+  → frontend/src/app/(app)/transport/allocations/
+  → test_parity_allocation_is_a_record_not_a_column
+  → test_parity_a_walker_has_no_dangling_route
+
+mks `students.vehroute_id` → `vehicle_routes`  (pinned to a bus)
+  → FR-TRN-004 a learner rides a route; a bus serves the route separately
+  → BR-TRN-004 moving a bus does not move the riders
+  → backend/apps/transport/models.py::TransportAllocation.route
+  → test_parity_a_learner_rides_a_route_not_a_bus
+  → test_moving_a_bus_does_not_move_the_riders
+
+mks `transport_route.fare float(10,2)`
+  → FR-TRN-005 the fare a rider agreed
+  → BR-TRN-003 the fare is copied when the learner joins
+  → backend/apps/transport/models.py::TransportAllocation.fare
+  → test_parity_the_fare_is_not_a_float
+  → test_parity_the_fare_survives_a_repricing
+
+mks `student_transport_fees` (a parallel fee table, 3 float money columns)
+  → FR-TRN-006 a term's fare is billed on the learner's fee invoice
+  → BR-TRN-005 charged once per term, onto an invoice that already exists
+  → backend/apps/billing/services/invoicing_service.py::add_charge
+  → backend/apps/finance/services/billing_posting_service.py::post_invoice_charge
+  → backend/apps/transport/services/transport_service.py::charge_term, charge_route
+  → POST /api/v1/transport/allocations/{id}/charge/   (an `approve` action)
+  → test_parity_there_is_one_fee_ledger
+  → test_parity_the_fare_reaches_the_ledger
+
+mks `vehicle_routes` (route_id, vehicle_id, created_at — no end date)
+  → FR-TRN-007 a bus serves a route between two dates
+  → backend/apps/transport/models.py::VehicleAssignment
+  → backend/apps/transport/services/transport_service.py::assign_vehicle, release_vehicle
+  → test_parity_a_vehicle_assignment_has_an_end_date
+  → test_releasing_a_bus_keeps_that_it_served
+
+mks `transport_route.no_of_vehicle int`  (written by 4, reconciled by 0)
+  → FR-TRN-008 how many buses serve a route
+  → backend/apps/transport/services/transport_service.py::current_vehicles
+  → GET /api/v1/transport/summary/?export=csv
+  → test_parity_the_bus_count_is_not_stored
+
+mks `vehicles` (a second vehicle register)
+  → FR-TRN-009 a bus is a fleet vehicle
+  → backend/apps/transport/models.py::VehicleAssignment.vehicle → fleet.Vehicle
+  → test_parity_there_is_one_vehicle_register
+
+(no legacy source — nothing reconciled fares against who was on a bus)
+  → FR-TRN-010 current riders with no charge raised for a term
+  → backend/apps/transport/services/transport_service.py::uncharged_riders
+  → GET /api/v1/transport/uncharged/?term=&export=csv
+  → test_uncharged_riders
+
+(no legacy source — one column could not hold a history)
+  → FR-TRN-011 every route a learner has ridden
+  → backend/apps/transport/services/transport_service.py::learner_history
+  → GET /api/v1/transport/history/?learner=
+  → test_a_learner_keeps_a_route_history
+```
+
+### Legacy defects found in this module
+
+| # | Legacy behaviour | Decision |
+|---|---|---|
+| **BR-TRN-006** ★ | `studenttransportdetails()` and `printTransportReport()` are the only two methods in `admin/Route.php` with **no permission check**. The first is the hostel method copy-pasted — still titled `'Student Hostel Details'` — with the class-teacher narrowing **commented out**, and it selects both parents' names and phone numbers, the learner's mobile and the driver's contact | **Deprecate** — `transport.report`, with `?mine=true` narrowing actually applied |
+| **Authorisation** ★ | `admin/Vehroute.php` has **1 check across 4 methods** (`edit`, `delete` have none); `user/Route.php` and `parent/Route.php` have **0 across 3 each**, including `delete($id)` | **Deprecate** — one endpoint per resource, four permission codes, fails closed |
+| **Money as a float** ★ | `transport_route.fare float(10,2)`; `student_transport_fees.amount`, `.amount_discount`, `.amount_fine` all `float(10,2)` | **Deprecate** — `NUMERIC(18,4)` |
+| **Parallel fee table** ★ | Transport was billed through `student_transport_fees`, which the fee ledger knew nothing about, so a learner had two balances and neither was complete | **Deprecate** — a fare is a line on the learner's fee invoice |
+| **BR-TRN-003** | Legacy read `transport_route.fare` whenever it rendered the roll, so raising a fare silently restated what every existing rider owed | **Improve** — the fare is copied at allocation |
+| **BR-TRN-001/002** | Allocation is `students.vehroute_id int(11)`, set to `0` when blank: one integer, no dates, no history, and a dangling `0` for every non-rider | **Deprecate** — `TransportAllocation` with `started_on` and `ended_on` |
+| **BR-TRN-004** | `vehroute_id` points at `vehicle_routes`, so moving a bus onto another route silently moved every learner assigned to it | **Deprecate** — a learner rides a *route* |
+| **No end date** | `vehicle_routes` has `route_id`, `vehicle_id` and `created_at` only, so taking a bus off a route meant deleting the row — erasing that it ever served it | **Deprecate** — `effective_from` / `effective_to` |
+| **Denormalised count** | `transport_route.no_of_vehicle int` written on create and edit, never reconciled against `vehicle_routes`, read only in the two unguarded controllers | **Deprecate** — counted from the assignments |
+| **Second vehicle register** | `vehicles` — driver as `varchar(50)`, year as `varchar(4)`, **no `is_active` at all**, defaults of the literal string `'None'` | **Deprecate** — reuses `fleet.Vehicle` from module 12 |
+| **Latent SQL injection** | `Route_model::getClass()` and `::getSection()` interpolate `$student_id` / `$class_id` straight into `db->query()`. **No callers anywhere**, so latent rather than reachable — but one caller away | **Deprecate** — every query goes through the ORM |
+| **Name keys** | `searchTransportDetails()` matches on `transport_route.route_title` and `vehicles.vehicle_no` | **Deprecate** — foreign keys |
+| **Unbounded search** | `searchTransportDetails()` applies the session filter only inside its three conditional branches, so a search with no criteria returns **every session ever recorded** | **Deprecate** — filters are explicit and additive |
+| **Dropped filter** | `studentTransportDetails()` lost the `students.is_active = 'yes'` filter its own commented-out predecessor still carries, so withdrawn learners appear on the roll | **Deprecate** — the roll is derived from current allocations |
+| **BR-ACAD-009** | `studentTransportDetails()` carries the hardcoded `role_id == 2` class-teacher test | **Deprecate** — narrowing comes from the allocation data |
+| **Types** | `transport_route.is_active varchar(255) DEFAULT 'no'` — and **every route in production is `'no'`**; `student_transport_fees.date varchar(50)`; `updated_at varchar(50)` beside a real `created_at timestamp` | **Deprecate** |
+
+### Not carried forward
+
+| Legacy | Reason |
+|---|---|
+| `user/Route.php`, `parent/Route.php` | Unguarded copies exposing create/edit/delete |
+| `students.vehroute_id` | One integer holding a whole transport history, pointing at a bus |
+| `transport_route.no_of_vehicle` | A counter nothing maintained |
+| `vehicles` | A second vehicle register; `fleet.Vehicle` replaces it |
+| `student_transport_fees` | A parallel fee ledger with three float money columns |
+| `Route_model::getClass()` / `::getSection()` | Dead code containing an injection sink |

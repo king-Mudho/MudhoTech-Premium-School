@@ -52,6 +52,7 @@ ACCOUNTS = [
     ("4100", "Uniform Sales", "Other Income", "4", False, False),
     ("4200", "Other Income", "Other Income", "4", False, False),
     ("4300", "Trade Sales", "Other Income", "4", False, False),
+    ("4400", "Transport Income", "Other Income", "4", False, False),
     # Expenses
     ("5", "EXPENSES", "Operating Expenses", None, False, False),
     ("5000", "Cost of Uniforms Sold", "Cost of Sales", "5", False, False),
