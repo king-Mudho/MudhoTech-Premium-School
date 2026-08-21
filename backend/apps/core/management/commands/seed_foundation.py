@@ -139,9 +139,12 @@ CATALOGUE = {
     ]),
     "inventory": ("Inventory", 140, [
         ("inventory.item", "Items", False),
-        ("inventory.stock", "Stock", False),
+        # A stock adjustment overrides the counted figure, so it is an approve
+        # action — legacy let anyone flip a `+` to a `-` with no check at all.
+        ("inventory.stock", "Stock", True),
         ("inventory.store", "Stores", False),
         ("inventory.issue", "Item Issue", False),
+        ("inventory.report", "Inventory Reports", False),
     ]),
     "uniforms": ("Uniforms", 150, [
         ("uniforms.item", "Uniform Items", False),

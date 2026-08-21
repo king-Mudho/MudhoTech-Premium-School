@@ -194,8 +194,9 @@ export const NAVIGATION: NavSection[] = [
     icon: Package,
     group: "inventory",
     items: [
+      { label: "Stock", href: "/inventory/stock", module: "inventory.report" },
+      { label: "Item Issues", href: "/inventory/issues", module: "inventory.issue" },
       { label: "Items", href: "/inventory/items", module: "inventory.item", planned: true },
-      { label: "Stock", href: "/inventory/stock", module: "inventory.stock", planned: true },
     ],
   },
   {

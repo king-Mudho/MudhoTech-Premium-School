@@ -1567,3 +1567,102 @@ mks `libarary_members.member_type varchar(50)` + `member_id int(11)`
 | `books.available` | Duplicates copies less loans |
 | `libarary_members.member_type` / `.member_id` | A polymorphic string key |
 | The `books` / `book_issues` raw-SQL availability queries | Injection, replaced by an aggregate |
+
+---
+
+## Module 15 — Inventory
+
+Legacy source: `admin/Issueitem.php` (133 lines) · `admin/Item.php` ·
+`admin/Itemcategory.php` · `admin/Itemstock.php` · `admin/Itemstore.php` ·
+`admin/Itemsupplier.php` · `Inventoryreport.php` · model `Itemissue_model`.
+
+Legacy tables: `item_category` · `item_store` · `item_supplier` · `item_stock` ·
+`item_issue`.
+
+### ★ `is_returned` means the opposite of its name, at both ends
+
+`item_issue.is_returned int(2) NOT NULL DEFAULT '1'`, and `Issueitem::add()`
+never sets it — so **every item issued is born flagged as returned**. Then
+`Issueitem::returnItem()`:
+
+```php
+$data = array('id' => $issue_id, 'is_returned' => 0, 'return_date' => date('Y-m-d'));
+```
+
+…sets it to **0**, the value meaning *not* returned. **The flag is inverted in
+both directions**, so nothing in the system can say what is actually out.
+
+### ★ A stock movement's direction is a character
+
+`item_stock.symbol varchar(10) DEFAULT '+'`. The direction of a movement is a
+plus or minus sign stored as text, alongside a positive `quantity`. Stock on hand
+depends on parsing that character, and a typo silently reverses a movement.
+
+```
+mks/application/controllers/admin/Issueitem.php::add + ::returnItem
+  → FR-INV-001 issue stock and take it back
+  → BR-INV-004 "still out" is derived, not flagged
+  → BR-INV-005 due date and return date are separate fields
+  → backend/apps/inventory/services/stock_service.py::issue_item, return_item
+  → POST /api/v1/inventory/issues/ · POST /api/v1/inventory/issues/{id}/return/
+  → frontend/src/app/(app)/inventory/issues/
+  → test_parity_there_is_no_inverted_return_flag
+
+mks `item_stock.symbol varchar(10)`
+  → FR-INV-002 record a stock movement
+  → BR-INV-001 direction comes from the kind
+  → BR-INV-002 stock on hand is the sum of signed movements
+  → backend/apps/inventory/models.py::MovementKind, stock_service.stock_on_hand
+  → GET /api/v1/inventory/stock/?export=csv
+  → frontend/src/app/(app)/inventory/stock/
+  → test_parity_a_movement_direction_is_not_a_character
+
+mks/application/controllers/admin/Issueitem.php::add  (stock untouched)
+  → FR-INV-003 issuing removes the stock
+  → BR-INV-007 the issue and its movement are written together
+  → backend/apps/inventory/services/stock_service.py::issue_item
+  → test_parity_issuing_moves_the_stock
+
+(no legacy source — no cost existed)
+  → FR-INV-004 value the holding
+  → backend/apps/inventory/services/stock_service.py::stock_report
+  → GET /api/v1/inventory/stock/
+  → test_parity_inventory_can_be_valued
+
+(no legacy source — no reorder level existed)
+  → FR-INV-005 flag what needs reordering
+  → GET /api/v1/inventory/stock/?low=true
+  → test_the_reorder_report_flags_what_is_low
+
+mks `item_supplier` (a third supplier table)
+  → FR-INV-006 who supplied it
+  → backend/apps/inventory/models.py::StockMovement.supplier → partners.Partner
+  → test_parity_the_supplier_is_the_one_party_register
+```
+
+### Legacy defects found in this module
+
+| # | Legacy behaviour | Decision |
+|---|---|---|
+| **BR-INV-004** ★ | `is_returned int(2) DEFAULT '1'` is never set on issue, so every issue is born "returned"; `returnItem()` sets it to `0`, meaning "not returned". **Inverted at both ends** | **Deprecate** — no flag; `quantity − returned_quantity` is the definition |
+| **BR-INV-001** ★ | `item_stock.symbol varchar(10) DEFAULT '+'` — a movement's direction is a character | **Deprecate** — direction is a property of the typed `kind` |
+| **BR-INV-007** | `Issueitem::add()` writes the issue row and **leaves `item_stock` alone entirely** — the stock ledger never learns anything went out | **Improve** — the issue and its movement are one transaction |
+| **Authorisation** ★ | `Issueitem` has **one permission check across seven methods**. `create()`, `add()`, `delete()`, `getUser()` and `returnItem()` have none — anyone authenticated could issue or return stock | **Deprecate** — five module codes; adjusting needs `approve` |
+| **BR-INV-005** | `returnItem()` overwrites `return_date`, which held the **due date** from the issue form | **Deprecate** — `due_on` and `returned_on` are separate |
+| **BR-INV-003** | Nothing stops stock going negative | **Improve** — refused, under a row lock |
+| **Valuation** | **No cost anywhere on `item_stock`** — a school could not say what its storerooms were worth | **Improve** — `unit_cost` on the item and on each movement |
+| **Reorder** | No reorder level, so running out was discovered at the shelf | **Improve** — `reorder_level` and a report |
+| **Name keys** | `item_issue.issue_to`, `.issue_from`, `.received_by`, `.issue_by` are `varchar(100)` name strings | **Deprecate** — foreign keys |
+| **Third supplier table** | `item_supplier`, after `supplier` and the uniform supplier | **Deprecate** — reuses `partners.Partner` from module 11 |
+| **Types** | `item_category.is_active varchar(255)`, `item_stock.is_active varchar(10)`, `item_issue.is_active varchar(10)`; `item_category.updated_at varchar(50)` beside a real `created_at timestamp` | **Deprecate** |
+| **Adjustments** | Either direction, with nothing recorded but a symbol | **Improve** — a reason is required and it is an `approve` action |
+
+### Not carried forward
+
+| Legacy | Reason |
+|---|---|
+| `item_issue.is_returned` | Inverted at both ends; replaced by counted quantities |
+| `item_stock.symbol` | Direction as a character |
+| `item_issue.return_date` | One column holding the due date, then the return date |
+| `item_supplier` | A third party register |
+| `item_stock.attachment` | A file path on a stock row, referenced nowhere in the application |
