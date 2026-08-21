@@ -1666,3 +1666,158 @@ mks `item_supplier` (a third supplier table)
 | `item_issue.return_date` | One column holding the due date, then the return date |
 | `item_supplier` | A third party register |
 | `item_stock.attachment` | A file path on a stock row, referenced nowhere in the application |
+
+---
+
+## Module 16 — Uniforms
+
+### ★ The customer's change is the unit price minus a literal zero
+
+`Uniformpos::index()`:
+
+```php
+$customer_change = $sellingprice - 0;
+...
+'balance'  => $customer_change,
+'amount'   => $amountpaid,
+'payment'  => 0,
+```
+
+Three defects in four lines. `balance` is the selling price of **one** unit —
+neither change due nor an outstanding balance, and blind to both the quantity
+and what was handed over. `amount` is whatever the form posted, because
+`quantity × sellingprice` happens **nowhere** in the POS. And `payment` is
+hardcoded to `0` despite the form loading a payment-method picker.
+
+```
+mks/application/controllers/Uniformpos.php::index  ($customer_change)
+  → FR-UNI-001 sell a uniform at the counter
+  → BR-UNI-001 a line total is (quantity x price) less its discount
+  → BR-UNI-002 a sale total is the sum of its lines
+  → BR-UNI-003 change is what was tendered less what is owed
+  → backend/apps/uniforms/services/pos_service.py::compute_line, recalculate
+  → backend/apps/uniforms/models.py::UniformSale.change_due, .balance
+  → POST /api/v1/uniforms/sales/{id}/complete/
+  → frontend/src/app/(app)/uniforms/pos/
+  → test_parity_change_is_not_the_unit_price
+  → test_parity_the_total_is_computed
+
+mks/application/controllers/Uniformpos.php::index  ('payment' => 0)
+  → FR-UNI-002 record how the customer paid
+  → backend/apps/uniforms/models.py::UniformSale.payment_method
+  → test_parity_the_payment_method_is_not_hardcoded
+
+mks/application/controllers/Uniformpos.php::index  ($leftquantity)
+  → FR-UNI-003 a sale cannot exceed the stock held
+  → BR-UNI-004 stock is checked before a line is accepted
+  → BR-UNI-005 selling moves the stock, in the same transaction
+  → backend/apps/uniforms/services/pos_service.py::add_line, complete_sale
+  → backend/apps/inventory/services/stock_service.py::record_movement
+  → test_parity_stock_cannot_go_negative
+  → test_parity_the_sale_and_the_stock_move_together
+  → test_parity_on_hand_is_derived_not_stored
+
+mks `unif_stock_mvmnt` (every outbound movement written twice)
+  → FR-UNI-012 one line, one stock movement
+  → backend/apps/inventory/services/stock_service.py::record_movement
+  → test_parity_a_movement_is_written_once
+
+mks `uniformitem` (quantity/originalqnty varchar(200), six group/value pairs)
+  → FR-UNI-004 keep a catalogue of what the shop sells
+  → BR-UNI-009 a variant's stock is its inventory item's stock
+  → BR-UNI-010 attributes are fields, not group/value text pairs
+  → backend/apps/uniforms/models.py::UniformProduct, UniformVariant
+  → backend/apps/uniforms/services/catalogue_service.py::create_variant
+  → GET/POST /api/v1/uniforms/variants/
+  → frontend/src/app/(app)/uniforms/catalogue/
+  → test_parity_there_is_one_stock_system
+  → test_parity_attributes_are_fields_not_eav
+
+mks/application/controllers/Unifstocklevel.php + `unif_stock_level`
+  → FR-UNI-005 what the shop holds, at cost and at retail
+  → backend/apps/uniforms/services/catalogue_service.py::stock_levels
+  → GET /api/v1/uniforms/stock/?export=csv
+  → frontend/src/app/(app)/uniforms/stock/
+  → test_parity_there_is_one_stock_system
+
+mks/application/controllers/Uniformreceipting.php + `unifreceipting`
+  → FR-UNI-006 receive money against a learner's uniform account
+  → BR-UNI-007 an unpaid sale sits on the learner's account
+  → backend/apps/uniforms/services/pos_service.py::receive_payment, allocate
+  → POST /api/v1/uniforms/payments/
+  → frontend/src/app/(app)/uniforms/accounts/
+  → test_parity_a_receipt_says_what_it_settled
+
+mks/application/controllers/Uniformstatement.php + `uniformstatement`
+  → FR-UNI-007 a learner's uniform statement
+  → backend/apps/uniforms/services/pos_service.py::statement
+  → GET /api/v1/uniforms/statement/?learner=&export=csv
+  → frontend/src/app/(app)/uniforms/accounts/
+  → test_parity_money_has_four_decimal_places
+
+(no legacy source — the shop never posted to the ledger)
+  → FR-UNI-008 uniform revenue and cost of sales reach the general ledger
+  → BR-UNI-008 Dr Cash/AR, Cr Uniform Sales; Dr COGS, Cr Inventory
+  → backend/apps/uniforms/services/pos_service.py::_post_sale, _post_payment
+  → test_parity_the_shop_reaches_the_ledger
+
+(no legacy source — no sale line carried a cost)
+  → FR-UNI-009 what the shop sold and what it made on it
+  → backend/apps/uniforms/services/pos_service.py::sales_report
+  → GET /api/v1/uniforms/sales-report/?export=csv
+  → test_the_sales_report_shows_the_margin
+
+mks `uniformpostemp` / `unifreceipttemp` (global, unowned drafts)
+  → FR-UNI-010 a draft sale belongs to whoever opened it
+  → BR-FIN-005 no shared temp table
+  → backend/apps/uniforms/models.py::UniformSale.status = draft, .sold_by
+  → test_parity_the_draft_and_the_real_thing_agree
+
+(no legacy source — a completed sale could only be edited or deleted)
+  → FR-UNI-011 void a completed sale
+  → BR-UNI-006 a completed sale is voided, never edited
+  → backend/apps/uniforms/services/pos_service.py::void_sale
+  → POST /api/v1/uniforms/sales/{id}/void/   (an `approve` action)
+  → test_voiding_puts_the_stock_back, test_voiding_reverses_the_ledger
+```
+
+### Legacy defects found in this module
+
+| # | Legacy behaviour | Decision |
+|---|---|---|
+| **BR-UNI-003** ★ | `$customer_change = $sellingprice - 0;` stored as `balance` — the price of one unit, ignoring quantity and what was tendered | **Deprecate** — `change_due` is `tendered − total`; `balance` is `total − paid` |
+| **BR-UNI-002** ★ | `'amount' => $amountpaid` — **the sale total is never computed**; `quantity × sellingprice` appears nowhere in the POS | **Deprecate** — the total is the sum of the lines, and no client can post it |
+| **Payment method** ★ | `'payment' => 0` hardcoded, despite the form loading a picker and `add()` reading `post('payment')` | **Deprecate** — the method is recorded and drives which account is debited |
+| **BR-UNI-004** ★ | `$leftquantity = $quantity2 - $quantityuser;` written straight back with no guard — overselling stored a negative | **Deprecate** — refused against the real ledger, under a row lock |
+| **BR-UNI-005** | The sale insert and the stock update were two unguarded statements | **Improve** — one transaction; a failed sale writes neither |
+| **Double-written movements** ★ | `unif_stock_mvmnt` holds every **outbound** movement twice — the same sale and quantity, differing only in how `balance varchar(255)` was formatted (`'-38.00'` and `'-38'`). The one inbound row in the live data is written once | **Deprecate** — one line, one movement |
+| **Negative in production** ★ | **19 rows of the live `unif_stock_level` are negative**, down to `-85`, and `unif_stock_mgnt` carries the matching negative `total_cost_price` and `profit_loss`. The missing stock guard is not hypothetical | **Deprecate** — refused before the line is accepted |
+| **Denormalised on-hand** | `unif_stock_level.qnty_on_hand int(200)` is a stored figure nothing forces to agree with `unif_stock_mvmnt` | **Deprecate** — on hand is summed from movements |
+| **Money as an integer** | `uniformposrec.amount`, `.balance`, `.total_amount`, `.discount` are `int(25)`; `unif_stock_mgnt.profit_loss` is `int(255)`. With `varchar` and `decimal(10,0)`, that is **three different ways of storing money**, none able to hold a cent | **Deprecate** — `NUMERIC(18,4)` |
+| **Reserved word** | `uniform_values` has a column named `values`, beside one named `groups` | **Deprecate** |
+| **Authorisation** ★ | **24 of 36 permission checks borrow another module's code** — 18 on Academics `class`, 4 on `section`, 2 on `types`. The sale itself sits inside `index()`, gated on `can_view` | **Deprecate** — five uniform codes, actually checked; selling is `change`, voiding is `approve` |
+| **Money scale** | `uniformstatement.debit/credit/balance decimal(10,0)`, `unifreceipting.amount decimal(11,0)`, `.total_amount decimal(10,0)` — **no cents** | **Deprecate** — `NUMERIC(18,4)` throughout |
+| **Money as text** | `uniformitem.costprice/sellingprice/quantity varchar(200)`; `uniformpos.amount/balance varchar(255)` | **Deprecate** |
+| **Draft mismatch** | `uniformpostemp` carries `discount` and `cost` columns `uniformpos` lacks, so **committing a draft loses both**; `unifreceipttemp.total_amount int(11)` vs `unifreceipting.total_amount decimal(10,0)` | **Deprecate** — a draft is the same row as the sale |
+| **BR-FIN-005** | `uniformpostemp` / `unifreceipttemp` are global, with no owning user | **Deprecate** — a draft has `sold_by` |
+| **BR-UNI-010** | `uniformitem` is a hand-rolled EAV: six `varchar` group/value pairs for size, style, colour and gender | **Deprecate** — real fields, with a constrained gender |
+| **BR-UNI-009** | `uniformitem` conflates the catalogue with its stock (`quantity`, `originalqnty`) — a parallel system `item_stock` knew nothing about | **Deprecate** — a variant *is* an `inventory.Item` |
+| **Ledger** | The shop posted nothing: its takings never reached the general ledger | **Improve** — every sale and receipt posts (BR-UNI-008) |
+| **Margin** | No cost on any sale line, so the shop's margin was unknowable | **Improve** — `unit_cost` copied onto each line; a sales report shows it |
+| **Repricing** | A past sale was rendered from the *current* `sellingprice`, so a price change silently restated history | **Improve** — `unit_price` copied at the time of sale |
+| **Deletion** | Deleting a `uniformitem` row left past sales referring to nothing | **Improve** — variants are deactivated; sales are soft-deleted |
+| **Dead columns** | `uniformpos.negativequantity`, `uniformitem.studentid` — a *student id on a catalogue item* — referenced nowhere | **Deprecate** |
+| **Types** | `created_at varchar(200)` across the uniform tables; latin1 charset | **Deprecate** |
+
+### Not carried forward
+
+| Legacy | Reason |
+|---|---|
+| `uniformpos.balance` | The unit price minus zero; two real fields replace it |
+| `uniformpos.negativequantity` | Referenced nowhere |
+| `uniformitem.studentid` | A student id on a catalogue row |
+| `uniformitem.quantity` / `.originalqnty` | A second stock system; stock is `inventory.Item` |
+| `uniformitem.group1..3` / `value1..3` | Hand-rolled EAV |
+| `uniformpostemp`, `unifreceipttemp`, `uniformpostemprec` | Global, unowned, and typed differently from the real tables |
+| `unif_stock_level`, `unif_stock_mgnt`, `unif_stock_mvmnt` | A parallel stock system, double-writing its movements and holding a denormalised on-hand that went negative in production; `inventory` from module 15 replaces all three |
+| `uniform_summary` (a view) | `decimal(46,0)` / `decimal(65,0)` — a summary that cannot express a cent |

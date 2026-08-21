@@ -148,7 +148,10 @@ CATALOGUE = {
     ]),
     "uniforms": ("Uniforms", 150, [
         ("uniforms.item", "Uniform Items", False),
-        ("uniforms.pos", "Point of Sale", False),
+        # Voiding a completed sale puts the stock back and reverses a ledger
+        # posting, so it is an approve action rather than a change — legacy let
+        # the sale happen inside `index()`, gated on `can_view`.
+        ("uniforms.pos", "Point of Sale", True),
         ("uniforms.receipting", "Receipting", False),
         ("uniforms.stock", "Uniform Stock", False),
         ("uniforms.statement", "Uniform Statements", False),
@@ -276,6 +279,8 @@ ROLES = {
         # moment the form was submitted.
         "payroll.run": FULL,
         "payroll.component": RO,
+        "uniforms.statement": RO,
+        "uniforms.stock": RO,
         "reporting.financial": RO,
         "reporting.general": RO,
         "administration.numbering": RO,
@@ -302,7 +307,11 @@ ROLES = {
         "administration.exchange_rate": RO,
         # MKS granted Cashier uniform permissions that had no effect, because the
         # controllers checked `class` instead. Here the grant actually works.
-        "uniforms.pos": ("view", "add"),
+        "uniforms.item": RO,
+        # RW, not view+add: filling and completing a sale are `change`
+        # actions on the sale, and selling is the whole of the job. `approve`
+        # is deliberately withheld — voiding reverses a ledger posting.
+        "uniforms.pos": RW,
         "uniforms.receipting": RW,
         "uniforms.statement": RO,
         "uniforms.stock": RO,
@@ -340,6 +349,7 @@ SEQUENCES = [
     ("partner_receipt", "Customer Receipt Number", "CRC", 6),
     ("partner_payment", "Supplier Payment Number", "SPY", 6),
     ("uniform_receipt", "Uniform Receipt Number", "UNI", 6),
+    ("uniform_payment", "Uniform Payment Number", "UPY", 6),
 ]
 
 # (code, name, short_code, applies_to, counts_as_absence, excluded_from_rate, seq)

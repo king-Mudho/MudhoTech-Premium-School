@@ -204,8 +204,10 @@ export const NAVIGATION: NavSection[] = [
     icon: Shirt,
     group: "uniforms",
     items: [
-      { label: "Point of Sale", href: "/uniforms/pos", module: "uniforms.pos", planned: true },
-      { label: "Stock", href: "/uniforms/stock", module: "uniforms.stock", planned: true },
+      { label: "Point of Sale", href: "/uniforms/pos", module: "uniforms.pos" },
+      { label: "Accounts", href: "/uniforms/accounts", module: "uniforms.statement" },
+      { label: "Stock", href: "/uniforms/stock", module: "uniforms.stock" },
+      { label: "Catalogue", href: "/uniforms/catalogue", module: "uniforms.item" },
     ],
   },
   {

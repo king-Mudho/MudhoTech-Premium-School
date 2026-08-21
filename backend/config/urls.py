@@ -24,6 +24,7 @@ api_v1 = [
     path("payroll/", include("apps.payroll.urls")),
     path("library/", include("apps.library.urls")),
     path("inventory/", include("apps.inventory.urls")),
+    path("uniforms/", include("apps.uniforms.urls")),
     path("", include("apps.core.urls")),
 ]
 
