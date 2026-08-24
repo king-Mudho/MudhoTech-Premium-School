@@ -249,7 +249,8 @@ export const NAVIGATION: NavSection[] = [
     icon: Trophy,
     group: "sport",
     items: [
-      { label: "Teams", href: "/sport/teams", module: "sport.team", planned: true },
+      { label: "Team Sheet", href: "/sport/team-sheet", module: "sport.report" },
+      { label: "Teams", href: "/sport/teams", module: "sport.team" },
     ],
   },
   {

@@ -2291,3 +2291,162 @@ no parity baseline**. Every decision here is an Improve or a Deprecate against
 the *code*, not against observed behaviour — recorded so that nobody later reads
 a green parity suite as evidence the two systems agree on data. They have no data
 to agree on.
+
+---
+
+## Module 20 — Sport
+
+### ★ Not one `sport` or `teams` permission code is ever checked
+
+Across `Sport.php`, `Teams.php` and `Teammember.php` there are 17
+`hasPrivilege` calls, and **every one names another module's code**:
+
+| Code | Owner | Calls |
+|---|---|---|
+| `collect_fees` | Billing | 9 |
+| `class` | Academics | 5 |
+| `fees_statement` | Billing | 1 |
+| `search_due_fees` | Billing | 1 |
+| `search_fees_payment` | Billing | 1 |
+
+The Blueprint recorded that `Teammember` "uses `collect_fees`". The sharper fact
+is that **the sport module has no permission of its own anywhere** — the codes
+`sport` and `teams` are never checked, by anything.
+
+### ★ `Teammember.php` is `Studentfee.php` copy-pasted
+
+635 lines against 750, and **24 of its 27 method names are shared** with the
+billing controller — `addstudentfee`, `deleteFee`, `deleteStudentDiscount`,
+`deleteTransportFee`, `feesearch`, `geBalanceFee`, `getStuFeetypeBalance`,
+`check_deposit`, `printFeesByGroupArray`… Only `sport_search()` and
+`search_student_sport()` are its own.
+
+The copy did **not** degrade the permission checks — it reproduced them
+faithfully, holes included. In *both* controllers these have no check at all:
+
+* `addstudentfee()` — **the method that takes the money**
+* `delete($id)`, `deleteStudentDiscount()`, `deleteTransportFee()`
+* `reportbyclass()`, `printFeesByName()`, `printFeesByGroup()`,
+  `printFeesByGroupArray()`, `addfeegroup()`
+
+That is 15 of `Teammember`'s 27 methods unguarded. Because the defect was
+duplicated rather than introduced, fixing one controller would have left the
+other open.
+
+```
+mks/application/controllers/Sport.php   (3 checks / 5 methods, all `class`)
+mks/application/controllers/Teams.php   (2 checks / 4 methods, all `class`)
+mks/application/controllers/Teammember.php (12 checks / 27 methods, all Billing)
+  → FR-SPT-001 sport has permission codes of its own
+  → IMP-P0-01 every module gets its own codes
+  → backend/apps/core/management/commands/seed_foundation.py (sport.*)
+  → test_parity_sport_has_permission_codes_of_its_own
+  → test_parity_a_teacher_cannot_manage_squads
+
+mks/application/controllers/Teammember.php::addstudentfee  (no check)
+  → FR-SPT-002 taking money is gated, and is an `approve`
+  → backend/apps/sport/views.py::TeamMembershipViewSet.charge
+  → POST /api/v1/sport/memberships/{id}/charge/
+  → test_parity_taking_money_is_gated
+
+mks/application/controllers/Teammember.php  (Studentfee.php copy-pasted)
+  → FR-SPT-003 a team fee is a fee, on the learner's own invoice
+  → BR-SPT-005 charged once per term, onto an invoice that exists
+  → backend/apps/billing/services/invoicing_service.py::add_charge
+  → backend/apps/sport/services/sport_service.py::charge_term, charge_team
+  → frontend/src/app/(app)/sport/teams/
+  → test_parity_there_is_no_second_fee_system
+
+mks `teams.sportcode varchar(200)` / `student_sport.sportcode varchar(100)`
+  → FR-SPT-004 a team belongs to a sport by key
+  → BR-SPT-001
+  → backend/apps/sport/models.py::Team.sport
+  → test_parity_the_sport_is_a_key_not_a_sportcode_string
+
+mks `student_sport` (student_id varchar(100), active int(11), no dates)
+  → FR-SPT-005 a learner plays for a team between two dates
+  → BR-SPT-002 one squad per sport at a time
+  → BR-SPT-003 leaving records a date; it does not delete the membership
+  → backend/apps/sport/models.py::TeamMembership
+  → backend/apps/sport/services/sport_service.py::join_team, leave_team
+  → POST /api/v1/sport/memberships/ · POST .../{id}/leave/
+  → test_parity_membership_is_dated_not_flagged
+  → test_parity_the_learner_is_a_key_not_a_string
+
+(no legacy source — no fee on a team at all)
+  → FR-SPT-006 the fee is copied when the learner joins
+  → BR-SPT-004
+  → backend/apps/sport/models.py::TeamMembership.fee
+  → test_parity_the_fee_survives_a_repricing
+
+(no legacy source — no notion of a squad size)
+  → FR-SPT-007 a squad cannot exceed its limit
+  → BR-SPT-006
+  → backend/apps/sport/services/sport_service.py::join_team
+  → test_a_squad_limit_is_enforced
+
+mks `sport.gender` / `sport_categories.gender` (varchar(200), checked by nothing)
+  → FR-SPT-008 a girls' team takes girls
+  → backend/apps/sport/services/sport_service.py::_check_eligibility
+  → test_a_girls_team_takes_girls
+
+mks `sport.team varchar(200)` beside the `teams` table
+mks `sport.across` / `sport.down` (varchar(200), referenced nowhere)
+mks `sport_categories` (repeats age_group and gender; `sport` a name string)
+  → FR-SPT-009 the model states each thing once
+  → test_parity_the_team_relationship_is_stated_once
+  → test_parity_age_group_and_gender_belong_to_the_team
+  → test_parity_the_dead_columns_are_gone
+
+mks `teams.coachname varchar(200)`
+  → FR-SPT-010 the coach is a member of staff
+  → backend/apps/sport/models.py::Team.coach → staff.StaffProfile
+  → test_parity_the_coach_is_a_person
+
+(no legacy source — sport and fees were the same copied controller)
+  → FR-SPT-011 current players with no charge raised for a term
+  → backend/apps/sport/services/sport_service.py::uncharged_players
+  → GET /api/v1/sport/uncharged/?term=&export=csv
+  → test_uncharged_players
+
+(no legacy source — no team, no dates, no history)
+  → FR-SPT-012 every squad a learner has played for
+  → backend/apps/sport/services/sport_service.py::learner_history
+  → GET /api/v1/sport/history/?learner=
+  → test_a_learner_keeps_a_playing_history
+```
+
+### Legacy defects found in this module
+
+| # | Legacy behaviour | Decision |
+|---|---|---|
+| **Authorisation** ★ | **All 17 checks borrow another module's code** — 9 `collect_fees`, 5 `class`, 3 other Billing codes. `sport` and `teams` are never checked by anything | **Deprecate** — four sport codes (IMP-P0-01) |
+| **Unguarded money** ★ | `Teammember::addstudentfee()` — the method that records a fee payment — has **no permission check**, nor do `delete()`, `deleteStudentDiscount()`, `deleteTransportFee()` and five report methods. 15 of 27 methods | **Deprecate** — charging is an `approve` action |
+| **Duplicated controller** ★ | `Teammember.php` is `Studentfee.php` copy-pasted: **24 of 27 method names shared**, and the permission holes reproduced faithfully. Fixing one would have left the other open | **Deprecate** — one fee system; a team fee is a line on the learner's invoice |
+| **BR-SPT-001** ★ | Everything joins on `sportcode varchar(200)`: `teams.sportcode` and `student_sport.sportcode` both point at `sport.sportcode`, so renaming a code detaches every team and every membership | **Deprecate** — foreign keys |
+| **BR-SPT-002/003** | `student_sport` is `sportcode varchar(100)`, `student_id varchar(100)` and `active int(11)` — no team, no dates, no history. A learner who left and one who never joined looked identical | **Deprecate** — `TeamMembership` with `joined_on` and `left_on` |
+| **Relationship stated twice** | `sport.team varchar(200)` names a team on the *sport* row, alongside the `teams` table already keyed by `sportcode` | **Deprecate** — stated once |
+| **Duplicated attributes** | `sport` carries `gender` and `age_group`; `sport_categories` repeats both, with its `sport` column a name string. One row exists: `(1, 'soccer', 'under 16', 'Male', 1)` | **Deprecate** — they belong to the team |
+| **Unchecked eligibility** | `gender varchar(200)` on two tables, compared to nothing | **Improve** — a girls' team takes girls |
+| **Dead columns** | `sport.across` and `sport.down`, both `varchar(200)`, referenced nowhere in any controller or model | **Deprecate** |
+| **Name keys** | `teams.coachname varchar(200)` | **Deprecate** — `staff.StaffProfile` |
+| **No fee, no limit** | A team had neither a fee nor a squad size; what a learner owed was whatever was typed into the copied billing screen | **Improve** — `fee` copied at joining, `max_players` enforced |
+| **Types** | `active int(11)` in all four tables; `date_captured` is `varchar(50)`, `varchar(50)` and `varchar(100)` across three tables — the same field, three widths | **Deprecate** |
+| **Never used** | `sport`, `teams` and `student_sport` are **empty in the production data**; only `sport_categories` has a single row | Noted — no migration source, no parity baseline |
+
+### Not carried forward
+
+| Legacy | Reason |
+|---|---|
+| `Teammember.php` | `Studentfee.php` copy-pasted; Billing (module 7) already owns fee collection |
+| `sportcode` as a join key | A string that detaches everything when renamed |
+| `student_sport.active` | A flag standing in for dates |
+| `sport.team` | The relationship stated a second time |
+| `sport.across` / `sport.down` | Referenced nowhere |
+| `sport_categories` | Repeats `age_group` and `gender`; superseded by `Team` |
+
+### A note on scope
+
+As with Medical, three of the four legacy tables are **empty in production**, so
+this module has **no migration source and no parity baseline**. Every decision
+is an Improve or a Deprecate against the *code*, not against observed behaviour.

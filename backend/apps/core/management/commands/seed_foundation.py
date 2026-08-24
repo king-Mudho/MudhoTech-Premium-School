@@ -195,9 +195,16 @@ CATALOGUE = {
         ("medical.access_log", "Medical Access Log", False),
     ]),
     "sport": ("Sport", 190, [
+        # In MKS not one of these codes was ever checked: all 17 checks across
+        # the three controllers borrowed Billing (`collect_fees` ×9,
+        # `fees_statement`, `search_due_fees`, `search_fees_payment`) or
+        # Academics (`class` ×5).
         ("sport.sport", "Sports", False),
         ("sport.team", "Teams", False),
-        ("sport.membership", "Team Membership", False),
+        # Charging a team fee raises money onto a learner's invoice, so it is an
+        # approve action rather than an ordinary change.
+        ("sport.membership", "Team Membership", True),
+        ("sport.report", "Team Sheets & Reports", False),
     ]),
     "discipline": ("Discipline", 200, [
         ("discipline.incident", "Incidents", True),
@@ -298,6 +305,8 @@ ROLES = {
         # method, disabled guard included.
         "dormitory.report": RO,
         "transport.report": RO,
+        # A teacher who coaches needs the team sheet, narrowed the same way.
+        "sport.report": RO,
     }),
     # OQ-1: a real role. Gets the finance access MKS accidentally denied it.
     "accountant": ("Accountant", True, False, {
@@ -323,6 +332,8 @@ ROLES = {
         # both raises it and reports on it.
         "transport.allocation": FULL,
         "transport.report": RO,
+        "sport.membership": FULL,
+        "sport.report": RO,
         "reporting.financial": RO,
         "reporting.general": RO,
         "administration.numbering": RO,

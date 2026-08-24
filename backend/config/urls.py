@@ -28,6 +28,7 @@ api_v1 = [
     path("dormitory/", include("apps.dormitory.urls")),
     path("transport/", include("apps.transport.urls")),
     path("medical/", include("apps.medical.urls")),
+    path("sport/", include("apps.sport.urls")),
     path("", include("apps.core.urls")),
 ]
 
