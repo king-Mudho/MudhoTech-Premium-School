@@ -29,6 +29,7 @@ api_v1 = [
     path("transport/", include("apps.transport.urls")),
     path("medical/", include("apps.medical.urls")),
     path("sport/", include("apps.sport.urls")),
+    path("discipline/", include("apps.discipline.urls")),
     path("", include("apps.core.urls")),
 ]
 

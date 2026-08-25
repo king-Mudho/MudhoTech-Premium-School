@@ -65,6 +65,7 @@ LOCAL_APPS = [
     "apps.transport",
     "apps.medical",
     "apps.sport",
+    "apps.discipline",
 ]
 
 INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
@@ -178,6 +179,13 @@ SPECTACULAR_SETTINGS = {
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
     "COMPONENT_SPLIT_REQUEST": True,
+    # `Severity` is used for both `Incident.severity` and
+    # `IncidentType.default_severity`, which spectacular reports as "multiple
+    # names for the same choice set". Naming it once fixes that and the
+    # cross-module collision with Medical's alert severity, whose values differ.
+    "ENUM_NAME_OVERRIDES": {
+        "IncidentSeverityEnum": "apps.discipline.models.Severity.choices",
+    },
     # Note: several modules have a `kind` or `status` field over different
     # choice sets, and spectacular resolves the component-name clash with a hash
     # suffix (`KindBdeEnum`). ENUM_NAME_OVERRIDES would name them, but some sets

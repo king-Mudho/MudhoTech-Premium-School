@@ -2450,3 +2450,141 @@ mks `teams.coachname varchar(200)`
 As with Medical, three of the four legacy tables are **empty in production**, so
 this module has **no migration source and no parity baseline**. Every decision
 is an Improve or a Deprecate against the *code*, not against observed behaviour.
+
+---
+
+## Module 21 — Discipline
+
+### ★ The module that never landed
+
+`admin/Discipline.php` is the **best-guarded controller in the codebase**. It has
+12 `hasPrivilege` calls across 14 methods, and — unlike Uniforms, Dormitory,
+Transport, Medical or Sport, every one of which borrows another module's code —
+**every check names its own**:
+
+| Code | Calls |
+|---|---|
+| `incident` | 7 |
+| `incident_category` | 3 |
+| `incident_type` | 2 |
+
+The code is right. Three things make it unusable anyway:
+
+1. **The three permission codes do not exist in `permission_category`.** So
+   `hasPermission('incident-can_view')` can never match, and all 12 correct
+   checks deny everyone.
+
+2. **The only way in is a role-*name* string comparison.** `Rbac::hasPrivilege()`
+   opens with:
+
+   ```php
+   if ($logged_user_role == 'Super Admin') {
+       return true;
+   }
+   ```
+
+   With the codes missing, that short-circuit is the sole route in — so renaming
+   the Super Admin role would make Discipline reachable by nobody at all.
+
+3. **The three tables do not exist.** `incident_reports`, `incident_types` and
+   `incident_categories` are absent from the database, so even Super Admin's
+   queries would fail on the first join.
+
+```
+mks/application/controllers/admin/Discipline.php  (12 checks, 3 missing codes)
+  → FR-DIS-001 the permission codes exist, so the checks mean something
+  → IMP-P0-01
+  → backend/apps/core/management/commands/seed_foundation.py (discipline.*)
+  → test_parity_the_permission_codes_exist
+
+mks/application/libraries/Rbac.php::hasPrivilege  ($role == 'Super Admin')
+  → FR-DIS-002 access follows the permission, not the role's name
+  → backend/apps/core/permissions.py::HasModulePermission
+  → test_parity_access_does_not_depend_on_a_role_name
+
+mks `incident_reports` / `incident_types` / `incident_categories`  (absent)
+  → FR-DIS-003 the tables exist
+  → backend/apps/discipline/models.py
+  → test_parity_the_tables_exist
+
+mks `incident_reports.action_taken`  (one column, overwritten on each edit)
+  → FR-DIS-004 actions accumulate
+  → BR-DIS-004
+  → backend/apps/discipline/models.py::IncidentAction
+  → backend/apps/discipline/services/discipline_service.py::add_action
+  → POST /api/v1/discipline/incidents/{id}/actions/
+  → test_parity_actions_are_not_overwritten
+
+mks/application/controllers/admin/Discipline.php::delete_incident_report
+  → FR-DIS-005 a report made in error is withdrawn, and says why
+  → BR-DIS-006
+  → backend/apps/discipline/services/discipline_service.py::withdraw_incident
+  → POST /api/v1/discipline/incidents/{id}/withdraw/   (an `approve` action)
+  → test_parity_an_incident_is_withdrawn_not_deleted
+  → test_parity_an_incident_cannot_be_hard_deleted_through_the_api
+
+(no legacy source — there was no severity column)
+  → FR-DIS-006 an incident has a severity, so it can be triaged
+  → BR-DIS-001 / BR-DIS-002 a serious incident cannot close without an outcome
+  → backend/apps/discipline/models.py::Severity
+  → backend/apps/discipline/services/discipline_service.py::resolve_incident
+  → GET /api/v1/discipline/follow-ups/?export=csv
+  → test_parity_severity_exists_and_is_a_choice
+  → test_a_serious_incident_must_record_an_outcome
+
+mks `reported_to` / `reported_by`  (trim|required free-text form fields)
+  → FR-DIS-007 the reporter is a member of staff
+  → backend/apps/discipline/models.py::Incident.reported_by → staff.StaffProfile
+  → test_parity_the_reporter_is_a_person
+
+mks `incident_reports.class_id` + `.section_id`  (two loose columns)
+  → FR-DIS-008 a class-section is one key
+  → test_parity_the_class_is_one_key_not_two
+
+mks/application/controllers/admin/Discipline.php::incident_reports_list
+  → FR-DIS-009 the log is permissioned, and narrowed for a class teacher
+  → BR-DIS-005
+  → backend/apps/discipline/services/discipline_service.py::incident_log
+  → GET /api/v1/discipline/log/?mine=true&export=csv
+  → frontend/src/app/(app)/discipline/log/
+  → test_a_teacher_sees_only_their_own_classes
+
+(no legacy source — nowhere to record it)
+  → FR-DIS-010 whether the guardian has been told
+  → POST /api/v1/discipline/incidents/{id}/guardian-informed/
+  → test_recording_that_the_guardian_was_told
+```
+
+### Legacy defects found in this module
+
+| # | Legacy behaviour | Decision |
+|---|---|---|
+| **Missing codes** ★ | `incident`, `incident_category` and `incident_type` are checked 12 times and **exist nowhere in `permission_category`**, so every check denies everyone | **Deprecate** — the codes are seeded |
+| **Role-name gate** ★ | `Rbac::hasPrivilege()` returns true for `$logged_user_role == 'Super Admin'` — a comparison on the role's **name**. With the codes missing this was the only way in; renaming the role would have closed the module to everyone | **Deprecate** — access follows the permission |
+| **Missing tables** ★ | `incident_reports`, `incident_types` and `incident_categories` are **absent from the database** | **Deprecate** — the tables exist |
+| **BR-DIS-004** | `action_taken` is a single column that each edit overwrites, so an incident shows only its most recent handling | **Improve** — `IncidentAction` accumulates |
+| **BR-DIS-006** | `delete_incident_report($id)` removes the row — a behaviour record about a child, gone without trace | **Improve** — withdrawn with a stated reason; soft-deleted underneath |
+| **No severity** ★ | There is **no severity column at all**, so a late arrival and a serious assault are the same kind of row and nothing can be triaged or escalated | **Improve** — a four-point scale, and serious incidents cannot close without an outcome |
+| **Name keys** | `reported_to` and `reported_by` are `trim|required` free-text form fields | **Deprecate** — `staff.StaffProfile` |
+| **Split key** | `class_id` and `section_id` as two loose columns | **Improve** — one `ClassSection` |
+| **Code mismatch** | `edit_incident_type($id)` checks `incident can_edit`, not `incident_type can_edit` — which is what `incident_types()` and `delete_incident_type()` use for the same resource | **Deprecate** — one code per resource |
+| **Unguarded method** | `get_students_by_class_section()` has no check. With `__construct` it is one of only two — a far better ratio than any other module here | **Deprecate** |
+| **Duplicate models** | Two models for the same three absent tables: `admin/Discipline_model.php` (182 lines, loaded by the controller) and `Incidentreport_model.php` (95 lines, used only by `admin/Bireports.php`) | **Deprecate** — one service, which BI will read |
+| **No guardian record** | Nowhere to note that the guardian had been told | **Improve** — `guardian_informed_on` |
+
+### Not carried forward
+
+| Legacy | Reason |
+|---|---|
+| `incident_reports.action_taken` as the only record | Overwritten on each edit |
+| `delete_incident_report()` | Destroys a behaviour record |
+| `reported_to` / `reported_by` as text | Free-text where a person belongs |
+| `class_id` + `section_id` | One relationship split across two columns |
+| `Incidentreport_model.php` | A second model for the same tables |
+
+### A note on scope
+
+The tables never existed, so this module has **no legacy data, no migration
+source and no parity baseline**. Every decision is an Improve or a Deprecate
+against the *code* — which, uniquely in this codebase, was largely correct. What
+was missing was everything around it.

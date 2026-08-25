@@ -207,8 +207,13 @@ CATALOGUE = {
         ("sport.report", "Team Sheets & Reports", False),
     ]),
     "discipline": ("Discipline", 200, [
+        # In MKS these codes were checked correctly and **did not exist in the
+        # database**, so all 12 checks denied everyone; the module was reachable
+        # only through the Super-Admin short-circuit, which compares the role's
+        # *name*. Here they are seeded, so the checks mean something.
         ("discipline.incident", "Incidents", True),
         ("discipline.incident_type", "Incident Types", False),
+        ("discipline.report", "Discipline Reports", False),
     ]),
     "certificates": ("Certificates", 210, [
         ("certificates.certificate", "Certificates", False),
@@ -294,7 +299,10 @@ ROLES = {
         "examinations.mark": RW,
         "examinations.report_card": RO,
         "homework.*": RW,
+        # BR-DIS-005: logs and sees incidents, narrowed to their own
+        # class-sections by `?mine=true`. Resolving one is not theirs.
         "discipline.incident": ("view", "add"),
+        "discipline.report": RO,
         # BR-MED-002: the alert, not the record. A teacher must know a child
         # carries an adrenaline pen; the consultation history is not theirs.
         # `?mine=true` narrows it to their own class-sections.
@@ -416,6 +424,7 @@ SEQUENCES = [
     ("partner_payment", "Supplier Payment Number", "SPY", 6),
     ("uniform_receipt", "Uniform Receipt Number", "UNI", 6),
     ("uniform_payment", "Uniform Payment Number", "UPY", 6),
+    ("incident", "Incident Reference", "INC", 6),
 ]
 
 # (code, name, short_code, applies_to, counts_as_absence, excluded_from_rate, seq)

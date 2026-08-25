@@ -22,6 +22,7 @@ import {
   BriefcaseBusiness,
   Calculator,
   ClipboardCheck,
+  Gavel,
   FileBadge,
   GraduationCap,
   HeartPulse,
@@ -251,6 +252,15 @@ export const NAVIGATION: NavSection[] = [
     items: [
       { label: "Team Sheet", href: "/sport/team-sheet", module: "sport.report" },
       { label: "Teams", href: "/sport/teams", module: "sport.team" },
+    ],
+  },
+  {
+    label: "Discipline",
+    icon: Gavel,
+    group: "discipline",
+    items: [
+      { label: "Incidents", href: "/discipline/incidents", module: "discipline.incident" },
+      { label: "Incident Log", href: "/discipline/log", module: "discipline.report" },
     ],
   },
   {
