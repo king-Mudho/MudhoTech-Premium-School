@@ -32,6 +32,7 @@ api_v1 = [
     path("discipline/", include("apps.discipline.urls")),
     path("certificates/", include("apps.certificates.urls")),
     path("helpdesk/", include("apps.helpdesk.urls")),
+    path("downloads/", include("apps.downloads.urls")),
     path("", include("apps.core.urls")),
 ]
 

@@ -2907,3 +2907,188 @@ mks `general_calls.follow_up_date date NOT NULL`
 misspelled code that would never match. It is misspelled the same way in
 `permission_category`, so its nine checks work correctly. Verified before
 reporting.
+
+## Module 24 — Download Center
+
+### ★ The access decision worked only by collation accident
+
+The whole module turns on one column, and that column is a string:
+
+```sql
+`is_public` varchar(10) NOT NULL DEFAULT 'No'
+```
+
+The form posts a capitalised value:
+
+```html
+<input type="checkbox" value="Yes" name="visibility">
+```
+
+The controller stores it verbatim. The model reads it back in lower case:
+
+```php
+// Content_model.php:63
+WHERE contents.is_public='yes'
+```
+
+`Yes` is not `yes`. The comparison matches **only** because MySQL's default
+`utf8_general_ci` collation is case-insensitive. Change the column's collation
+to anything case-sensitive — a migration, a dump-and-restore with different
+defaults, a move to a different engine — and every public download in the school
+silently disappears from every list, with no error anywhere.
+
+### ★ Neither download endpoint checks anything
+
+`admin/Content.php` carries 4 permission checks across 13 methods, and the one
+on `index()` is **commented out**:
+
+```php
+// if(!$this->rbac->hasPrivilege('upload_content','can_view')){
+//     access_denied();
+// }
+```
+
+`user/Content.php` carries **none across 7**. And the method that actually hands
+over the file ignores its own parameter:
+
+```php
+public function download($file) {
+    $filepath = "./uploads/school_content/material/" . $this->uri->segment(7);
+    $data = file_get_contents($filepath);
+    force_download($this->uri->segment(7), $data);
+}
+```
+
+The declared `$file` is unused; the filename comes from URI segment 7 and is
+concatenated straight into a path. Any authenticated user can fetch any file in
+the directory, regardless of who it was shared with.
+
+### ★ Nothing was recorded, and nothing expired
+
+`download()` writes no trace, so the school cannot say who took a file or
+whether anything in the centre was read at all. `contents.is_active varchar(255)`
+is written on insert and read by **nothing** — no query in the codebase filters
+on it — so a file, once shared, was shared forever.
+
+```
+mks `contents.is_public varchar(10)` = 'Yes' vs `WHERE is_public='yes'`
+mks/application/models/Content_model.php:63
+  → FR-DWN-001 visibility is a defined choice
+  → BR-DWN-001
+  → backend/apps/downloads/models.py::Visibility, Download.visibility
+  → test_parity_visibility_is_a_choice_not_a_string_comparison
+  → test_parity_a_forged_visibility_is_rejected_at_the_api
+  → test_parity_visibility_is_three_way_not_a_boolean
+
+mks/application/controllers/admin/Content.php::download
+mks/application/controllers/user/Content.php::download
+  → FR-DWN-002 a file is addressed by key, and the caller is checked
+  → BR-DWN-002
+  → backend/apps/downloads/services/download_service.py::visible_to, may_fetch
+  → GET /api/v1/downloads/files/{id}/fetch/
+  → frontend/src/app/(app)/downloads/
+  → test_parity_a_file_is_fetched_by_key_not_by_uri_segment
+  → test_parity_the_fetch_is_authorised
+  → test_parity_one_rule_serves_both_controllers
+
+mks/application/controllers/admin/Content.php::index (check commented out)
+  → FR-DWN-003 the check is the permission class, and it fails closed
+  → test_parity_the_index_check_is_not_commented_out
+  → test_someone_with_no_grant_is_refused
+
+mks two controllers, two sets of rules (admin/ 4 of 13, user/ 0 of 7)
+  → FR-DWN-004 one decision point serves the list and the file
+  → backend/apps/downloads/services/download_service.py::visible_to
+  → backend/apps/downloads/views.py::DownloadViewSet.get_queryset
+  → test_the_list_and_the_file_agree
+
+mks `$_FILES["file"]["type"]` chain (client-declared MIME, octet-stream twice)
+  → FR-DWN-005 the upload is judged on its extension and its size
+  → BR-DWN-005
+  → backend/apps/downloads/services/download_service.py::validate_upload
+  → test_parity_the_upload_is_judged_on_the_extension
+  → test_a_forged_content_type_does_not_help
+
+(no legacy source — there was no size limit at all)
+  → FR-DWN-006 an upload has a ceiling
+  → backend/apps/downloads/services/download_service.py::MAX_UPLOAD_BYTES
+  → test_parity_there_is_an_upload_size_limit
+
+mks `contents.is_active varchar(255)` (written, never read)
+  → FR-DWN-007 availability is derived, and honoured
+  → BR-DWN-003
+  → backend/apps/downloads/models.py::Download.is_available
+  → test_parity_availability_is_derived_not_a_dead_string
+  → test_a_future_download_is_not_offered
+  → test_an_expired_download_is_not_offered
+
+mks delete removes the row
+  → FR-DWN-008 withdrawing keeps the record
+  → POST /api/v1/downloads/files/{id}/withdraw/
+  → frontend/src/app/(app)/downloads/manage/
+  → test_parity_withdrawing_keeps_the_record
+
+mks `download()` writes no trace
+  → FR-DWN-009 every fetch is recorded
+  → BR-DWN-004
+  → backend/apps/downloads/models.py::DownloadAccess
+  → backend/apps/downloads/services/download_service.py::record_fetch
+  → test_parity_every_fetch_is_recorded
+  → test_parity_a_refused_fetch_is_not_counted
+
+(no legacy source — nothing was recorded, so nothing could be reported)
+  → FR-DWN-010 what is read, and what nobody reads
+  → GET /api/v1/downloads/usage/?export=csv
+  → GET /api/v1/downloads/never-fetched/?export=csv
+  → frontend/src/app/(app)/downloads/usage/
+  → test_the_usage_report
+  → test_never_fetched
+
+mks `content_class_sections` (a share table with no visibility mode)
+  → FR-DWN-011 a share is to everyone, to roles, or to class-sections
+  → backend/apps/downloads/models.py::DownloadRole, DownloadClassSection
+  → test_a_role_share_reaches_only_that_role
+  → test_a_class_share_reaches_only_that_class
+```
+
+### Legacy defects found in this module
+
+| # | Legacy behaviour | Decision |
+|---|---|---|
+| **BR-DWN-001** ★ | `is_public varchar(10)` holding `'Yes'`, compared against `'yes'`. Works **only** because MySQL's default collation is case-insensitive — one collation change from hiding every public download | **Deprecate** — a constrained choice on the column |
+| **Unguarded download** ★ | `download($file)` ignores its own parameter, takes the filename from `$this->uri->segment(7)`, concatenates it into a path, and checks **nothing**. Present in both controllers | **Deprecate** — addressed by primary key, authorised against the same rule that built the list |
+| **No checks at all** ★ | `user/Content.php` — **0 permission checks across 7 methods** | **Deprecate** — `HasModulePermission`, fails closed |
+| **Commented-out check** ★ | `admin/Content.php::index()` opens with its own `hasPrivilege` call commented out | **Deprecate** |
+| **Two sets of rules** | `admin/` (4 checks of 13) and `user/` (0 of 7) each decided visibility their own way | **Improve** — `visible_to()` is the single decision point for both the list and the file |
+| **BR-DWN-005** | Upload validated `$_FILES["file"]["type"]` — the **client-declared** MIME type — against a chain listing `application/octet-stream` twice, the value a browser sends when it cannot identify a file | **Deprecate** — extension allow-list, server-side |
+| **No size limit** | None at all, in a module whose purpose is accepting files | **Improve** — 25 MB |
+| **Dead column** | `contents.is_active varchar(255)` written on insert, read by **no query in the codebase** | **Deprecate** — a real boolean, plus a date range |
+| **No audit** | `download()` records nothing, so no one could say who took a file | **Improve** — `DownloadAccess` |
+| **Binary visibility** | One bit — public or not. Sharing with one class or with staff only could not be expressed | **Improve** — everyone / roles / class-sections |
+| **Type as label** | `content_type` held "Assignment", "Study Material", "Syllabus", "Other" as a string carrying no access meaning | **Deprecate** — `DownloadCategory` |
+
+### Not carried forward
+
+| Legacy | Reason |
+|---|---|
+| `is_public varchar(10)` | An access decision resting on a case-insensitive collation |
+| `download($file)` | Unguarded, and builds a path from the URL |
+| `user/Content.php` | No permission checks anywhere in it |
+| `contents.is_active varchar(255)` | Written and never read |
+| `$_FILES["type"]` validation | The browser decides what the file is |
+
+### Checked and *not* a defect
+
+The raw SQL in `Content_model.php` interpolates `$class_section_id` directly.
+Traced the callers: the value comes from the session's own enrolment, not from
+request input, so it is **not reachable** as an injection sink. Recorded because
+the same shape in a future edit would be, not reported as live.
+
+### Deviations from the Blueprint
+
+| # | Blueprint said | Built instead | Why |
+|---|---|---|---|
+| D-24.1 | Nothing about who reads the centre | Added `learner` and `guardian` roles, each holding **`downloads.content` read-only and nothing else** | A download centre with no readers is not a download centre. The grants are deliberately narrow and module-scoped; broadening them is a later, explicit decision |
+| D-24.2 | — | `HasModulePermission` now falls back to the lower-cased HTTP method when a view has no DRF `action` | **Found while building.** Every report in the codebase is an `APIView`, which has no `action`, so `permission_action_map` was silently discarded on all of them. This module's usage report — who fetched what — was readable by anyone holding `view`. Two preview endpoints (`currency` ConvertView, `partners` LinePreviewView) had the opposite problem and were unintentionally strict. Fixed centrally; see `test_an_apiview_maps_its_permission_by_http_method` |
+| D-24.3 | — | `visible_to(include_unavailable=True)` for managers, `?available=true` to narrow | A manager who withdrew a file could not then see it, so the management screen lost the file the moment it was withdrawn. Readers are unaffected: the flag does nothing for them |
+| D-24.4 | — | `NavItem.action` | Download Center is the first module with both readers and managers. The sidebar gated on `view` only, so a learner would have been shown "Manage Downloads" and "Usage" and met a 403 |

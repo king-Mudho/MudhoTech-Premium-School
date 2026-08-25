@@ -61,3 +61,17 @@ def seeded(db):
     the same way and the intent stays visible at the point of use.
     """
     return None
+
+
+@pytest.fixture(autouse=True)
+def _isolated_media_root(tmp_path, settings):
+    """
+    Uploads go to a per-test directory, not the development media root.
+
+    The database rolls back between tests, but files written by a `FileField`
+    do not: they accumulated in `backend/media/` on every run, orphaned from the
+    rows that referenced them. That is only untidy for staff documents; the
+    Download Center writes one on almost every test, and a test asserting on
+    what is in the centre should not be able to see another test's file.
+    """
+    settings.MEDIA_ROOT = tmp_path / "media"

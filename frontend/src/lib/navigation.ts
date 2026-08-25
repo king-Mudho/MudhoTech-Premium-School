@@ -14,6 +14,8 @@
  */
 
 import type { LucideIcon } from "lucide-react";
+
+import type { PermissionAction } from "@/types/api";
 import {
   Banknote,
   BedDouble,
@@ -34,6 +36,7 @@ import {
   Settings,
   Shield,
   Shirt,
+  FolderDown,
   Trophy,
   Users,
 } from "lucide-react";
@@ -43,6 +46,15 @@ export interface NavItem {
   href: string;
   /** Permission module code — the same code the API enforces. */
   module?: string;
+  /**
+   * The action the page actually needs, when `view` is not enough.
+   *
+   * Most modules are staff-only, so holding `view` on them implies being able
+   * to use every screen in them. The Download Center is the first that is not:
+   * learners and guardians hold read-only on `downloads.content` and must not
+   * be offered the screens that share files or report on who fetched what.
+   */
+  action?: PermissionAction;
   planned?: boolean;
 }
 
@@ -272,6 +284,16 @@ export const NAVIGATION: NavSection[] = [
       { label: "Issue Documents", href: "/certificates/issue", module: "certificates.issue" },
       { label: "Issue Register", href: "/certificates/register", module: "certificates.register" },
       { label: "Designs", href: "/certificates/designs", module: "certificates.template" },
+    ],
+  },
+  {
+    label: "Download Center",
+    icon: FolderDown,
+    group: "downloads",
+    items: [
+      { label: "Files Shared With Me", href: "/downloads", module: "downloads.content" },
+      { label: "Manage Downloads", href: "/downloads/manage", module: "downloads.content", action: "change" },
+      { label: "Usage", href: "/downloads/usage", module: "downloads.content", action: "change" },
     ],
   },
   {

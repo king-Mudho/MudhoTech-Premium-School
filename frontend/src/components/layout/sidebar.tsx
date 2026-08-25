@@ -15,7 +15,7 @@ function useVisibleNavigation() {
   return useMemo(() => {
     return NAVIGATION.map((section) => {
       const items = section.items.filter(
-        (item) => !item.module || can(item.module)
+        (item) => !item.module || can(item.module, item.action ?? "view")
       );
       return { ...section, items };
     }).filter((section) => {

@@ -42,9 +42,23 @@ class HasModulePermission(BasePermission):
     That matters when a custom action on one resource semantically belongs to
     another — recording marks lives on the exam-paper viewset but is governed by
     `examinations.mark`, because that is the permission a teacher actually holds.
+
+    Both maps are keyed by DRF action name on a ViewSet ("list", "approve"). A
+    plain `APIView` has no `action` attribute at all, so on those the maps are
+    keyed by lower-cased HTTP method ("get", "post") instead. Report views
+    written as `APIView` need this: without it a declaration of
+    {"get": "change"} would fall through to the method default of `view` and
+    quietly admit anyone who could see the module.
     """
 
     message = "You do not have permission to perform this action."
+
+    def _keys(self, request, view):
+        """The keys to try, most specific first."""
+        drf_action = getattr(view, "action", None)
+        if drf_action is not None:
+            return (drf_action, request.method.lower())
+        return (request.method.lower(),)
 
     def has_permission(self, request, view):
         user = request.user
@@ -53,16 +67,23 @@ class HasModulePermission(BasePermission):
         if user.is_superuser:
             return True
 
-        drf_action = getattr(view, "action", None)
+        keys = self._keys(request, view)
+
         module_map = getattr(view, "permission_module_map", {}) or {}
-        module = module_map.get(drf_action) or getattr(view, "permission_module", None)
+        module = next(
+            (module_map[key] for key in keys if key in module_map),
+            getattr(view, "permission_module", None),
+        )
         if module is None:
             # Fail closed. A view that forgets to declare its module is a bug,
             # not an open door.
             return False
 
         action_map = getattr(view, "permission_action_map", {}) or {}
-        action = action_map.get(drf_action) or _METHOD_ACTIONS.get(request.method)
+        action = next(
+            (action_map[key] for key in keys if key in action_map),
+            _METHOD_ACTIONS.get(request.method),
+        )
         if action is None:
             return False
 

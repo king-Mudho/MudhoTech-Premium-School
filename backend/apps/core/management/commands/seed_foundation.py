@@ -320,6 +320,9 @@ ROLES = {
         # carries an adrenaline pen; the consultation history is not theirs.
         # `?mine=true` narrows it to their own class-sections.
         "medical.alert": RO,
+        # Sharing assignments and study material is the teacher's own job —
+        # `assignment()` and `studymaterial()` were their screens in MKS.
+        "downloads.content": RW,
         # BR-DRM-007 / BR-TRN-006: gated here and narrowed to their own
         # class-sections in the view. MKS gated both on nothing and commented
         # the narrowing out — in the transport case by copy-pasting the hostel
@@ -382,6 +385,17 @@ ROLES = {
         "medical.practitioner": FULL,
         "medical.access_log": RO,
         "staff.profile": RO,
+    }),
+    # A Download Centre exists so learners and guardians can fetch things, and
+    # neither had a role to hold the permission — the same shape of gap as
+    # `school_nurse` in module 19. These grants are deliberately narrow: they
+    # cover this module only. Whichever module builds the learner and guardian
+    # portals owns the rest of what they can see.
+    "learner": ("Learner", True, False, {
+        "downloads.content": RO,
+    }),
+    "guardian": ("Guardian", True, False, {
+        "downloads.content": RO,
     }),
     "cashier": ("Cashier", True, False, {
         "learners.learner": RO,

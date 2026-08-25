@@ -117,3 +117,83 @@ def test_without_the_map_the_viewset_module_still_applies(rf):
     request.user = teacher
     # Teacher holds only `view` on examinations.schedule, so this is refused.
     assert HasModulePermission().has_permission(request, PaperViewWithoutMap()) is False
+
+
+@pytest.mark.django_db
+def test_an_apiview_maps_its_permission_by_http_method(rf):
+    """
+    ★ A plain `APIView` has no `action` attribute, so both maps are keyed by
+    lower-cased HTTP method there instead.
+
+    Every report in this codebase is written as an `APIView`. Before this, a
+    declaration of `{"get": "change"}` on one was silently discarded and the
+    method default of `view` applied — the Download Center's usage report, which
+    says who fetched what, was readable by anybody who could see the module.
+    """
+    from django.core.management import call_command
+
+    from apps.accounts.models import Role, User
+    from apps.core.permissions import HasModulePermission
+
+    call_command("seed_foundation", verbosity=0)
+
+    teacher = User.objects.create_user(username="tchr-apiview", password="x")
+    teacher.roles.add(Role.objects.get(code="teacher"))
+
+    class ScheduleReportLikeAnAPIView:
+        """No `action` attribute — this is what `APIView` looks like."""
+
+        permission_module = "examinations.schedule"   # teacher holds view only
+        permission_action_map = {"get": "change"}
+
+    request = rf.get("/")
+    request.user = teacher
+    assert (
+        HasModulePermission().has_permission(request, ScheduleReportLikeAnAPIView())
+        is False
+    )
+
+
+@pytest.mark.django_db
+def test_an_apiview_may_also_remap_its_module_by_http_method(rf):
+    from django.core.management import call_command
+
+    from apps.accounts.models import Role, User
+    from apps.core.permissions import HasModulePermission
+
+    call_command("seed_foundation", verbosity=0)
+
+    teacher = User.objects.create_user(username="tchr-apiview-mod", password="x")
+    teacher.roles.add(Role.objects.get(code="teacher"))
+
+    class ReportLikeAnAPIView:
+        permission_module = "examinations.schedule"
+        permission_action_map = {"get": "change"}
+        permission_module_map = {"get": "examinations.mark"}  # teacher has change
+
+    request = rf.get("/")
+    request.user = teacher
+    assert HasModulePermission().has_permission(request, ReportLikeAnAPIView()) is True
+
+
+@pytest.mark.django_db
+def test_a_viewset_action_still_wins_over_the_method_key(rf):
+    """The action name is the more specific key, so it is tried first."""
+    from django.core.management import call_command
+
+    from apps.accounts.models import Role, User
+    from apps.core.permissions import HasModulePermission
+
+    call_command("seed_foundation", verbosity=0)
+
+    teacher = User.objects.create_user(username="tchr-precedence", password="x")
+    teacher.roles.add(Role.objects.get(code="teacher"))
+
+    class BothKeys:
+        action = "summary"
+        permission_module = "examinations.schedule"
+        permission_action_map = {"summary": "view", "get": "change"}
+
+    request = rf.get("/")
+    request.user = teacher
+    assert HasModulePermission().has_permission(request, BothKeys()) is True
