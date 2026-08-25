@@ -1,0 +1,165 @@
+from rest_framework import serializers
+
+from apps.certificates.models import (
+    CertificateTemplate,
+    IdCardTemplate,
+    IssuedDocument,
+)
+
+
+class CertificateTemplateSerializer(serializers.ModelSerializer):
+    audience_display = serializers.CharField(
+        source="get_audience_display", read_only=True
+    )
+    issue_count = serializers.IntegerField(source="issues.count", read_only=True)
+    available_tokens = serializers.SerializerMethodField()
+
+    class Meta:
+        model = CertificateTemplate
+        fields = (
+            "id", "name", "audience", "audience_display", "body", "left_header",
+            "center_header", "right_header", "left_footer", "center_footer",
+            "right_footer", "background_image", "header_height_mm",
+            "content_height_mm", "footer_height_mm", "content_width_mm",
+            "include_photo", "photo_height_mm", "is_active", "issue_count",
+            "available_tokens",
+        )
+
+    def get_available_tokens(self, obj) -> dict:
+        """So the designer can see what it may use, rather than guessing."""
+        return obj.tokens
+
+
+class IdCardTemplateSerializer(serializers.ModelSerializer):
+    audience_display = serializers.CharField(
+        source="get_audience_display", read_only=True
+    )
+    issue_count = serializers.IntegerField(source="issues.count", read_only=True)
+    available_fields = serializers.SerializerMethodField()
+
+    class Meta:
+        model = IdCardTemplate
+        fields = (
+            "id", "name", "audience", "audience_display", "title",
+            "visible_fields", "background_image", "signature_image",
+            "header_colour", "valid_months", "is_active", "issue_count",
+            "available_fields",
+        )
+
+    def get_available_fields(self, obj) -> dict:
+        """A set, not nine boolean columns."""
+        from apps.certificates.models import ID_CARD_FIELDS
+
+        return ID_CARD_FIELDS
+
+
+class IssuedDocumentSerializer(serializers.ModelSerializer):
+    kind_display = serializers.CharField(source="get_kind_display", read_only=True)
+    recipient_name = serializers.CharField(read_only=True)
+    admission_no = serializers.CharField(
+        source="learner.admission_no", read_only=True
+    )
+    template_name = serializers.SerializerMethodField()
+    issued_by_name = serializers.CharField(
+        source="issued_by.username", read_only=True
+    )
+    #: Derived from the dates — there is no flag.
+    is_valid = serializers.BooleanField(read_only=True)
+
+    class Meta:
+        model = IssuedDocument
+        fields = (
+            "id", "serial", "kind", "kind_display", "learner", "staff",
+            "recipient_name", "admission_no", "certificate_template",
+            "id_card_template", "template_name", "issued_on", "issued_by",
+            "issued_by_name", "rendered_body", "valid_until", "revoked_on",
+            "revoked_reason", "note", "is_valid",
+        )
+        # Everything about the issue is the service's business.
+        read_only_fields = fields
+
+    def get_template_name(self, obj) -> str:
+        template = obj.certificate_template or obj.id_card_template
+        return template.name if template else ""
+
+
+class IssueDocumentSerializer(serializers.Serializer):
+    template = serializers.IntegerField()
+    learner = serializers.IntegerField(required=False, allow_null=True)
+    staff = serializers.IntegerField(required=False, allow_null=True)
+    issued_on = serializers.DateField(required=False)
+    note = serializers.CharField(
+        required=False, allow_blank=True, default="", max_length=250
+    )
+
+    def validate(self, attrs):
+        if bool(attrs.get("learner")) == bool(attrs.get("staff")):
+            raise serializers.ValidationError(
+                "Give either a learner or a staff member, not both."
+            )
+        return attrs
+
+
+class IssueBatchSerializer(serializers.Serializer):
+    template = serializers.IntegerField()
+    learners = serializers.ListField(child=serializers.IntegerField(), min_length=1)
+    issued_on = serializers.DateField(required=False)
+
+
+class RevokeDocumentSerializer(serializers.Serializer):
+    reason = serializers.CharField(max_length=400)
+    revoked_on = serializers.DateField(required=False)
+
+
+class PreviewSerializer(serializers.Serializer):
+    """Render a template for one recipient without issuing anything."""
+
+    template = serializers.IntegerField()
+    learner = serializers.IntegerField(required=False, allow_null=True)
+    staff = serializers.IntegerField(required=False, allow_null=True)
+
+
+class PreviewResultSerializer(serializers.Serializer):
+    body = serializers.CharField()
+
+
+# ------------------------------------------------------- report response shapes
+
+
+class IssueRegisterRowSerializer(serializers.Serializer):
+    document = serializers.IntegerField()
+    serial = serializers.CharField()
+    kind = serializers.CharField()
+    kind_display = serializers.CharField()
+    recipient = serializers.CharField()
+    admission_no = serializers.CharField()
+    template = serializers.CharField()
+    issued_on = serializers.DateField()
+    issued_by = serializers.CharField()
+    valid_until = serializers.DateField(allow_null=True)
+    is_valid = serializers.BooleanField()
+    revoked_on = serializers.DateField(allow_null=True)
+
+
+class ExpiringCardRowSerializer(serializers.Serializer):
+    document = serializers.IntegerField()
+    serial = serializers.CharField()
+    recipient = serializers.CharField()
+    admission_no = serializers.CharField()
+    template = serializers.CharField()
+    valid_until = serializers.DateField()
+    days_left = serializers.IntegerField()
+    has_lapsed = serializers.BooleanField()
+
+
+class LearnerDocumentRowSerializer(serializers.Serializer):
+    document = serializers.IntegerField()
+    serial = serializers.CharField()
+    kind = serializers.CharField()
+    kind_display = serializers.CharField()
+    template = serializers.CharField()
+    issued_on = serializers.DateField()
+    valid_until = serializers.DateField(allow_null=True)
+    is_valid = serializers.BooleanField()
+    revoked_on = serializers.DateField(allow_null=True)
+    revoked_reason = serializers.CharField()

@@ -216,8 +216,16 @@ CATALOGUE = {
         ("discipline.report", "Discipline Reports", False),
     ]),
     "certificates": ("Certificates", 210, [
-        ("certificates.certificate", "Certificates", False),
-        ("certificates.id_card", "ID Cards", False),
+        # In MKS, designing was gated on `design_certificate` — a code whose two
+        # checks were **commented out**, so it was never created and those paths
+        # ran with no gate at all. Issuing was worse: the two generate
+        # controllers had one check between them across 11 methods.
+        ("certificates.template", "Certificate Designs", False),
+        ("certificates.id_card_template", "ID Card Designs", False),
+        # Producing a document is its own authority, and revoking one is an
+        # approve.
+        ("certificates.issue", "Issue Documents", True),
+        ("certificates.register", "Issue Register", False),
     ]),
     "helpdesk": ("Help Desk", 220, [
         ("helpdesk.enquiry", "Admission Enquiries", False),
@@ -276,6 +284,7 @@ ROLES = {
         "sport.*": FULL,
         "discipline.*": FULL,
         "certificates.*": FULL,
+        # A registrar issues documents; designing them is an administrative act.
         "helpdesk.*": FULL,
         "downloads.*": FULL,
         "messaging.*": FULL,
@@ -425,6 +434,9 @@ SEQUENCES = [
     ("uniform_receipt", "Uniform Receipt Number", "UNI", 6),
     ("uniform_payment", "Uniform Payment Number", "UPY", 6),
     ("incident", "Incident Reference", "INC", 6),
+    # Every issued document gets a serial, so it can be cited and verified.
+    ("certificate", "Certificate Serial", "CERT", 6),
+    ("id_card", "ID Card Serial", "IDC", 6),
 ]
 
 # (code, name, short_code, applies_to, counts_as_absence, excluded_from_rate, seq)

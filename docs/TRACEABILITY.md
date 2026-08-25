@@ -2588,3 +2588,156 @@ The tables never existed, so this module has **no legacy data, no migration
 source and no parity baseline**. Every decision is an Improve or a Deprecate
 against the *code* — which, uniquely in this codebase, was largely correct. What
 was missing was everything around it.
+
+---
+
+## Module 22 — Certificates
+
+### ★ Producing the documents is unguarded. Only looking at the list is checked.
+
+| Controller | Checks | Methods |
+|---|---|---|
+| `admin/Certificate.php` | 6 | 7 |
+| `admin/Studentidcard.php` | 3 | 6 |
+| `admin/Generatecertificate.php` | **1** | 6 |
+| `admin/Generateidcard.php` | **1** | 5 |
+
+The two *generation* controllers — the ones that actually produce documents —
+have a check on `index()` and nothing else:
+
+```php
+public function generate($student, $class, $certificate) {
+    $certificateResult = $this->Generatecertificate_model->getcertificatebyid($certificate);
+    $resultlist = $this->student_model->searchByClassStudent($class, $student);
+    $this->load->view('admin/certificate/transfercertificate', $data);
+}
+```
+
+The learner id comes **straight off the URL**, with no permission check and no
+ownership test. Any authenticated admin-area user can produce a transfer
+certificate for any learner by walking ids. `generatemultiple()` and
+`generatemultipledd()` do the same in bulk from a POSTed JSON array.
+`Studentidcard::delete($id)` has no check either, though
+`Certificate::delete($id)` does.
+
+### ★ `design_certificate` is missing from the database because its checks were commented out
+
+```php
+// if(!$this->rbac->hasPrivilege('design_certificate','can_view')){
+//      access_denied();
+//      }
+```
+
+Both occurrences — `Certificate::index()` and `::view1()`. This is the same
+"code not in the DB" symptom as Discipline (module 21) with the **opposite**
+consequence: there, live checks named absent codes and denied everyone; here the
+checks were disabled, so those paths run with no gate at all. The other four
+codes — `student_certificate`, `student_id_card`, `generate_certificate`,
+`generate_id_card` — do exist.
+
+### ★ Nothing records that a certificate was ever issued
+
+`certificates` and `id_card` hold **templates**. There is no table anywhere in
+the dump that records a document having been produced for a learner: not when,
+not by whom, not from which template. A school cannot answer "did we ever issue
+this child a transfer certificate?"
+
+```
+mks/application/controllers/admin/Generatecertificate.php::generate
+mks/application/controllers/admin/Generateidcard.php::generate
+  → FR-CRT-001 producing a document needs a permission
+  → FR-CRT-002 the recipient comes from a request body, not the URL
+  → backend/apps/certificates/views.py::IssuedDocumentViewSet.certificate, .id_card
+  → POST /api/v1/certificates/issued/certificate/
+  → test_parity_producing_a_document_is_gated
+  → test_parity_the_learner_is_not_taken_off_the_url
+
+mks/application/controllers/admin/Certificate.php  (design_certificate commented out)
+  → FR-CRT-003 designing needs a permission
+  → IMP-P0-01
+  → backend/apps/core/management/commands/seed_foundation.py (certificates.template)
+  → test_parity_designing_is_gated
+
+(no legacy source — no table recorded an issue)
+  → FR-CRT-004 every issue is recorded, with a serial
+  → BR-CRT-002
+  → backend/apps/certificates/models.py::IssuedDocument
+  → backend/apps/certificates/services/issuing_service.py::issue_certificate
+  → GET /api/v1/certificates/register/?export=csv
+  → frontend/src/app/(app)/certificates/register/
+  → test_parity_an_issue_is_recorded
+
+(no legacy source — re-rendered from the current template every time)
+  → FR-CRT-005 the wording is frozen at issue
+  → BR-CRT-003
+  → backend/apps/certificates/models.py::IssuedDocument.rendered_body
+  → test_parity_the_wording_is_frozen_at_issue
+
+mks `certificates.certificate_text`  ([name], [dob], [present_address] …)
+  → FR-CRT-006 placeholders are validated against a registry
+  → BR-CRT-001
+  → backend/apps/certificates/services/issuing_service.py::unknown_tokens
+  → test_parity_an_unknown_placeholder_is_caught
+  → test_parity_every_token_resolves
+
+mks `id_card` (nine `enable_* tinyint(1)` columns)
+  → FR-CRT-007 which fields to print is a set
+  → BR-CRT-006
+  → backend/apps/certificates/models.py::IdCardTemplate.visible_fields
+  → test_parity_the_id_card_fields_are_a_set_not_columns
+
+mks `id_card.school_name` / `.school_address`
+  → FR-CRT-008 the school comes from the school profile
+  → test_parity_the_school_is_not_copied_onto_the_template
+
+(no legacy source — no expiry anywhere)
+  → FR-CRT-009 an ID card expires
+  → BR-CRT-005
+  → GET /api/v1/certificates/expiring/?export=csv
+  → test_parity_an_id_card_has_an_expiry
+
+mks/application/controllers/admin/Studentidcard.php::delete  (no check)
+  → FR-CRT-010 a document is revoked, never deleted
+  → BR-CRT-004
+  → POST /api/v1/certificates/issued/{id}/revoke/   (an `approve` action)
+  → test_parity_a_document_is_revoked_not_deleted
+
+mks `certificates.created_for tinyint(1) COMMENT '1 = staff, 2 = students'`
+  → FR-CRT-011 the audience is a defined choice
+  → test_parity_the_audience_is_a_choice_not_a_tinyint
+```
+
+### Legacy defects found in this module
+
+| # | Legacy behaviour | Decision |
+|---|---|---|
+| **Unguarded generation** ★ | `Generatecertificate` has **1 check across 6 methods**, `Generateidcard` 1 across 5. `search()`, `generate()`, `generatemultiple()` and `generatemultipledd()` all run ungated | **Deprecate** — issuing needs `certificates.issue` |
+| **Learner id off the URL** ★ | `generate($student, $class, $certificate)` renders from ids in the path, with no check and no ownership test | **Deprecate** — a POST with a body, and an unknown learner is refused |
+| **Commented-out check** ★ | `design_certificate` is absent from the DB because **both its checks are commented out**, so those paths run with no gate | **Deprecate** — `certificates.template` |
+| **No issue record** ★ | `certificates` and `id_card` hold templates; **nothing records that a document was produced** — not when, not by whom, not from which template | **Improve** — `IssuedDocument`, with a serial |
+| **BR-CRT-003** | Re-rendered from the current template each time, so editing the wording restates what was already handed over | **Improve** — `rendered_body` frozen at issue |
+| **BR-CRT-001** | `[name]`, `[dob]`, `[present_address]` tokens with no validation — an unknown token printed **literally** onto the document | **Improve** — a per-audience registry, refused on save |
+| **BR-CRT-006** | `id_card` carries **nine `enable_* tinyint(1)` columns**, so printing one more thing needs a schema migration | **Deprecate** — a validated set |
+| **Duplicated school** | `id_card.school_name varchar(100)` and `.school_address varchar(500)` copy the school profile onto every template, so renaming the school leaves old cards wrong | **Deprecate** — read from the profile |
+| **No expiry** ★ | Nothing anywhere expires, so a card printed in Grade 1 is as valid as one printed yesterday | **Improve** — `valid_until`, and an expiring-cards report |
+| **Unguarded delete** | `Studentidcard::delete($id)` has no permission check, though `Certificate::delete($id)` does | **Deprecate** |
+| **Enum in a comment** | `created_for tinyint(1) COMMENT '1 = staff, 2 = students'` — MySQL's boolean type holding a two-valued enum, documented only in a SQL comment | **Deprecate** — a defined choice |
+| **Dates as text** | `certificates.created_at varchar(100)` **and** `updated_at varchar(100)`; `id_card` has no timestamps at all | **Deprecate** |
+| **Unitless layout** | `header_height`, `content_height`, `footer_height`, `content_width`, `enable_image_height` as bare `int(11)` | **Improve** — named `_mm` |
+| **Vendor sample only** | Both tables contain only the demo row — "Mount Carmel School", "110 Kings Street, CA", `samplelogo12.png` | Noted — nothing real to migrate |
+
+### Not carried forward
+
+| Legacy | Reason |
+|---|---|
+| `Generatecertificate::generate()` as a GET | Renders a document from ids on the URL with no check |
+| `id_card.enable_*` columns | Nine booleans where a set belongs |
+| `id_card.school_name` / `.school_address` | The school profile, copied |
+| `certificates.created_for` | A boolean column holding an enum |
+| `certificates.created_at` / `.updated_at` as varchar | Dates as text |
+
+### A note on scope
+
+Both tables hold only the vendor's sample row, so there is **no real legacy data
+and no parity baseline**. Every decision is an Improve or a Deprecate against
+the code.

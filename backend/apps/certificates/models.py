@@ -1,0 +1,336 @@
+"""
+Certificates and ID cards — the templates, and the record of what was issued.
+
+★ **Producing the documents is unguarded. Only looking at the list is checked.**
+
+| Controller | Checks | Methods |
+|---|---|---|
+| `admin/Certificate.php` | 6 | 7 |
+| `admin/Studentidcard.php` | 3 | 6 |
+| `admin/Generatecertificate.php` | **1** | 6 |
+| `admin/Generateidcard.php` | **1** | 5 |
+
+The two *generation* controllers — the ones that actually produce documents —
+have a check on `index()` and nothing else. `search()`, `generatemultiple()`,
+`generatemultipledd()` and, worst, `generate()` all run ungated:
+
+    public function generate($student, $class, $certificate) {
+        $certificateResult = $this->Generatecertificate_model->getcertificatebyid($certificate);
+        $resultlist = $this->student_model->searchByClassStudent($class, $student);
+        ...
+        $this->load->view('admin/certificate/transfercertificate', $data);
+    }
+
+The learner id comes **straight off the URL**, with no permission check and no
+ownership test. Any authenticated admin-area user can produce a transfer
+certificate for any learner by walking ids. `Studentidcard::delete($id)` has no
+check either, though `Certificate::delete($id)` does.
+
+★ **`design_certificate` is missing from the database because its checks were
+commented out.**
+
+    // if(!$this->rbac->hasPrivilege('design_certificate','can_view')){
+    //      access_denied();
+    //      }
+
+Both occurrences — in `Certificate::index()` and `::view1()` — are commented
+out. This is the same "code not in the DB" symptom as Discipline with the
+**opposite** consequence: there, live checks named absent codes and denied
+everyone; here the checks were disabled, so those paths run with no gate at all.
+The other four codes (`student_certificate`, `student_id_card`,
+`generate_certificate`, `generate_id_card`) do exist.
+
+★ **Nothing records that a certificate was ever issued.**
+
+`certificates` and `id_card` hold **templates**. There is no table anywhere —
+checked across the whole dump — that records a document having been produced for
+a learner: not when, not by whom, not from which template. A school cannot
+answer "did we ever issue this child a transfer certificate?"
+
+The rest:
+
+* `certificates.created_at varchar(100)` **and** `updated_at varchar(100)` —
+  both dates as text. `id_card` has no timestamps at all.
+* `created_for tinyint(1) COMMENT '1 = staff, 2 = students'` — MySQL's boolean
+  type holding a two-valued enum, with the meaning living in a **SQL comment**.
+* `id_card` carries **nine `enable_* tinyint(1)` columns**, one per field to
+  print, so adding a field to an ID card requires a schema migration.
+* `id_card.school_name varchar(100)` and `.school_address varchar(500)`
+  duplicate the school profile onto every template, so renaming the school
+  leaves old cards wrong.
+* Layout is loose unitless integers — `header_height`, `content_height`,
+  `footer_height`, `content_width`, `enable_image_height`.
+* Both tables contain only the **vendor's sample row**: "Mount Carmel School",
+  "110 Kings Street, CA", `samplelogo12.png`.
+"""
+
+from django.db import models
+
+from apps.core.models import AuditedModel, SoftDeleteModel
+
+
+class Audience(models.TextChoices):
+    """
+    Who a template is for.
+
+    ★ Legacy's `created_for tinyint(1) COMMENT '1 = staff, 2 = students'` — a
+    boolean column type holding a two-valued enum, documented only in a comment
+    the application never reads.
+    """
+
+    LEARNER = "learner", "Learners"
+    STAFF = "staff", "Staff"
+
+
+#: Placeholders a certificate body may contain. Legacy accepted any `[token]`
+#: and silently left unknown ones in the output.
+LEARNER_TOKENS = {
+    "name": "Learner's full name",
+    "admission_no": "Admission number",
+    "first_name": "First name",
+    "last_name": "Last name",
+    "dob": "Date of birth",
+    "gender": "Gender",
+    "class": "Class-section",
+    "guardian": "Guardian's name",
+    "address": "Current address",
+    "admitted_on": "Date of admission",
+    "issued_on": "Date this document was issued",
+    "school_name": "School name, from the school profile",
+    "serial": "This document's serial number",
+}
+
+STAFF_TOKENS = {
+    "name": "Staff member's full name",
+    "employee_id": "Employee ID",
+    "first_name": "First name",
+    "last_name": "Last name",
+    "designation": "Designation",
+    "department": "Department",
+    "joined_on": "Date joined",
+    "issued_on": "Date this document was issued",
+    "school_name": "School name, from the school profile",
+    "serial": "This document's serial number",
+}
+
+
+class CertificateTemplate(AuditedModel):
+    """
+    The wording and layout of a certificate.
+
+    Legacy's `certificates`. The school's own name is **not** stored here — it
+    comes from the school profile, so renaming the school does not leave old
+    templates wrong.
+    """
+
+    name = models.CharField(max_length=150, unique=True)
+    audience = models.CharField(
+        max_length=8, choices=Audience.choices, default=Audience.LEARNER
+    )
+    #: The wording, with `[token]` placeholders. Validated against the token
+    #: registry for the audience — legacy accepted any token and printed
+    #: unknown ones literally.
+    body = models.TextField()
+
+    left_header = models.CharField(max_length=150, blank=True)
+    center_header = models.CharField(max_length=150, blank=True)
+    right_header = models.CharField(max_length=150, blank=True)
+    left_footer = models.CharField(max_length=150, blank=True)
+    center_footer = models.CharField(max_length=150, blank=True)
+    right_footer = models.CharField(max_length=150, blank=True)
+
+    background_image = models.ImageField(
+        upload_to="certificates/", null=True, blank=True
+    )
+    #: Millimetres, named as such. Legacy had unitless `header_height` ints.
+    header_height_mm = models.PositiveSmallIntegerField(default=30)
+    content_height_mm = models.PositiveSmallIntegerField(default=180)
+    footer_height_mm = models.PositiveSmallIntegerField(default=30)
+    content_width_mm = models.PositiveSmallIntegerField(default=180)
+
+    include_photo = models.BooleanField(default=False)
+    photo_height_mm = models.PositiveSmallIntegerField(default=35)
+
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ("name",)
+
+    def __str__(self):
+        return self.name
+
+    @property
+    def tokens(self):
+        """The placeholders this template's audience allows."""
+        return LEARNER_TOKENS if self.audience == Audience.LEARNER else STAFF_TOKENS
+
+
+#: The fields an ID card may show. Legacy froze these into nine `enable_*`
+#: columns, so adding one meant a schema migration.
+ID_CARD_FIELDS = {
+    "admission_no": "Admission number",
+    "name": "Name",
+    "class": "Class",
+    "guardian": "Guardian's name",
+    "address": "Address",
+    "phone": "Phone",
+    "dob": "Date of birth",
+    "blood_group": "Blood group",
+    "employee_id": "Employee ID",
+    "designation": "Designation",
+}
+
+
+class IdCardTemplate(AuditedModel):
+    """
+    The design of an ID card.
+
+    ★ Which fields to print is a **set**, not nine boolean columns. Legacy's
+    `id_card` had `enable_admission_no`, `enable_student_name`, `enable_class`,
+    `enable_fathers_name`, `enable_mothers_name`, `enable_address`,
+    `enable_phone`, `enable_dob` and `enable_blood_group` — so printing one more
+    thing required a migration.
+
+    The school's name, address and logo are **not** copied here: they come from
+    the school profile. Legacy duplicated them onto every template, so renaming
+    the school left old cards wrong.
+    """
+
+    name = models.CharField(max_length=150, unique=True)
+    audience = models.CharField(
+        max_length=8, choices=Audience.choices, default=Audience.LEARNER
+    )
+    title = models.CharField(max_length=150, blank=True)
+    #: Keys from ID_CARD_FIELDS. Validated on save by the service.
+    visible_fields = models.JSONField(default=list, blank=True)
+
+    background_image = models.ImageField(upload_to="idcards/", null=True, blank=True)
+    signature_image = models.ImageField(upload_to="idcards/", null=True, blank=True)
+    header_colour = models.CharField(max_length=9, default="#595959")
+    #: How long a card is valid for. Legacy had no notion of expiry.
+    valid_months = models.PositiveSmallIntegerField(default=12)
+
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ("name",)
+
+    def __str__(self):
+        return self.name
+
+
+class DocumentKind(models.TextChoices):
+    CERTIFICATE = "certificate", "Certificate"
+    ID_CARD = "id_card", "ID card"
+
+
+class IssuedDocument(SoftDeleteModel):
+    """
+    ★ **The record legacy did not have.**
+
+    `certificates` and `id_card` hold templates. Nothing anywhere recorded that
+    a document had been produced — not when, not by whom, not from which
+    template. A school could not answer "did we ever issue this child a transfer
+    certificate?"
+
+    The rendered text is stored with the issue, so a reissue is provably
+    identical or provably different: editing the template afterwards cannot
+    restate what was handed over.
+    """
+
+    serial = models.CharField(max_length=32, unique=True, db_index=True)
+    kind = models.CharField(max_length=16, choices=DocumentKind.choices)
+
+    #: Exactly one of these is set — enforced by a check constraint.
+    learner = models.ForeignKey(
+        "learners.Learner",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="issued_documents",
+    )
+    staff = models.ForeignKey(
+        "staff.StaffProfile",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="issued_documents",
+    )
+
+    certificate_template = models.ForeignKey(
+        CertificateTemplate,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="issues",
+    )
+    id_card_template = models.ForeignKey(
+        IdCardTemplate,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="issues",
+    )
+
+    issued_on = models.DateField(db_index=True)
+    issued_by = models.ForeignKey(
+        "accounts.User",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="documents_issued",
+    )
+    #: What the recipient was actually given, with the tokens already resolved.
+    rendered_body = models.TextField(blank=True)
+    #: For an ID card. Legacy had no expiry at all.
+    valid_until = models.DateField(null=True, blank=True)
+
+    #: A document can be revoked — a certificate issued in error, a lost card.
+    revoked_on = models.DateField(null=True, blank=True)
+    revoked_reason = models.CharField(max_length=400, blank=True)
+    note = models.CharField(max_length=250, blank=True)
+
+    class Meta:
+        ordering = ("-issued_on", "-id")
+        constraints = [
+            # A document belongs to a learner or a staff member, never both and
+            # never neither.
+            models.CheckConstraint(
+                condition=(
+                    models.Q(learner__isnull=False, staff__isnull=True)
+                    | models.Q(learner__isnull=True, staff__isnull=False)
+                ),
+                name="document_has_one_recipient",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(revoked_on__isnull=True)
+                | models.Q(revoked_on__gte=models.F("issued_on")),
+                name="revoked_not_before_issued",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=("learner", "kind")),
+            models.Index(fields=("kind", "issued_on")),
+        ]
+
+    def __str__(self):
+        return f"{self.serial} ({self.get_kind_display()})"
+
+    @property
+    def is_valid(self):
+        """
+        Whether the document still stands. Derived — there is no flag.
+        """
+        from django.utils import timezone
+
+        if self.revoked_on is not None:
+            return False
+        if self.valid_until is not None:
+            return self.valid_until >= timezone.localdate()
+        return True
+
+    @property
+    def recipient_name(self):
+        if self.learner_id:
+            return self.learner.full_name
+        return self.staff.full_name if self.staff_id else ""
