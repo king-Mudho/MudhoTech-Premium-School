@@ -65,11 +65,11 @@ export const NAVIGATION: NavSection[] = [
     icon: LifeBuoy,
     group: "helpdesk",
     items: [
-      { label: "Admission Enquiries", href: "/helpdesk/enquiries", module: "helpdesk.enquiry", planned: true },
-      { label: "Visitor Book", href: "/helpdesk/visitors", module: "helpdesk.visitor", planned: true },
-      { label: "Phone Call Log", href: "/helpdesk/calls", module: "helpdesk.call_log", planned: true },
-      { label: "Postal", href: "/helpdesk/postal", module: "helpdesk.postal", planned: true },
-      { label: "Complaints", href: "/helpdesk/complaints", module: "helpdesk.complaint", planned: true },
+      { label: "Front Desk", href: "/helpdesk/desk", module: "helpdesk.report" },
+      { label: "Admission Enquiries", href: "/helpdesk/enquiries", module: "helpdesk.enquiry" },
+      { label: "Complaints", href: "/helpdesk/complaints", module: "helpdesk.complaint" },
+      { label: "Visitor Book", href: "/helpdesk/visitors", module: "helpdesk.visitor" },
+      { label: "Calls & Post", href: "/helpdesk/calls", module: "helpdesk.call_log" },
     ],
   },
   {

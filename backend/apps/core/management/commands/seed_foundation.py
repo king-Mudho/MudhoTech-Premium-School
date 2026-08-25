@@ -233,7 +233,11 @@ CATALOGUE = {
         ("helpdesk.call_log", "Phone Call Log", False),
         ("helpdesk.postal", "Postal Dispatch & Receive", False),
         ("helpdesk.complaint", "Complaints", False),
+        # MKS spells this code `setup_font_office` — "font", not "front" — and
+        # spells it identically in the database, so its checks do work. A wart,
+        # not a defect.
         ("helpdesk.setup", "Help Desk Setup", False),
+        ("helpdesk.report", "Front Office Reports", False),
     ]),
     "downloads": ("Download Center", 230, [
         ("downloads.content", "Content", False),
@@ -437,6 +441,8 @@ SEQUENCES = [
     # Every issued document gets a serial, so it can be cited and verified.
     ("certificate", "Certificate Serial", "CERT", 6),
     ("id_card", "ID Card Serial", "IDC", 6),
+    ("enquiry", "Admission Enquiry Reference", "ENQ", 6),
+    ("complaint", "Complaint Reference", "CMP", 6),
 ]
 
 # (code, name, short_code, applies_to, counts_as_absence, excluded_from_rate, seq)

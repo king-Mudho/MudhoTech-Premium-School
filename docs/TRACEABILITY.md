@@ -2741,3 +2741,169 @@ mks `certificates.created_for tinyint(1) COMMENT '1 = staff, 2 = students'`
 Both tables hold only the vendor's sample row, so there is **no real legacy data
 and no parity baseline**. Every decision is an Improve or a Deprecate against
 the code.
+
+---
+
+## Module 23 — Help Desk / Front Office
+
+### ★ The file downloads have no permission check, and build a path from the URL
+
+Front Office is otherwise the **best-guarded area of the legacy codebase**: 40
+`hasPrivilege` calls across 59 methods, eight of its own permission codes, and
+**every one of those codes exists in the database**. The gap is specific, and it
+is the file handling:
+
+```php
+public function download($documents) {
+    $this->load->helper('download');
+    $filepath = "./uploads/front_office/dispatch_receive/" . $documents;
+    $data = file_get_contents($filepath);
+    force_download($documents, $data);
+}
+```
+
+The same method appears in `Dispatch.php`, `Visitors.php` and `Complaint.php` —
+none of them checked. `Dispatch::imagedelete($id, $image)` is unguarded too, and
+it deletes an attachment.
+
+On the traversal risk, stated precisely: `permitted_uri_chars`
+(`a-z 0-9~%.:_\-@\=`) blocks a literal `/` in a URI segment, which stops the
+simplest traversal. Whether an encoded separator survives the web server and
+CodeIgniter's decoding is server-dependent and **has not been tested here**. The
+**missing authorisation is unambiguous either way**: any authenticated
+admin-area user can fetch or delete any front-office attachment.
+
+### ★ None of the five registers has a status, an owner, or a timestamp
+
+`enquiry`, `visitors_book`, `general_calls`, `dispatch_receive` and `complaint`
+record an intake and stop. `assigned` is a `varchar` name string in two of them.
+`complaint` — the register that most needs a resolution state — **has no status
+column at all**, only a single `action_taken varchar(200)` that each edit
+overwrites. There is no notion of a ticket, an owner, a state or a due date
+anywhere.
+
+### ★ The visitor book cannot say who is in the building
+
+`visitors_book.in_time varchar(20)` and `.out_time varchar(20)` — times as
+**text**. Nothing can compute how long a visitor stayed, sort by arrival, or
+answer the one question a visitor book exists for.
+
+```
+mks/application/controllers/admin/Dispatch.php::download, ::imagedelete
+mks/application/controllers/admin/Visitors.php::download
+mks/application/controllers/admin/Complaint.php::download
+  → FR-HLP-001 an attachment is reached through a permissioned resource
+  → backend/apps/helpdesk/models.py::PostalItem.attachment, Complaint.attachment
+  → test_parity_attachments_are_not_fetched_by_filename
+  → test_parity_deleting_an_attachment_is_gated
+
+mks `complaint` (no status column)
+  → FR-HLP-002 a complaint has a state and a resolution
+  → BR-HLP-003
+  → backend/apps/helpdesk/models.py::Complaint.status, TicketStatus
+  → backend/apps/helpdesk/services/frontoffice_service.py::resolve_complaint
+  → POST /api/v1/helpdesk/complaints/{id}/resolve/
+  → frontend/src/app/(app)/helpdesk/complaints/
+  → test_parity_a_complaint_has_a_status
+
+mks `enquiry.status varchar(100)`
+  → FR-HLP-003 the state is a defined choice
+  → test_parity_the_status_is_a_choice_not_free_text
+
+mks `enquiry.assigned varchar(100)` / `complaint.assigned varchar(50)`
+  → FR-HLP-004 the owner is a member of staff
+  → backend/apps/helpdesk/services/frontoffice_service.py::assign
+  → test_parity_the_owner_is_a_person
+
+mks `complaint.action_taken varchar(200)` (overwritten on each edit)
+  → FR-HLP-005 notes accumulate
+  → BR-HLP-002
+  → backend/apps/helpdesk/models.py::ActivityNote
+  → POST /api/v1/helpdesk/complaints/{id}/notes/
+  → test_parity_notes_are_not_overwritten
+
+mks `visitors_book.in_time` / `.out_time varchar(20)`
+  → FR-HLP-006 a visitor is signed in and out at real times
+  → BR-HLP-004
+  → backend/apps/helpdesk/services/frontoffice_service.py::sign_in, sign_out, on_site
+  → GET /api/v1/helpdesk/on-site/?export=csv
+  → frontend/src/app/(app)/helpdesk/visitors/
+  → test_parity_visitor_times_are_timestamps
+  → test_parity_who_is_on_site_is_answerable
+
+mks `general_calls.call_dureation varchar(50)`
+  → FR-HLP-007 call time is a number, and can be totalled
+  → GET /api/v1/helpdesk/call-summary/?export=csv
+  → test_parity_the_call_duration_is_a_number
+
+mks `dispatch_receive.date varchar(20)` / `updated_at varchar(255)`
+  → FR-HLP-008 a postal date is a date
+  → test_parity_the_postal_date_is_a_date
+
+mks `complaint.complaint_type varchar(15)` / `.source varchar(15)`
+  → FR-HLP-009 the type is a key, and its name is not fifteen characters
+  → test_parity_a_complaint_type_name_is_not_fifteen_characters
+
+mks `enquiry.reference varchar(20)` / `visitors_book.purpose varchar(20)`
+  → FR-HLP-010 the lookups are keys
+  → test_parity_the_lookups_are_keys
+
+mks `enquiry.class int(11)`
+  → FR-HLP-011 the class is a foreign key
+  → test_parity_the_class_is_a_key_not_a_bare_int
+
+mks `enquiry.follow_up_date date NOT NULL` (no default)
+mks `general_calls.follow_up_date date NOT NULL`
+  → FR-HLP-012 a follow-up date may be absent
+  → test_parity_a_follow_up_date_may_be_absent
+
+(no legacy source — two registers, no shared state)
+  → FR-HLP-013 everything open, in one list
+  → backend/apps/helpdesk/services/frontoffice_service.py::open_tickets
+  → GET /api/v1/helpdesk/open-tickets/?overdue=true&export=csv
+  → frontend/src/app/(app)/helpdesk/desk/
+  → test_open_tickets_covers_both_registers
+
+(no legacy source — `source` was free text, and no link to an admission)
+  → FR-HLP-014 where enquiries come from, and how many convert
+  → GET /api/v1/helpdesk/enquiry-summary/?export=csv
+  → test_the_enquiry_summary_shows_conversion
+```
+
+### Legacy defects found in this module
+
+| # | Legacy behaviour | Decision |
+|---|---|---|
+| **Unguarded downloads** ★ | `download($documents)` in three controllers — **no permission check**, and the filename concatenated into a path unsanitised. `imagedelete($id, $image)` unguarded too | **Deprecate** — attachments are `FileField`s on permissioned resources; no endpoint takes a filename |
+| **No complaint status** ★ | `complaint` has **no status column at all**, so nothing could say whether a complaint had been dealt with | **Improve** — a defined status, a resolution and a resolved date |
+| **BR-HLP-004** ★ | `visitors_book.in_time`/`.out_time varchar(20)` — the visitor book could not answer who was on site | **Deprecate** — real timestamps, and an on-site report |
+| **BR-HLP-002** | `complaint.action_taken varchar(200)` overwritten on each edit — the same shape as Discipline's incident record | **Improve** — `ActivityNote` accumulates |
+| **Free-text state** | `enquiry.status varchar(100)`, so "closed", "Closed" and "done" were three states | **Deprecate** — a defined choice |
+| **Name keys** | `enquiry.assigned varchar(100)`, `complaint.assigned varchar(50)` | **Deprecate** — `staff.StaffProfile` |
+| **String lookups** | `enquiry.reference varchar(20)` and `visitors_book.purpose varchar(20)` named their tables by string | **Deprecate** — foreign keys |
+| **Truncating type** | `complaint.complaint_type varchar(15)` held a type name in fifteen characters, though `complaint_type` was a table | **Deprecate** |
+| **Bare int** | `enquiry.class int(11)` with no foreign key | **Deprecate** |
+| **Zero dates** | `enquiry.follow_up_date` and `general_calls.follow_up_date` are `date NOT NULL` with no default, so a record needing no follow-up stored `0000-00-00` | **Deprecate** — nullable |
+| **Misspelled column** | `general_calls.call_dureation varchar(50)` — misspelled **and** a duration as text, so call time could not be totalled | **Deprecate** |
+| **Misspelled column** | `visitors_book.no_of_pepple` | **Deprecate** |
+| **Date as text** | `dispatch_receive.date varchar(20)` beside a real `created_at timestamp`; `updated_at varchar(255)` | **Deprecate** |
+| **No timestamps** | `enquiry`, `visitors_book`, `general_calls` and `complaint` have **no `created_at` or `updated_at` at all** | **Deprecate** |
+| **Short contact** | `contact varchar(12)` on visitors and calls — an international number does not fit | **Deprecate** |
+| **Misspelled code** | The permission code is `setup_font_office` — "font", not "front" | Noted — **misspelled identically in the database, so the checks do work**. A wart, not a defect |
+
+### Not carried forward
+
+| Legacy | Reason |
+|---|---|
+| `download($documents)` | An unguarded endpoint that builds a path from the URL |
+| `imagedelete($id, $image)` | Unguarded file deletion |
+| `complaint.action_taken` as the only record | Overwritten on each edit |
+| `visitors_book.in_time` / `.out_time` | Times as text |
+| `general_calls.call_dureation` | Misspelled, and untotallable |
+
+### Checked and *not* a defect
+
+`setup_font_office` looked like the `design_certificate` case from module 22 — a
+misspelled code that would never match. It is misspelled the same way in
+`permission_category`, so its nine checks work correctly. Verified before
+reporting.

@@ -31,6 +31,7 @@ api_v1 = [
     path("sport/", include("apps.sport.urls")),
     path("discipline/", include("apps.discipline.urls")),
     path("certificates/", include("apps.certificates.urls")),
+    path("helpdesk/", include("apps.helpdesk.urls")),
     path("", include("apps.core.urls")),
 ]
 

@@ -67,6 +67,7 @@ LOCAL_APPS = [
     "apps.sport",
     "apps.discipline",
     "apps.certificates",
+    "apps.helpdesk",
 ]
 
 INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
@@ -186,6 +187,14 @@ SPECTACULAR_SETTINGS = {
     # cross-module collision with Medical's alert severity, whose values differ.
     "ENUM_NAME_OVERRIDES": {
         "IncidentSeverityEnum": "apps.discipline.models.Severity.choices",
+        # Help Desk reuses one choice set across two models each time —
+        # `EnquirySource` on Enquiry and Complaint, `TicketStatus` on both —
+        # which spectacular reports as a collision. Naming them once fixes it.
+        "HelpDeskSourceEnum": "apps.helpdesk.models.EnquirySource.choices",
+        "HelpDeskTicketStatusEnum": "apps.helpdesk.models.TicketStatus.choices",
+        # Its two counterparts in the `source` collision.
+        "JournalEntrySourceEnum": "apps.finance.models.EntrySource.choices",
+        "ExchangeRateSourceEnum": "apps.currency.models.RateSource.choices",
     },
     # Note: several modules have a `kind` or `status` field over different
     # choice sets, and spectacular resolves the component-name clash with a hash
