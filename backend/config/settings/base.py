@@ -69,6 +69,7 @@ LOCAL_APPS = [
     "apps.certificates",
     "apps.helpdesk",
     "apps.downloads",
+    "apps.messaging",
 ]
 
 INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
@@ -196,6 +197,11 @@ SPECTACULAR_SETTINGS = {
         # Its two counterparts in the `source` collision.
         "JournalEntrySourceEnum": "apps.finance.models.EntrySource.choices",
         "ExchangeRateSourceEnum": "apps.currency.models.RateSource.choices",
+        # Messaging has two `kind` fields, and `AudienceKind` is shared by the
+        # announcement and campaign audience tables — three components, one
+        # field name, two distinct choice sets.
+        "AudienceKindEnum": "apps.messaging.models.AudienceKind.choices",
+        "RecipientKindEnum": "apps.messaging.models.RecipientKind.choices",
     },
     # Note: several modules have a `kind` or `status` field over different
     # choice sets, and spectacular resolves the component-name clash with a hash

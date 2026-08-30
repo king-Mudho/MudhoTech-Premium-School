@@ -37,6 +37,7 @@ import {
   Shield,
   Shirt,
   FolderDown,
+  MessagesSquare,
   Trophy,
   Users,
 } from "lucide-react";
@@ -287,6 +288,18 @@ export const NAVIGATION: NavSection[] = [
     ],
   },
   {
+    label: "Messages",
+    icon: MessagesSquare,
+    // Deliberately no `group`: a section with a group is hidden unless the user
+    // holds something in it, and "My Messages" is ungated — everyone has an
+    // inbox, whatever else they hold.
+    items: [
+      { label: "My Messages", href: "/messages/inbox" },
+      { label: "Notice Board", href: "/messages/board", module: "messaging.announcement" },
+      { label: "Email & SMS", href: "/messages/compose", module: "messaging.campaign" },
+    ],
+  },
+  {
     label: "Download Center",
     icon: FolderDown,
     group: "downloads",
@@ -316,6 +329,7 @@ export const NAVIGATION: NavSection[] = [
       { label: "Currencies", href: "/settings/currencies", module: "administration.currency" },
       { label: "Exchange Rates", href: "/settings/exchange-rates", module: "administration.exchange_rate" },
       { label: "Document Numbering", href: "/settings/numbering", module: "administration.numbering" },
+      { label: "Channels & Notifications", href: "/settings/channels", module: "messaging.settings" },
     ],
   },
 ];

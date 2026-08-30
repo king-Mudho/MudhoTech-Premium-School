@@ -3092,3 +3092,363 @@ the same shape in a future edit would be, not reported as live.
 | D-24.2 | — | `HasModulePermission` now falls back to the lower-cased HTTP method when a view has no DRF `action` | **Found while building.** Every report in the codebase is an `APIView`, which has no `action`, so `permission_action_map` was silently discarded on all of them. This module's usage report — who fetched what — was readable by anyone holding `view`. Two preview endpoints (`currency` ConvertView, `partners` LinePreviewView) had the opposite problem and were unintentionally strict. Fixed centrally; see `test_an_apiview_maps_its_permission_by_http_method` |
 | D-24.3 | — | `visible_to(include_unavailable=True)` for managers, `?available=true` to narrow | A manager who withdrew a file could not then see it, so the management screen lost the file the moment it was withdrawn. Readers are unaffected: the flag does nothing for them |
 | D-24.4 | — | `NavItem.action` | Download Center is the first module with both readers and managers. The sidebar gated on `view` only, so a learner would have been shown "Manage Downloads" and "Usage" and met a 403 |
+
+## Module 25 — Messages
+
+Legacy split this across two unrelated halves — a notice board
+(`send_notification`) and a mail/SMS blaster (`messages` + `admin/Mailsms.php`)
+— and made the same mistake in both: **the permission check sat on the screen,
+never on the act.**
+
+### ★ The three methods that actually send have no permission check
+
+`admin/Mailsms.php` carries **1 check across 9 methods**, and it is on
+`compose()` — the method that renders the form:
+
+```php
+public function compose() {
+    if (!$this->rbac->hasPrivilege('email_sms', 'can_view')) {
+        access_denied();
+    }
+    ...
+}
+```
+
+`send_individual()`, `send_group()` and `send_class()` — the three that email
+and text every learner, guardian and staff member in the school — have **none**.
+`search()` is unguarded too, and it returns names, **email addresses and mobile
+numbers** for students, guardians or staff on a keyword. SMS costs money per
+message, and none of it can be recalled.
+
+### ★ `Mailsms::edit()` and `::delete()` are the vehicle controller, copy-pasted
+
+```php
+public function edit($id) {
+    $data['title'] = 'Add Vehicle';
+    $editvehicle   = $this->vehicle_model->get($id);
+    ...
+    $this->vehicle_model->add($data);
+    redirect('admin/mailsms/index');
+}
+
+public function delete($id) {
+    $data['title'] = 'Fees Master List';
+    $this->vehicle_model->remove($id);
+    redirect('admin/mailsms/index');
+}
+```
+
+`admin/mailsms/delete/{id}` **destroys a vehicle from the fleet**, and neither
+method is guarded. The two titles record the copy-paste twice over: one says
+"Add Vehicle", the other "Fees Master List". This is the module-19 shape
+(`delete()` calling `departments_model->remove()`) in a third module.
+
+### ★ A group send records nobody
+
+```php
+$data = array(
+    'is_group'   => 1,
+    ...
+    'group_list' => json_encode(array()),     // hardcoded empty
+);
+```
+
+`send_individual()` and `send_class()` do store `user_list`; `send_group()` —
+the one that reaches the whole school — stores an empty array. A school could
+blast every parent it had and afterwards have no record of who received it.
+
+And nothing records whether anything **arrived**: the return of
+`$this->mailer->send_mail()` and `$this->smsgateway->sendSMS()` is discarded,
+and the method finishes with
+
+```php
+echo json_encode(array('status' => 0, 'msg' => "Message sent successfully"));
+```
+
+unconditionally — including when `$this->mail_config` is empty and no mail was
+attempted at all.
+
+### ★ Recipients are resolved with no deduplication, off the wrong table
+
+```php
+} else if ($users_value == "parent") {
+    $parent_array = $this->student_model->get();        // the STUDENT table
+    foreach ($parent_array as $parent_key => $parent_value) {
+        $array = array('email' => $parent_value['guardian_email'], ...);
+        $user_array[] = $array;
+    }
+}
+```
+
+Selecting "parent" walks `students` and takes `guardian_email` off each row —
+there is no guardian table in the query at all. So a guardian with two children
+is mailed twice, and selecting both "student" and "parent" walks the same table
+twice. Somebody holding two selected roles is emailed once per role.
+
+### ★ The visibility columns are `varchar(10)` compared case-inconsistently
+
+```sql
+`visible_student` varchar(10) NOT NULL DEFAULT 'no',
+`visible_staff`   varchar(10) NOT NULL DEFAULT 'no',
+`visible_parent`  varchar(10) NOT NULL DEFAULT 'no',
+```
+
+The controller writes `'Yes'`/`'No'`. `getNotificationForStudent()` compares
+`visible_student='Yes'`; `getUnreadStaffNotification()` compares
+`visible_staff='yes'` — **in the same model file**, against columns whose
+default is `'no'`. All of it works only because MySQL's default
+`utf8_general_ci` is case-insensitive. This is module 24's collation accident
+again, and here the codebase disagrees with itself about the spelling.
+
+### ★ `updateStatusforStaff()` looks up the wrong column
+
+```php
+public function updateStatusforStaff($notification_id, $staff_id) {
+    $this->db->where('notification_id', $notification_id);
+    $this->db->where('parent_id', $staff_id);          // parent_id
+    $q = $this->db->get('read_notification');
+    if ($q->num_rows() > 0) { return true; }
+    else {
+        $data = array('notification_id' => ..., 'staff_id' => $staff_id);   // staff_id
+        $this->db->insert('read_notification', $data);
+    }
+}
+```
+
+It queries `parent_id` and inserts `staff_id`, so the "already read?" test never
+matches a staff read and **every click inserts another row**. It is
+`updateStatusforParent()` copy-pasted with only the insert changed. And if a
+staff id happens to collide with a parent id, it returns early and records
+nothing.
+
+### ★ The publish date is collected, validated, stored and never read
+
+All four reader queries open with
+
+```php
+$date = date('Y-m-d');
+```
+
+and **not one of them uses `$date`**. `publish_date` is validated
+`trim|required` in both `add()` and `edit()`. A notice written for next term
+appears the moment it is saved. Beside it, `send_notification.is_active
+varchar(255) DEFAULT 'no'` is written on insert and read by **no query in the
+codebase** — the same dead column as module 24's `contents.is_active`.
+
+### ★ The board is filtered in PHP, after selecting every row
+
+```php
+$notifications = $this->notification_model->get();      // SELECT * — no filter
+foreach ($notifications as $key => $value) {
+    if ($user_role->name == "Super Admin") { ...assign... }
+    elseif ((in_array($role_id, $arr)) || ($value["created_id"] == $user_id)) { ...assign... }
+    $data['notificationlist'][$key]["createdby_name"] = $created_by_name[...];
+}
+```
+
+The last line runs for **every** row regardless of the branch above it, so a
+notice the reader may not see still creates its entry in the list — the
+visibility test decides what the row *contains*, not whether it exists. And
+`$user_role->name == "Super Admin"` compares the role's **display name**, the
+module-21 defect: renaming the role silently changes who can see the board.
+
+### ★ Credentials in plain text, behind one check in eight methods
+
+`emailconfig.smtp_password` and `smsconfig.password` hold the SMTP password and
+every gateway API token in plain text, and `Emailconfig::index()` renders the
+stored password back into an HTML input. `Smsconfig.php` carries **1 check
+across 8 methods** — on `index()` — while `twilio()`, `clickatell()`,
+`custom()`, `msgnineone()`, `smscountry()` and `textlocal()`, the six that
+*write* the gateway configuration, have **none**.
+
+```
+mks/application/controllers/admin/Mailsms.php::send_individual, ::send_group, ::send_class
+  → FR-MSG-001 sending is permissioned, and needs a stronger grant than composing
+  → BR-MSG-001
+  → backend/apps/messaging/views.py::CampaignViewSet.send (permission_action_map: approve)
+  → POST /api/v1/messages/campaigns/{id}/send/
+  → frontend/src/app/(app)/messages/compose/
+  → test_parity_sending_is_permissioned
+  → test_parity_the_gate_is_on_the_act_not_the_form
+  → test_sending_needs_the_approve_grant
+
+mks/application/controllers/admin/Mailsms.php::edit, ::delete (vehicle_model)
+  → FR-MSG-002 no messaging endpoint touches another module's records
+  → test_parity_there_is_no_endpoint_that_deletes_a_vehicle
+
+mks `'group_list' => json_encode(array())`
+  → FR-MSG-003 every recipient of a campaign is recorded, with what happened
+  → BR-MSG-002
+  → backend/apps/messaging/models.py::CampaignRecipient
+  → GET /api/v1/messages/campaigns/{id}/recipients/
+  → GET /api/v1/messages/campaigns/{id}/report/?export=csv
+  → test_parity_every_recipient_is_recorded
+  → test_the_delivery_report
+
+mks `echo ... "Message sent successfully"` with return values discarded
+  → FR-MSG-004 a campaign reports what happened, not success
+  → BR-MSG-007
+  → backend/apps/messaging/services/campaign_service.py::deliver
+  → test_parity_a_campaign_reports_what_happened_not_success
+  → test_a_failure_is_recorded_against_the_recipient
+  → test_email_switched_off_fails_every_recipient
+
+mks `send_group()` walking `students` for parents, with no deduplication
+  → FR-MSG-005 a person is resolved once; an address is sent to once
+  → BR-MSG-003
+  → backend/apps/messaging/services/audience_service.py::resolve
+  → backend/apps/messaging/models.py::CampaignRecipient (2 partial unique constraints)
+  → test_parity_a_guardian_is_resolved_once
+  → test_two_people_sharing_an_address_are_written_once
+  → test_a_guardian_with_two_children_is_one_person
+
+mks recipients resolved only while sending
+  → FR-MSG-006 the cost is knowable before it is paid
+  → GET /api/v1/messages/campaigns/{id}/preview/
+  → frontend/src/app/(app)/messages/compose/
+  → test_parity_the_cost_is_knowable_before_it_is_paid
+  → test_the_preview_counts_before_sending
+
+mks synchronous send loop inside the HTTP request
+  → FR-MSG-007 sending happens on a worker
+  → BR-MSG-007
+  → backend/apps/messaging/tasks.py::run_campaign
+  → test_parity_sending_happens_on_a_worker
+
+mks `visible_student/_staff/_parent varchar(10)`, `='Yes'` vs `='yes'`
+mks/application/models/Notification_model.php
+  → FR-MSG-008 audience is a set of typed segments against real foreign keys
+  → BR-MSG-004
+  → backend/apps/messaging/models.py::AudienceKind, AnnouncementAudience, CampaignAudience
+  → test_parity_visibility_is_typed_not_a_varchar_flag
+  → test_parity_visibility_expresses_one_class
+
+mks `$user_role->name == "Super Admin"`
+  → FR-MSG-009 a role is a key, not a display name
+  → test_parity_the_role_is_a_key_not_a_display_name
+
+mks `Notification_model::get()` SELECT * + PHP filter, assignment outside the branch
+  → FR-MSG-010 the filter happens in SQL, in one place
+  → backend/apps/messaging/services/announcement_service.py::visible_to
+  → test_parity_the_filter_happens_in_sql
+
+mks `updateStatusforStaff()` — WHERE parent_id, INSERT staff_id
+  → FR-MSG-011 a read is one person, one notice, once
+  → BR-MSG-006
+  → backend/apps/messaging/models.py::AnnouncementRead (uniq_announcement_read)
+  → POST /api/v1/messages/announcements/{id}/read/
+  → test_parity_a_read_is_recorded_once
+  → test_parity_a_read_names_one_person_not_three_columns
+
+mks `$date = date('Y-m-d');` assigned and never used, ×4
+  → FR-MSG-012 a notice is visible only inside its publish window
+  → BR-MSG-005
+  → backend/apps/messaging/models.py::Announcement.is_current
+  → test_parity_the_publish_date_is_honoured
+  → test_a_future_notice_is_not_shown
+
+mks `send_notification.is_active varchar(255)` (written, never read)
+  → FR-MSG-013 a notice can be taken down without being destroyed
+  → POST /api/v1/messages/announcements/{id}/withdraw/
+  → test_parity_a_notice_can_come_down
+
+mks `emailconfig.smtp_password`, `smsconfig.password` in plain text
+mks/application/controllers/Smsconfig.php (1 check / 8 methods)
+  → FR-MSG-014 credentials live in the environment, never in the database
+  → BR-MSG-008
+  → backend/apps/messaging/models.py::ChannelSettings
+  → backend/apps/messaging/services/gateways.py::_credentials
+  → GET/PATCH /api/v1/messages/channels/
+  → frontend/src/app/(app)/settings/channels/
+  → test_parity_no_credential_is_stored
+  → test_parity_the_gateway_writers_are_permissioned
+  → test_no_credential_is_ever_returned
+
+mks `notification_setting` (5 rows, `is_mail` = '1' on all of them)
+  → FR-MSG-015 a rule exists only for an event with a real trigger, and starts off
+  → backend/apps/messaging/models.py::NotificationEvent, NotificationRule
+  → backend/apps/messaging/services/notification_service.py
+  → GET/PATCH /api/v1/messages/rules/
+  → test_a_rule_starts_off
+  → test_every_event_has_a_rule
+
+(no legacy source — legacy notified nobody of an absence, and BR-ATT-006 left the hook)
+  → FR-MSG-016 an absence notifies that learner's contacts, one message per learner
+  → backend/apps/attendance/services/attendance_service.py::mark_learner_register
+  → backend/apps/messaging/services/notification_service.py::learners_absent
+  → test_taking_a_register_raises_the_absence
+  → test_each_absent_learner_gets_their_own_notification
+
+(no legacy source — `messages` had no `created_by`, no status, no sent time)
+  → FR-MSG-017 an in-app message has an owner and a read state
+  → GET /api/v1/messages/inbox/, GET /api/v1/messages/unread/
+  → frontend/src/app/(app)/messages/inbox/
+  → test_the_inbox_holds_your_own_messages
+  → test_you_cannot_read_somebody_elses_message
+```
+
+### Legacy defects found in this module
+
+| # | Legacy behaviour | Decision |
+|---|---|---|
+| **Unguarded sends** ★ | `admin/Mailsms.php` — **1 check across 9 methods**, on `compose()`, the method that renders the form. `send_individual()`, `send_group()` and `send_class()` have **none** | **Deprecate** — sending needs `approve` on `messaging.campaign`, a stronger grant than composing |
+| **Vehicle copy-paste** ★ | `Mailsms::delete($id)` calls `vehicle_model->remove($id)` — **`admin/mailsms/delete/{id}` destroys a vehicle**, unguarded. `edit()` writes one. Titles say "Add Vehicle" and "Fees Master List" | **Deprecate** — the messaging app does not reference the fleet at all |
+| **Unguarded contact search** ★ | `Mailsms::search()` returns names, emails and mobile numbers for students, guardians or staff on a keyword, with no check | **Deprecate** — audience resolution is server-side and returns counts, not contact lists |
+| **No recipient record** ★ | `send_group()` stores `'group_list' => json_encode(array())` | **Deprecate** — one `CampaignRecipient` row per person per channel |
+| **Always reports success** ★ | Return values of `send_mail()`/`sendSMS()` discarded; `"Message sent successfully"` echoed unconditionally | **Deprecate** — per-recipient status, and a campaign that fails says so |
+| **No deduplication** ★ | `send_group()` walks `students` for guardians via `guardian_email`; appends per group with no dedup | **Deprecate** — resolved once per person, once per address, enforced by two partial unique constraints |
+| **BR-MSG-001** ★ | Sending happened synchronously inside the request, thousands of network calls in one page load | **Improve** — a Celery task |
+| **Collation accident** ★ | `visible_student/_staff/_parent varchar(10)` default `'no'`, written `'Yes'`, compared `='Yes'` in two queries and `='yes'` in a third, in the same file | **Deprecate** — typed audience segments against real foreign keys |
+| **Duplicate reads** ★ | `updateStatusforStaff()` queries `parent_id`, inserts `staff_id` — the check never matches, every click adds a row | **Deprecate** — `(announcement, user)` unique in the database |
+| **Dead publish date** ★ | `$date = date('Y-m-d');` assigned in four reader queries and used by none. `publish_date` validated required and never read | **Deprecate** — the window is honoured |
+| **Dead column** | `send_notification.is_active varchar(255)` written on insert, read by no query | **Deprecate** — a real boolean, and withdrawal |
+| **PHP-side filtering** ★ | `get()` selects every row; the controller filters in a loop, and sets `createdby_name` **outside** the visibility branch | **Deprecate** — one `Q` in SQL |
+| **Role by display name** | `$user_role->name == "Super Admin"` | **Deprecate** — a foreign key, as in module 21 |
+| **Plaintext credentials** ★ | SMTP password and gateway tokens in the database; the password rendered back into the settings form | **Deprecate** — environment only, never serialised |
+| **Unguarded gateway writers** ★ | `Smsconfig.php` — **1 check across 8 methods**; the six that write credentials have none | **Deprecate** — `messaging.settings` with `change` |
+| **Rules on by default** | `notification_setting` shipped with `is_mail` = `'1'` on all five rows | **Improve** — every rule starts off; a school opts in to spending money |
+| **Rules with no trigger** | Five event types, most of whose gateways silently did nothing when unconfigured, so "off" and "never built" looked identical | **Improve** — only events with a real trigger exist |
+| **Three id columns** | `read_notification` has `student_id`, `parent_id`, `staff_id`, all nullable, none a foreign key, nothing requiring exactly one | **Deprecate** — one `user` foreign key |
+| **`updated_at varchar(50)`** | On `send_notification` and `read_notification`, `NOT NULL` with no default, so it stores `''` | **Deprecate** |
+| **Booleans as strings and ints** | `messages.send_mail/send_sms/is_group/is_individual varchar(10)` beside `is_class int(10)` | **Deprecate** |
+| **Lists in a text column** | `messages.group_list` and `.user_list` hold comma/JSON blobs instead of rows | **Deprecate** — `CampaignRecipient` |
+| **No sender** | `messages` has **no `created_by`**, no status and no sent timestamp — nobody knows who blasted the school | **Deprecate** — `AuditedModel` plus status and timestamps |
+| **Misspelled event** | `absent_attendence` — in the code *and* the seeded data | Noted — spelled consistently, so it worked; not carried forward |
+
+### Not carried forward
+
+| Legacy | Reason |
+|---|---|
+| `Mailsms::send_individual/send_group/send_class` | Unguarded, undeduplicated, unrecorded |
+| `Mailsms::edit/delete` | They operate on vehicles |
+| `Mailsms::search` | An unguarded contact-details endpoint |
+| `visible_student/_staff/_parent` | An access decision resting on a case-insensitive collation |
+| `updateStatusforStaff` | Queries one column and writes another |
+| `read_notification`'s three id columns | No key, no constraint, no meaning |
+| `emailconfig.smtp_password`, `smsconfig.password` | Credentials do not belong in the database |
+| Push notifications (`app_key`, `parent_app_key`) | **No device registry exists in the new system.** Shipping a push channel with nothing behind it would be the mock functionality this rebuild forbids. Recorded as out of scope, not silently dropped — see OQ-10 |
+
+### Checked and *not* a defect
+
+`Notification_model::get($id)` interpolates `$id` straight into a raw query:
+`$sql .= "where send_notification.id =" . $id;` — and `edit($id)`/`delete($id)`
+take that id from the URL. That **is** reachable from request input, unlike the
+sinks in modules 18 and 24. CodeIgniter's `permitted_uri_chars`
+(`a-z 0-9~%.:_\-@\=`) blocks spaces, quotes and commas in a URI segment, which
+stops the ordinary injection payloads; whether an encoded separator survives is
+server-dependent and **has not been tested here**. Recorded as a genuine sink
+with a partial mitigation rather than claimed as an exploited defect — the
+rebuild uses the ORM, so it does not arise.
+
+### Deviations from the Blueprint
+
+| # | Blueprint said | Built instead | Why |
+|---|---|---|---|
+| D-25.1 | "**Scope down** — `messages` holds 1 row; real work is `send_notification`/Mailsms" | Built **both halves in full**, plus channel settings and notification rules | The row count measures how much the module was *used*, not how much it does. `messages` is in fact **empty** (0 rows, not 1) and `send_notification` holds one vendor sample — but the mail/SMS half is where the unguarded sends, the vehicle deletion and the unrecorded blasts live. Scoping it down would have left the worst defects in the module unaddressed |
+| D-25.2 | — | An event notification is a **one-recipient campaign** | Keeping one delivery pipeline means one recipient record, one audit trail and one answer to "what have we sent this guardian?", rather than a second half-built path beside the first |
+| D-25.3 | — | `NotificationEvent` lists **only the two events with a real trigger** | A rule row for an event nothing raises is a switch wired to nothing, and a school cannot tell it apart from one that is switched off. Legacy had five, most of them effectively inert |
+| D-25.4 | — | Wired `fee_payment_received` into `billing.payment_service` and `learner_absent` into `attendance_service` | BR-ATT-006 explicitly recorded that absentees were collected "so guardians can be notified" and left the notifying unbuilt. Both hooks swallow their own failures — a misconfigured gateway must never roll back money that was taken |
+| D-25.5 | — | Credentials from the environment; `ChannelSettings` holds no secret | The standing "no hard-coded secrets" constraint, and the alternative was inventing an encryption scheme for a database column |
+| D-25.6 | — | **Push notifications out of scope**, recorded as OQ-10 | Legacy pushed via `students.app_key`/`parent_app_key`. No mobile app and no device registry exist here, and a push channel with nothing behind it would be mock functionality |
+| D-25.7 | — | `manages_board()` requires `delete`, not `change` | A teacher holds `change` so they can withdraw their **own** notice; that must not hand them every notice posted to every other class's guardians. Legacy's one correct clause — "…or you created it" — is kept |
+| D-25.8 | — | `requests` added to `requirements/base.txt` | The SMS gateways are real HTTP integrations, not stubs |

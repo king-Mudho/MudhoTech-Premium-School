@@ -122,6 +122,13 @@ def receive_payment(
             user=user,
         )
 
+    # Module 25. Raised only if the school has switched the rule on, and it can
+    # never break the receipt: `notify()` swallows its own failures, because a
+    # misconfigured SMS gateway must not roll back money that was taken.
+    from apps.messaging.services import notification_service
+
+    notification_service.fee_payment_received(payment=payment, user=user)
+
     return payment
 
 

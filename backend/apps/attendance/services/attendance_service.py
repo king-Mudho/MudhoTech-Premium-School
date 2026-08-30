@@ -136,6 +136,25 @@ def mark_learner_register(*, academic_year, class_section, date, entries, user=N
         if attendance_type.counts_as_absence and not was_absent:
             newly_absent.append(mark.enrolment_id)
 
+    # BR-ATT-006 said absentees are collected "so guardians can be notified".
+    # Module 25 is the notifying. One notification per learner — a single
+    # message naming every absentee would show each guardian the other
+    # children's names.
+    if newly_absent:
+        from apps.messaging.services import notification_service
+
+        absent_learners = [
+            enrolment.learner
+            for enrolment in Enrolment.objects.filter(
+                pk__in=newly_absent
+            ).select_related("learner")
+        ]
+        transaction.on_commit(
+            lambda: notification_service.learners_absent(
+                learners=absent_learners, on=date, user=user
+            )
+        )
+
     return {
         "created": created,
         "updated": updated,

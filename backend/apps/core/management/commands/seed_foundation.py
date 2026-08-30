@@ -243,8 +243,12 @@ CATALOGUE = {
         ("downloads.content", "Content", False),
     ]),
     "messaging": ("Messaging", 240, [
-        ("messaging.notice", "Notice Board", False),
-        ("messaging.broadcast", "Email & SMS", True),
+        ("messaging.announcement", "Notice Board", False),
+        # `approve` gates *sending*, which is a separate act from composing a
+        # draft: a blast to the whole school costs money and cannot be recalled.
+        # Legacy gated the compose *form* and left the three send methods open.
+        ("messaging.campaign", "Email & SMS", True),
+        ("messaging.settings", "Channels & Notification Rules", False),
     ]),
     "reporting": ("Reports", 250, [
         ("reporting.general", "General Reports", False),
@@ -331,6 +335,10 @@ ROLES = {
         "transport.report": RO,
         # A teacher who coaches needs the team sheet, narrowed the same way.
         "sport.report": RO,
+        # Posts notices to their own classes. Sending email and SMS out of the
+        # school is not a teacher's call — in MKS it was nobody's call, because
+        # the three send methods had no permission check at all.
+        "messaging.announcement": RW,
     }),
     # OQ-1: a real role. Gets the finance access MKS accidentally denied it.
     "accountant": ("Accountant", True, False, {
@@ -393,9 +401,13 @@ ROLES = {
     # portals owns the rest of what they can see.
     "learner": ("Learner", True, False, {
         "downloads.content": RO,
+        # Reads the board. The inbox needs no grant — it is filtered to the
+        # person asking, and your own messages are yours.
+        "messaging.announcement": RO,
     }),
     "guardian": ("Guardian", True, False, {
         "downloads.content": RO,
+        "messaging.announcement": RO,
     }),
     "cashier": ("Cashier", True, False, {
         "learners.learner": RO,
@@ -601,8 +613,27 @@ class Command(BaseCommand):
                 defaults={"name": name, "prefix": prefix, "padding": padding},
             )
 
+        # One rule per event that has a real trigger. Every channel starts OFF:
+        # a school opts in to spending money on SMS, and to mailing guardians
+        # automatically. Legacy shipped `notification_setting` with `is_mail`
+        # already `'1'` on all five rows.
+        from apps.messaging.models import NotificationEvent, NotificationRule
+
+        for event in NotificationEvent.values:
+            NotificationRule.objects.get_or_create(
+                event=event,
+                defaults={
+                    "send_email": False,
+                    "send_sms": False,
+                    "send_in_app": False,
+                    "is_active": False,
+                },
+            )
+
         self.stdout.write(
             f"  settings: {len(CURRENCIES)} currencies, "
             f"{len(SEQUENCES)} number sequences, "
-            f"{len(ATTENDANCE_TYPES)} attendance types, school profile ready"
+            f"{len(ATTENDANCE_TYPES)} attendance types, "
+            f"{len(NotificationEvent.values)} notification rules, "
+            "school profile ready"
         )

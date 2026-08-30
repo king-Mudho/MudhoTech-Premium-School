@@ -33,6 +33,7 @@ api_v1 = [
     path("certificates/", include("apps.certificates.urls")),
     path("helpdesk/", include("apps.helpdesk.urls")),
     path("downloads/", include("apps.downloads.urls")),
+    path("messages/", include("apps.messaging.urls")),
     path("", include("apps.core.urls")),
 ]
 
