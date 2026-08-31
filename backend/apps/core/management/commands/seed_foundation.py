@@ -96,7 +96,10 @@ CATALOGUE = {
         ("finance.statement", "Financial Statements", False),
     ]),
     "fixedassets": ("Fixed Assets", 100, [
-        ("fixedassets.asset", "Assets", False),
+        # `approve` covers writing an asset down: an impairment recognises a
+        # loss and posts to the ledger, which is not a routine edit. Added in
+        # module 26 with the impairment feature.
+        ("fixedassets.asset", "Assets", True),
         ("fixedassets.category", "Asset Categories", False),
         ("fixedassets.depreciation", "Depreciation", True),
         ("fixedassets.disposal", "Asset Disposals", True),

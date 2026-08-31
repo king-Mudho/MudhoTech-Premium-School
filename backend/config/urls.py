@@ -34,6 +34,7 @@ api_v1 = [
     path("helpdesk/", include("apps.helpdesk.urls")),
     path("downloads/", include("apps.downloads.urls")),
     path("messages/", include("apps.messaging.urls")),
+    path("reports/", include("apps.reporting.urls")),
     path("", include("apps.core.urls")),
 ]
 

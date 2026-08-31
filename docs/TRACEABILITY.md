@@ -3452,3 +3452,344 @@ rebuild uses the ORM, so it does not arise.
 | D-25.6 | — | **Push notifications out of scope**, recorded as OQ-10 | Legacy pushed via `students.app_key`/`parent_app_key`. No mobile app and no device registry exist here, and a push channel with nothing behind it would be mock functionality |
 | D-25.7 | — | `manages_board()` requires `delete`, not `change` | A teacher holds `change` so they can withdraw their **own** notice; that must not hand them every notice posted to every other class's guardians. Legacy's one correct clause — "…or you created it" — is kept |
 | D-25.8 | — | `requests` added to `requirements/base.txt` | The SMS gateways are real HTTP integrations, not stubs |
+
+## Module 26 — General / Fixed-Assets / Financial Reports
+
+### ★ All seven "Fixed Assets Reports" menu entries are broken, in two ways
+
+The sidebar links seven `Fixedassetsreports` methods:
+
+```
+admin/fixedassetsreports/book
+admin/fixedassetsreports/tax
+admin/fixedassetsreports/asset_impairments
+admin/fixedassetsreports/asset_listings
+admin/fixedassetsreports/asset_type_listing
+admin/fixedassetsreports/depreciation_method_listing
+admin/fixedassetsreports/physical_location_listing
+```
+
+The controller defines **four**. `asset_type_listing`,
+`depreciation_method_listing` and `physical_location_listing` have no method and
+no view file — three plain 404s reached from the menu.
+
+The four that exist are the **balance sheet view, copy-pasted**. `book.php`,
+`tax.php`, `asset_impairments.php` and `asset_listings.php` are each 1,058 lines
+— the same length as `balanceshe.php` — and `diff` against it yields **six
+lines**: a page heading, a box title and a form action, each with its `---`
+partner. They reference `$feeList`, `$journalList`, `$supplierList`,
+`$uniformList`, `$gl_expenseList` and `$assetList`: the balance sheet's
+variables.
+
+And the controller passes **none of them**:
+
+```php
+public function book() {
+    $this->session->set_userdata('top_menu', 'Fixed assets Reports');
+    $this->session->set_userdata('sub_menu', 'fixedassetsreports/book');
+    $data['title'] = 'Search Financial';        // all four say this
+
+    $this->load->view('layout/header', $data);
+    $this->load->view('fixedassetsreports/depreciation/book', $data);
+    $this->load->view('layout/footer', $data);
+}
+```
+
+No model call, no query, no POST handling, no permission check. Submitting the
+form re-renders the same page. Four reports that render a balance-sheet skeleton
+over undefined variables, and three that 404.
+
+### ★ Not one of the four financial statements has a permission check
+
+| Controller | `hasPrivilege` | Methods |
+|---|---:|---:|
+| `Balancesheet.php` | **0** | 4 |
+| `Fixedassetsreports.php` | **0** | 5 |
+| `Report.php` | **0** | 11 |
+| `Trialbalance.php` | 2 | 6 |
+| `Incomestatement.php` | 2 | 6 |
+| `Cashflowstatement.php` | 2 | 5 |
+| `Accounttransaction.php` | 2 | 5 |
+
+The two checks in `Trialbalance`, `Incomestatement` and `Cashflowstatement` are
+**not on the statements**. All three carry the same pair of copy-pasted methods
+— `studentacademicreport()` and `printBalanceFeesByGroup()` — gated by
+`balance_fees_report`, a permission belonging to a different report entirely.
+`searchtrialbalance()`, `printtrialbalance()`, `searchstatement()`,
+`printIncomestatement()` and `searchcashflows()` are unguarded.
+
+`Accounttransaction.php`'s two checks both borrow **Academics `class`** — a GL
+account transaction report gated by a teaching permission (§4.3). Its
+`printSupplierReceipt()` and `printSupplierInvoice()` take an id from POST and
+print the document with no check at all.
+
+### ★ The statements are computed inside view files, and never checked
+
+| View | Lines | Raw DB queries in the template |
+|---|---:|---:|
+| `trialbal.php` | 1,400 | 12 |
+| `balanceshe.php` | 1,058 | 2 |
+| `incomestate.php` | 951 | 9 |
+| `accounttrans.php` | 770 | 17 |
+| `cashflow.php` | 539 | 0 |
+
+**40 raw queries inside templates.** One is dead on arrival:
+
+```php
+$this->db->where('Module', 'ST');
+$query = $this->db->get('supplier_invoice');
+$supplierLists = $query->result_array();     // assigned, never read
+```
+
+`$supplierLists` is never used; the loop below iterates `$supplierList`, the
+controller's variable. The query runs on every render and its result is thrown
+away.
+
+**Nothing checks that anything balances.** `trialbal.php` accumulates
+`$total_debit` and `$total_credit` and prints them side by side at lines
+993-994 — nothing compares them. It could not have balanced anyway: lines 690
+and 804 do `$total_debit += $cash;` and `$total_debit += $inventory;`, pushing
+derived figures onto the debit column, so the two sides were never summing the
+same population. `balanceshe.php` computes `$total_assets` and
+`$total_liabilities_and_equity` independently and prints both, comparing
+neither.
+
+### ★ Figures classified by matching text
+
+```php
+// balanceshe.php:267 — labour or materials, by substring
+if (isset($supplier['description']) && stripos($supplier['description'], 'labor') !== false) {
+    $total_Labor += $cogs_amount;
+} else {
+    $total_Materials += $cogs_amount;
+}
+
+// balanceshe.php:223 — a sales return, by the cashbook's NAME
+$name = strtolower(trim($journal['cashbook']));
+if ($name === 'sales returns journal') { $sales_returns_total += $journal['credit']; }
+if ($name === 'learner returns')       { $fees_returns_total  += $journal['credit']; }
+
+// Balancesheet.php:134 — other income, by substring, off the DEBIT side
+if (stripos($journal['description'], 'other income') !== false) {
+    $other_income_total += $journal['debit'];
+}
+```
+
+American spelling only, so "labour" fell through to materials. Rename the
+cashbook and sales returns silently stop being deducted from revenue. And other
+income is taken from the **debit** side, which is the wrong side for income.
+
+### ★ Arithmetic that is simply wrong
+
+```php
+$amount = max($debit, $credit);      // Balancesheet.php:111
+```
+
+For an expense line. A credit to an expense account is a refund or a reversal;
+`max()` adds it as a **positive expense**, so reversing an expense increases
+expenses.
+
+```php
+$accounts_receivable = $total_revenue;      // balanceshe.php:238
+```
+
+Receivable set equal to revenue: every invoice ever raised shows as outstanding
+and no payment ever reduces it.
+
+```php
+$inventory = $total_Materials + $total_Labor;
+```
+
+Inventory is every supplier invoice line ever, regardless of what has been
+consumed or sold — and the same figures are simultaneously counted as cost of
+sales, so a purchase is expensed and held as an asset at once.
+
+`$prepaid_expenses` and `$short_term_investments` are read in four places and
+**assigned nowhere in the codebase** — two balance-sheet lines that can never
+render. Every amount is printed as `USD <?= number_format(...) ?>`, a hardcoded
+literal in a system carrying a full multi-currency module.
+
+### ★ GL accounts looked up by hardcoded row id, from inside the view
+
+```php
+// incomestate.php
+$this->db->select('*')->from('glledger_account')->where('id', '100');   // Fees Income
+$this->db->select('*')->from('glledger_account')->where('id', '158');   // Sales
+$this->db->select('*')->from('glledger_account')->where('id', '142');   // Sales Uniform
+```
+
+with `$row ? $row->gl_code : 'N/A'` fallbacks, so reseeding the chart of accounts
+makes the income statement degrade quietly rather than fail.
+
+### ★ The same calculation, in two places, by design
+
+`Balancesheet::calculate_net_profit()` is a 130-line method in the controller,
+and `balanceshe.php` computes the same figure again. The controller's own
+comment admits it: `// Calculate Expenses (aligned with view's logic)`.
+`printbalancesheet()` re-fetches all sixteen datasets and calls the calculation
+a third time.
+
+```
+mks sidebar → admin/fixedassetsreports/{asset_type,depreciation_method,physical_location}_listing
+  (no controller method, no view file)
+  → FR-RPT-001 every catalogue entry resolves to a real endpoint
+  → BR-RPT-003
+  → backend/apps/reporting/services/catalogue_service.py::broken_entries
+  → GET /api/v1/reports/
+  → frontend/src/app/(app)/reports/
+  → test_parity_no_catalogue_entry_points_at_a_missing_endpoint
+  → test_every_catalogue_entry_resolves_to_a_real_endpoint
+
+mks `fixedassetsreports/depreciation/{book,tax,asset_impairments}.php`,
+    `listing/asset_listings.php` = `balanceshe.php` copy-pasted (6-line diff)
+  → FR-RPT-002 an asset report returns assets
+  → backend/apps/reporting/services/asset_listing_service.py
+  → GET /api/v1/reports/asset-listings/?group_by=…&export=csv
+  → frontend/src/app/(app)/reports/asset-listings/
+  → test_parity_a_fixed_asset_report_is_not_the_balance_sheet
+  → test_parity_the_three_missing_listings_now_exist
+
+mks `Fixedassetsreports::book()` etc — no data passed, no POST handling
+  → FR-RPT-003 a report endpoint produces its own data
+  → test_parity_a_report_endpoint_is_fed_its_data
+
+mks `Balancesheet.php` 0/4, `Fixedassetsreports.php` 0/5, `Report.php` 0/11
+mks `Trialbalance/Incomestatement/Cashflowstatement` — 2 checks each, both on
+    copy-pasted `balance_fees_report` methods, none on the statements
+  → FR-RPT-004 every reporting endpoint is permissioned
+  → BR-RPT-004
+  → backend/apps/reporting/views.py (HasModulePermission on all four views)
+  → test_parity_the_cash_flow_is_permissioned
+  → test_parity_every_reporting_view_declares_a_module
+  → test_a_teacher_cannot_read_the_cash_flow
+
+mks `Accounttransaction.php` — both checks borrow Academics `class`
+  → FR-RPT-005 a financial report is gated by a financial permission
+  → `reporting.financial`
+  → test_the_catalogue_offers_only_what_you_may_open
+
+mks `trialbal.php:993-994` — debit and credit totals printed, never compared
+  → FR-RPT-006 the trial balance states whether it balances
+  → backend/apps/reporting/services/statement_service.py::_checks
+  → GET /api/v1/reports/statements/
+  → test_parity_the_trial_balance_is_checked
+
+mks `balanceshe.php` — assets and liabilities+equity printed, never compared
+  → FR-RPT-007 the balance sheet states whether it balances
+  → test_parity_the_balance_sheet_is_checked
+
+(no legacy source — legacy's cash flow could not be tied to anything)
+  → FR-RPT-008 the cash flow reconciles to the cash accounts, or says it does not
+  → BR-RPT-001, BR-RPT-002
+  → backend/apps/reporting/services/cashflow_service.py::cash_flow_statement
+  → GET /api/v1/reports/cash-flow/?export=csv
+  → frontend/src/app/(app)/reports/cash-flow/
+  → test_parity_the_cash_flow_ties_to_the_cash_accounts
+  → test_depreciation_is_added_back
+  → test_an_unclassified_equity_account_is_reported
+
+mks `Balancesheet::calculate_net_profit()` + the same logic again in the view
+  → FR-RPT-009 one figure, computed once, and the pack proves its readers agree
+  → BR-RPT-005
+  → test_parity_the_surplus_is_computed_once
+
+mks `stripos($supplier['description'], 'labor')`, `=== 'sales returns journal'`
+  → FR-RPT-010 classification is a column on the account
+  → backend/apps/finance/models.py::Account.is_non_cash_charge, .cash_flow_section
+  → test_parity_an_account_is_classified_by_a_column_not_a_substring
+
+mks `where('id', '100')` / `'142'` / `'158'` with `'N/A'` fallbacks, in a view
+  → FR-RPT-011 an account is addressed by its unique code, and a missing one errors
+  → test_parity_a_gl_account_is_not_found_by_hardcoded_row_id
+
+mks `$accounts_receivable = $total_revenue;`
+  → FR-RPT-012 receivables carry their own balance
+  → test_parity_receivables_are_not_set_equal_to_revenue
+
+mks 40 raw `$this->db->` calls inside view templates
+  → FR-RPT-013 no report queries from a template
+  → test_parity_no_report_issues_its_own_queries_from_a_template
+
+mks `USD <?= number_format($x, 2) ?>` hardcoded
+  → FR-RPT-014 amounts are unformatted strings; currency is a school setting
+  → test_parity_the_currency_is_not_hardcoded_to_usd
+
+mks `$prepaid_expenses`, `$short_term_investments` — read, never assigned
+  → FR-RPT-015 a response carries only fields something produced
+  → test_parity_undefined_variables_cannot_reach_a_report
+
+mks `$impairements = 0` hardcoded in Book_depreciation; impairment report empty
+  → FR-RPT-016 an impairment is measured, recorded and posted
+  → BR-FAS-015, BR-FAS-016, BR-FAS-017
+  → backend/apps/fixedassets/models.py::AssetImpairment
+  → backend/apps/fixedassets/services/impairment_service.py
+  → GET/POST /api/v1/reports/asset-impairments/
+  → frontend/src/app/(app)/reports/impairments/
+  → test_parity_impairment_is_computed_rather_than_hardcoded_to_zero
+  → test_parity_an_impairment_reaches_the_ledger
+```
+
+### Legacy defects found in this module
+
+| # | Legacy behaviour | Decision |
+|---|---|---|
+| **Four reports are one file** ★ | `book.php`, `tax.php`, `asset_impairments.php`, `asset_listings.php` are `balanceshe.php` copy-pasted, differing in **six lines** | **Deprecate** — one listing endpoint with a grouping |
+| **Three menu links 404** ★ | `asset_type_listing`, `depreciation_method_listing`, `physical_location_listing` have no method and no view | **Deprecate** — a catalogue that resolves every route, checked by a test |
+| **Reports fed no data** ★ | All four `Fixedassetsreports` methods pass nothing and handle no POST | **Deprecate** |
+| **No permission on any statement** ★ | `Balancesheet` 0/4, `Fixedassetsreports` 0/5, `Report.php` 0/11; the other three have 2 checks each, all on copy-pasted `balance_fees_report` methods | **Deprecate** — `reporting.financial` on every endpoint |
+| **Permission borrowing** | `Accounttransaction.php` gates a GL report on Academics `class` | **Deprecate** |
+| **Unguarded document printing** | `printSupplierReceipt()`/`printSupplierInvoice()` take an id from POST, no check | **Deprecate** |
+| **Nothing balances** ★ | The trial balance prints two totals and never compares them; so does the balance sheet | **Deprecate** — explicit checks, reported |
+| **A trial balance that cannot balance** ★ | `$total_debit += $cash;` and `+= $inventory;` push derived figures onto one column | **Deprecate** — every figure from posted journal lines |
+| **`max($debit, $credit)`** ★ | An expense reversal is added as a positive expense | **Deprecate** — signed movement |
+| **`$accounts_receivable = $total_revenue`** ★ | Payments never reduce receivables | **Deprecate** |
+| **Classification by substring** ★ | `stripos($description,'labor')`; `=== 'sales returns journal'` on a cashbook name | **Deprecate** — a column on the account |
+| **Hardcoded row ids** ★ | `where('id','100'/'142'/'158')` in a view, with `'N/A'` fallbacks | **Deprecate** — unique codes |
+| **40 queries in templates** ★ | And one whose result is assigned to an unread variable | **Deprecate** |
+| **The same calculation twice** | `calculate_net_profit()` in the controller and again in the view, "aligned" by hand | **Deprecate** |
+| **Undefined variables** | `$prepaid_expenses`, `$short_term_investments` read, never assigned | **Deprecate** |
+| **Hardcoded `USD`** | In a system with a multi-currency module | **Deprecate** |
+| **Inventory never consumed** | Every supplier line held as inventory *and* expensed as cost of sales | **Deprecate** |
+| **`$impairements = 0`** ★ | Hardcoded, never computed, with a report that showed a balance sheet | **Improve** — a real impairment, posted |
+| **Debug string as an error** | `echo "PLEASE NOTHING HAS BEEN SUBMITTED TO FORM"` | **Deprecate** |
+| **Screen and print disagree** | `index()` calls `customer_income_TO_FROMS`, `printIncomeReport()` calls `customer_income_TO_FROM` | **Deprecate** — one service |
+
+### Not carried forward
+
+| Legacy | Reason |
+|---|---|
+| `Fixedassetsreports.php` | Four methods that pass no data, three menu links to nothing |
+| `book.php`, `tax.php`, `asset_impairments.php`, `asset_listings.php` | The balance sheet, copy-pasted four times |
+| `calculate_net_profit()` | Duplicated in the view by design |
+| The in-view `$this->db->` queries | A template is not a data layer |
+| `$accounts_receivable = $total_revenue` | Not what a receivable is |
+| `max($debit, $credit)` | Not what a debit and a credit are |
+
+### Deferred, with a reason
+
+| Item | Why |
+|---|---|
+| **Tax depreciation** (`fixedassetsreports/tax`) | A second depreciation basis for tax purposes is a **jurisdiction policy decision**, not a defect to fix: it needs a tax authority's rates and rules before it can mean anything. Legacy's version was the balance sheet copy-pasted, so there is no behaviour to preserve and nothing is lost by waiting for the decision. Recorded as **OQ-11** |
+
+### Checked and *not* a defect
+
+`Balancesheet::calculate_net_profit()` deduplicates fee invoices with
+`$processed_invoices[$invoice['id']]` before summing. That looks like a
+workaround for a join fan-out — and it is — but the deduplication itself is
+correct, and removing it would double-count. The defect is the fan-out in
+`getFeesummary()`, not the guard against it. Recorded rather than reported as a
+calculation error.
+
+### Deviations from the Blueprint
+
+| # | Blueprint said | Built instead | Why |
+|---|---|---|---|
+| D-26.1 | Row 29 groups "Reports (General/FA/Financial/BI)" as one module with 8 tables | Built **General + Fixed-Assets + Financial**; BI stays module 27 | The roadmap already splits them at 26 and 27, and BI is a different shape of problem |
+| D-26.2 | — | Most of the financial statements **already existed** | Module 9 built the trial balance, income statement, balance sheet, general ledger and cash book against the posted GL. Module 26 adds what was genuinely missing — the cash flow — rather than rebuilding what is there |
+| D-26.3 | — | `Account.is_non_cash_charge` and `Account.cash_flow_section` added to module 9 | The cash flow needs to know which accounts are non-cash and which are investing or financing. Held as columns because legacy held the same question as a substring of a description |
+| D-26.4 | — | A third state, `non_cash`, on `cash_flow_section` | Without it the contra account of a depreciation charge is counted twice — once as the add-back, again as a movement in working capital. Proved by `test_depreciation_is_added_back` |
+| D-26.5 | — | `AssetImpairment` added to module 10 | Module 10 recorded `$impairements = 0` as a legacy defect and left it. The "Asset Impairments" report cannot be honest without it |
+| D-26.6 | — | Module 10's `net_book_value()` and depreciation cap now subtract impairment | Otherwise an impaired asset shows at its un-impaired value and keeps depreciating against the original cost, ending below its residual |
+| D-26.7 | — | `fixedassets.asset` gains an `approve` action | Writing an asset down recognises a loss and posts to the ledger. The accountant holds it (`fixedassets.*: FULL`); the school administrator does not (`RW`) — module 10's separation of duties, extended |
+| D-26.8 | — | Accounts `1600`, `5700`, `5800` added to the seeded chart | Depreciation and impairment had no accounts to post to in the default chart; categories had to be wired by hand before anything could post |
+| D-26.9 | — | The cash flow reports `unclassified` accounts when it does not reconcile | A statement that says "these three accounts need a section" is actionable; one that silently reports a wrong number is not |

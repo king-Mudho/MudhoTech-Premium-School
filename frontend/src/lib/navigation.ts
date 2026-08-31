@@ -38,6 +38,7 @@ import {
   Shirt,
   FolderDown,
   MessagesSquare,
+  FileBarChart,
   Trophy,
   Users,
 } from "lucide-react";
@@ -307,6 +308,21 @@ export const NAVIGATION: NavSection[] = [
       { label: "Files Shared With Me", href: "/downloads", module: "downloads.content" },
       { label: "Manage Downloads", href: "/downloads/manage", module: "downloads.content", action: "change" },
       { label: "Usage", href: "/downloads/usage", module: "downloads.content", action: "change" },
+    ],
+  },
+  {
+    label: "Reports",
+    icon: FileBarChart,
+    group: "reporting",
+    items: [
+      // Ungated: the hub returns only the reports the caller may open, so
+      // it is never a door to something the API would refuse. The section
+      // group already hides it from anyone holding no `reporting.*` grant.
+      { label: "All Reports", href: "/reports" },
+      { label: "Financial Statements", href: "/reports/statements", module: "reporting.financial" },
+      { label: "Cash Flow", href: "/reports/cash-flow", module: "reporting.financial" },
+      { label: "Asset Listings", href: "/reports/asset-listings", module: "reporting.financial" },
+      { label: "Asset Impairments", href: "/reports/impairments", module: "reporting.financial" },
     ],
   },
   {

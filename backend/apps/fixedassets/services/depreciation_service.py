@@ -69,9 +69,28 @@ def accumulated_depreciation(asset: Asset, *, before_run=None) -> Decimal:
     return charges.aggregate(total=Sum("amount"))["total"] or ZERO
 
 
+def impaired_to_date(asset: Asset) -> Decimal:
+    """
+    What has been written off this asset by impairment.
+
+    Local import: `impairment_service` depends on this module, so the reverse
+    dependency is resolved at call time rather than at import time.
+    """
+    from apps.fixedassets.services import impairment_service
+
+    return impairment_service.impaired_to_date(asset)
+
+
 def net_book_value(asset: Asset, *, as_of=None) -> Decimal:
-    accumulated = accumulated_depreciation(asset)
-    return asset.cost - accumulated
+    """
+    Cost less everything charged against the asset — depreciation **and**
+    impairment.
+
+    Module 26 added impairment. Leaving it out here would have shown an impaired
+    asset at its un-impaired book value on the register and in the disposal
+    gain/loss.
+    """
+    return asset.cost - accumulated_depreciation(asset) - impaired_to_date(asset)
 
 
 def _days_in_service(asset: Asset, period_start, period_end) -> int:
@@ -121,7 +140,11 @@ def charge_for(
     # BR-FAS-002 — the ceiling. Once cost less accumulated reaches the residual
     # value there is nothing left to write off. Legacy had no such cap, so an
     # asset depreciated past its scrap value indefinitely.
-    remaining = asset.depreciable_amount - opening
+    #
+    # An impairment has already written part of that amount off, so it reduces
+    # what is left to depreciate. Without this an impaired asset would keep
+    # charging against the original cost and end up below its residual value.
+    remaining = asset.depreciable_amount - opening - impaired_to_date(asset)
     if remaining <= ZERO:
         return {"amount": ZERO, "reason": "fully_depreciated", "units_used": None}
 

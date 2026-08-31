@@ -38,6 +38,9 @@ ACCOUNTS = [
     ("1250", "Accounts Receivable — Trade", "Current Assets", "1", False, False),
     ("1300", "Inventory — Uniforms", "Current Assets", "1", False, False),
     ("1500", "Property, Plant and Equipment", "Non-Current Assets", "1", False, False),
+    # The contra of PPE. Its movement IS the depreciation charge, so the cash
+    # flow must not also count it as a movement in working capital.
+    ("1600", "Accumulated Depreciation", "Non-Current Assets", "1", False, False),
     # Liabilities
     ("2", "LIABILITIES", "Current Liabilities", None, False, False),
     ("2000", "Accounts Payable", "Current Liabilities", "2", False, False),
@@ -62,7 +65,27 @@ ACCOUNTS = [
     ("5400", "Repairs and Maintenance", "Operating Expenses", "5", False, False),
     ("5500", "Bank Charges", "Operating Expenses", "5", False, False),
     ("5600", "Purchases and Supplies", "Operating Expenses", "5", False, False),
+    # Non-cash charges. Module 10 posts depreciation here; module 26 adds
+    # impairment. Both reduce the surplus without moving cash.
+    ("5700", "Depreciation", "Operating Expenses", "5", False, False),
+    ("5800", "Impairment Loss", "Operating Expenses", "5", False, False),
 ]
+
+#: Cash-flow classification, by account code.
+#:
+#: ★ A property of the account, set once. Legacy answered questions of this
+#: shape by matching text at report time — `stripos($description, 'labor')` split
+#: cost of sales, and `strtolower(trim($journal['cashbook'])) === 'sales returns
+#: journal'` decided whether a credit was a return, so renaming a cashbook
+#: silently stopped returns being deducted from revenue.
+CASH_FLOW = {
+    "1500": "investing",      # buying and selling capital assets
+    "1600": "non_cash",       # the contra of the depreciation charge
+    "3000": "financing",      # funds put in or taken out
+}
+
+#: Expenses that reduce the surplus without moving cash.
+NON_CASH_CHARGES = {"5700", "5800"}
 
 
 class Command(BaseCommand):
@@ -89,6 +112,8 @@ class Command(BaseCommand):
                     "parent": parent,
                     "is_cash_account": is_cash,
                     "is_bank_account": is_bank,
+                    "cash_flow_section": CASH_FLOW.get(code, ""),
+                    "is_non_cash_charge": code in NON_CASH_CHARGES,
                 },
             )
             created += int(was_created)

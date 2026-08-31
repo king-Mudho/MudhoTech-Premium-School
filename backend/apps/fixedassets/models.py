@@ -458,3 +458,56 @@ class AssetDisposal(AuditedModel):
     def gain_or_loss(self):
         """Positive is a gain. Proceeds above what the books say it was worth."""
         return self.proceeds - self.net_book_value
+
+
+class AssetImpairment(AuditedModel):
+    """
+    An asset written down below its carrying amount.
+
+    ★ Module 10 recorded that legacy's `$impairements` was **hardcoded to `0`
+    and never computed**, and legacy's "Asset Impairments" report was the
+    balance-sheet view copy-pasted with no data behind it. So impairment existed
+    as a menu entry and a variable set to zero, and nowhere else.
+
+    An impairment is a real, non-reversing charge: the asset's recoverable
+    amount has fallen below what the books say it is worth, and the difference
+    is recognised as a loss now rather than spread over the remaining life.
+
+    Posted like depreciation — `Dr Impairment Loss / Cr Accumulated
+    Depreciation` — so it flows into the cash flow statement as a non-cash
+    charge without any special case.
+    """
+
+    asset = models.ForeignKey(
+        Asset, on_delete=models.PROTECT, related_name="impairments"
+    )
+    impairment_date = models.DateField(db_index=True)
+    #: What the asset is now judged to be worth.
+    recoverable_amount = MoneyField(validators=[MinValueValidator(ZERO)])
+    #: Carrying amount at the moment of the write-down, snapshotted so the loss
+    #: can always be re-explained. Legacy stored no snapshot of anything.
+    carrying_amount = MoneyField(default=ZERO)
+    #: `carrying_amount − recoverable_amount`, stored because it is what was
+    #: posted, and a later depreciation run must not change history.
+    loss = MoneyField(default=ZERO)
+    reason = models.CharField(max_length=300)
+    journal_entry = models.ForeignKey(
+        "finance.JournalEntry",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="asset_impairments",
+    )
+
+    class Meta:
+        ordering = ("-impairment_date", "-id")
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(loss__gte=ZERO),
+                name="impairment_loss_not_negative",
+            ),
+        ]
+        indexes = [models.Index(fields=("asset", "impairment_date"))]
+
+    def __str__(self):
+        return f"{self.asset_id} impaired {self.impairment_date}"

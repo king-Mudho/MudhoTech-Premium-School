@@ -134,6 +134,38 @@ class Account(AuditedModel):
         related_name="finance_accounts",
         help_text="For cash and bank accounts. Null means the base currency.",
     )
+
+    # ------------------------------------------------------- cash flow (m26)
+    #: An expense that reduces the surplus without moving cash — depreciation,
+    #: impairment. The cash flow statement adds these back.
+    #:
+    #: ★ Held as a property of the account. Legacy's reports decided questions
+    #: of this shape by matching text: `stripos($supplier['description'],
+    #: 'labor')` split cost of sales into labour and materials, and
+    #: `strtolower(trim($journal['cashbook'])) === 'sales returns journal'`
+    #: decided whether a credit was a sales return. Rename the cashbook and
+    #: returns silently stopped being deducted from revenue.
+    is_non_cash_charge = models.BooleanField(
+        default=False,
+        help_text="Depreciation, impairment and similar. Added back in the cash flow.",
+    )
+    #: Which section of the cash flow statement this account's movement belongs
+    #: to. Blank means operating, which is where working capital lives.
+    #: `non_cash` is the third state, and it is needed: the contra account of a
+    #: non-cash charge (accumulated depreciation) must be excluded from working
+    #: capital, or the charge is counted twice — once as the add-back and again
+    #: as a movement in assets.
+    cash_flow_section = models.CharField(
+        max_length=10,
+        blank=True,
+        choices=[
+            ("investing", "Investing"),
+            ("financing", "Financing"),
+            ("non_cash", "Non-cash (already added back)"),
+        ],
+        help_text="Blank = operating working capital.",
+    )
+
     is_active = models.BooleanField(default=True)
 
     class Meta:
