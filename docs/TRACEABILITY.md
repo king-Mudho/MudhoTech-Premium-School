@@ -3793,3 +3793,244 @@ calculation error.
 | D-26.7 | — | `fixedassets.asset` gains an `approve` action | Writing an asset down recognises a loss and posts to the ledger. The accountant holds it (`fixedassets.*: FULL`); the school administrator does not (`RW`) — module 10's separation of duties, extended |
 | D-26.8 | — | Accounts `1600`, `5700`, `5800` added to the seeded chart | Depreciation and impairment had no accounts to post to in the default chart; categories had to be wired by hand before anything could post |
 | D-26.9 | — | The cash flow reports `unclassified` accounts when it does not reconcile | A statement that says "these three accounts need a section" is actionable; one that silently reports a wrong number is not |
+
+## Module 27 — BI Reports
+
+### ★ Nine BI report views are the balance sheet, copy-pasted
+
+`ipo/academic.php`, `ipo/attendance.php`, `ipo/behavioral.php`,
+`ipo/feesoutstanding.php`, `ipo/gross.php`, `ipo/outstanding.php`,
+`ipo/profitability.php`, `ipo/stockcons.php` and
+`financial/invoiced_received.php` are each **1,058 lines** — the length of
+`balanceshe.php` — and `diff` against it yields **four lines**, which is **two
+changed lines**:
+
+```
+28c28
+<   <h3 class="box-title">... $this->lang->line('balance_sheet'); ?></h3>
+---
+>   <h3 class="box-title">... $this->lang->line('profitabilityanalysis'); ?></h3>
+33c33
+<   <form ... action="<?php echo site_url('admin/balancesheet/searchbalancesheet'); ?>"
+---
+>   <form ... action="<?php echo site_url('admin/BIreports/profitability'); ?>"
+```
+
+So "Profitability Analysis", "Academic Performance", "Behavioural", "Stock
+Consumption" and "Gross Margin" all render a **balance sheet**. And unlike
+module 26's fixed-asset reports — which were fed nothing and so rendered an
+empty skeleton — `profitability()` fetches the balance sheet's twelve datasets
+first, so the page renders a *plausible* balance sheet under the wrong title.
+
+With module 26's four fixed-asset reports, **thirteen "reports" in this system
+are the same file.**
+
+### ★ Three BI reports call a method that does not exist
+
+`financial()` (line 42, 53), `outstanding_uniform()` (384, 395) and
+`fees_uniform()` (466, 477) each call:
+
+```php
+$data['net_profit'] = $this->calculate_net_profit(
+    $data['feeList'], $data['customerIncomeList'], ...
+);
+```
+
+`calculate_net_profit()` is defined in exactly one place in the codebase:
+
+```
+application/controllers/admin/Balancesheet.php:12:
+    private function calculate_net_profit($feeData, ...)
+```
+
+`private`, on an unrelated controller. `Bireports extends Admin_Controller` and
+cannot reach it. The call is a fatal **"Call to undefined method
+Bireports::calculate_net_profit()"** — raised *after* sixteen model queries have
+run, so the report does all of its work and then dies.
+
+`financial()` is the BI module's front page.
+
+### ★ 2 permission checks across 41 methods — and it is the same dead pair again
+
+```
+application/controllers/admin/BIreports.php
+  2330:  function studentacademicreport() {
+  2331:      if (!$this->rbac->hasPrivilege('balance_fees_report', 'can_view')) {
+  2493:  function printBalanceFeesByGroup() {
+  2494:      if (!$this->rbac->hasPrivilege('balance_fees_report', 'can_view')) {
+```
+
+The identical `studentacademicreport()` / `printBalanceFeesByGroup()` pair,
+gated by `balance_fees_report`, is the **only** permission check in four
+separate controllers: `Trialbalance.php`, `Incomestatement.php`,
+`Cashflowstatement.php` and `BIreports.php`. In all four it guards a method that
+has nothing to do with the controller's purpose, and in all four it is what
+makes the file *look* guarded.
+
+**39 of 41 BI methods are unguarded** — including every one that shows
+collections, outstanding fees, exam results and discipline. The `reporting`
+codes that would have gated them (`transaction_report`) exist in the database
+and are never checked.
+
+### ★ 25 dead view files, some diverged by over a thousand lines
+
+`application/views/BIreports/new folder/` — a directory literally named "new
+folder" — holds **21** view files. `BIreports/financial/dashboard/` holds 4
+more. **Nothing loads either tree.** Some are byte-identical to the live copies
+(`dashboard/acadash.php`, `ipo/gross.php`); others have diverged badly —
+`financial/total_fees.php` by 1,142 lines and `uniform/sales.php` by 1,340. A
+developer editing the wrong copy changes nothing, and there is no way to tell
+which is which by looking.
+
+### The rest
+
+`BireportsZ.php` declares `class BIIreports` — three I's. CodeIgniter routes by
+matching the class name to the filename, so this controller is **unreachable**;
+its two methods fetch no data anyway. The sidebar links
+`admin/bireports/dropoutvswellnessindex`, for which **no method exists** — a
+404 from the menu. `$data['title'] = 'uniform'` appears on **18 of 41** methods,
+including Profitability Analysis and Academic Performance; `'Search Financial'`
+on 6 more. The BI views carry **38 raw `$this->db->` queries** inside templates
+(`ipo/` 16, `dashboard/` 8, `financial/` 8, `uniform/` 6) across **37,399 lines**
+of view code. And the whole suite is spelled `learnerperfomance`.
+
+```
+mks/application/views/BIreports/ipo/*.php, financial/invoiced_received.php
+  = balanceshe.php with two lines changed
+  → FR-BI-001 a report returns its own shape, not another report's
+  → backend/apps/analytics/views.py (three endpoints, three shapes)
+  → test_parity_no_bi_report_is_a_copy_of_another
+  → test_parity_the_analytics_app_does_not_reach_into_the_balance_sheet
+
+mks Bireports::financial(), ::outstanding_uniform(), ::fees_uniform()
+  → $this->calculate_net_profit() — private, on Balancesheet, undefined here
+  → FR-BI-002 every endpoint runs
+  → test_parity_no_endpoint_calls_a_method_that_does_not_exist
+
+mks BIreports.php — 2 checks / 41 methods, both `balance_fees_report`
+  (the same copy-pasted pair as Trialbalance, Incomestatement, Cashflowstatement)
+  → FR-BI-003 every BI endpoint is permissioned
+  → backend/apps/analytics/views.py (`reporting.bi` on all four)
+  → test_parity_every_bi_endpoint_is_permissioned
+
+mks `transaction_report` defined in the DB, never checked
+  → FR-BI-004 a BI grant reveals nothing on its own
+  → BR-BI-002
+  → backend/apps/analytics/services/kpi_service.py::dashboard (per-KPI filter)
+  → test_parity_the_bi_grant_is_not_a_back_door
+  → test_a_kpi_you_may_not_see_is_omitted
+
+mks BI figures re-derived in view files from operational tables
+  → FR-BI-005 a KPI names the module it came from
+  → BR-BI-001
+  → test_parity_every_kpi_declares_the_module_it_came_from
+  → test_every_kpi_names_its_module
+
+mks all 41 methods produce one figure for one date range
+  → FR-BI-006 a trend is a series
+  → GET /api/v1/analytics/trend/?series=…&export=csv
+  → frontend/src/app/(app)/analytics/trends/
+  → test_parity_a_trend_is_a_series_not_a_single_figure
+  → test_a_trend_covers_every_month_including_empty_ones
+
+(no legacy source — legacy had no series, so no gaps to get wrong)
+  → FR-BI-007 an empty month is a point, and a rate with no denominator is null
+  → BR-BI-004, BR-BI-005
+  → test_parity_an_empty_month_is_a_point_not_a_gap
+  → test_parity_a_rate_without_a_denominator_is_not_zero
+  → test_an_attendance_trend_reports_the_rate_per_month
+
+mks/application/views/BIreports/lsa/attendancevspass.php
+  → FR-BI-008 a correlation is reported with its sample size, or not at all
+  → BR-BI-006
+  → backend/apps/analytics/services/insight_service.py
+  → GET /api/v1/analytics/attendance-vs-performance/?export=csv
+  → frontend/src/app/(app)/analytics/attendance-performance/
+  → test_parity_a_correlation_carries_its_sample_size
+  → test_a_small_sample_is_not_reported
+
+(no legacy source — "attendance vs pass rate" invites a causal reading)
+  → FR-BI-009 the interpretation describes, and says it describes
+  → test_parity_the_analysis_does_not_claim_causation
+  → test_the_interpretation_never_claims_causation
+
+(no legacy source — module 6 recorded the same shape in `marks_obtained`)
+  → FR-BI-010 a learner with no record is excluded, not counted as zero
+  → BR-BI-007
+  → test_parity_a_missing_record_is_excluded_not_zeroed
+  → test_a_learner_with_no_attendance_is_excluded_not_zeroed
+
+mks views/BIreports/new folder/ (21 files), financial/dashboard/ (4 files)
+  → FR-BI-011 one service per question, no alternates
+  → test_parity_there_is_no_dead_second_copy_of_the_views
+
+mks BireportsZ.php declaring `class BIIreports`; sidebar → dropoutvswellnessindex
+  → FR-BI-012 every endpoint is reachable, and the catalogue walks them
+  → backend/apps/reporting/services/catalogue_service.py (BI group added)
+  → test_parity_every_endpoint_is_reachable
+  → test_parity_the_bi_reports_are_in_the_catalogue
+
+mks 38 raw `$this->db->` queries inside BI view templates
+  → FR-BI-013 no BI figure is computed in a template
+  → test_parity_no_analytics_view_queries_from_a_template
+```
+
+### Legacy defects found in this module
+
+| # | Legacy behaviour | Decision |
+|---|---|---|
+| **Nine reports are one file** ★ | Eight `ipo/*` views plus `financial/invoiced_received.php` are `balanceshe.php` with **two lines** changed. "Profitability Analysis" renders a balance sheet — and, unlike module 26's, a *populated* one | **Deprecate** — three endpoints, three shapes, none of them a balance sheet |
+| **Three reports fatal-error** ★ | `financial()`, `outstanding_uniform()`, `fees_uniform()` call `$this->calculate_net_profit()`, defined only as a **private** method on `Balancesheet`. Fatal, after 16 queries. `financial()` is the BI front page | **Deprecate** |
+| **2 checks / 41 methods** ★ | And both are the same copy-pasted `balance_fees_report` pair that is also the only check in three other report controllers — **four files, one dead pair** | **Deprecate** — `reporting.bi` on every endpoint |
+| **A BI grant that means nothing** ★ | `transaction_report` exists in the database and is never checked | **Improve** — `reporting.bi` opens the dashboard; each figure is filtered again by its own module's permission |
+| **25 dead view files** ★ | `new folder/` (21) and `financial/dashboard/` (4), loaded by nothing, some diverged by 1,142 and 1,340 lines from the live copies | **Deprecate** |
+| **An unreachable controller** | `BireportsZ.php` declares `class BIIreports` — filename and class never match | **Deprecate** |
+| **A dead menu link** | `dropoutvswellnessindex` has no method | **Deprecate** — module 26's catalogue resolves every route |
+| **No series anywhere** | All 41 methods take a date range and return one number, so a trend meant running a screen twelve times | **Improve** — monthly series with CSV |
+| **38 queries in templates** | Across 37,399 lines of BI view code | **Deprecate** |
+| **Copy-paste titles** | `$data['title'] = 'uniform'` on **18 of 41** methods, `'Search Financial'` on 6 | **Deprecate** |
+| **Misspelled throughout** | `learnerperfomance` — directory, view paths and loads | **Deprecate** — consistent with `call_dureation`, `no_of_pepple`, `setup_font_office`, `absent_attendence`, `$impairements` |
+
+### Not carried forward
+
+| Legacy | Reason |
+|---|---|
+| `ipo/*.php`, `financial/invoiced_received.php` | The balance sheet, copy-pasted nine times |
+| `Bireports::financial/outstanding_uniform/fees_uniform` | They call a method that does not exist |
+| `views/BIreports/new folder/` | A stale fork nothing loads |
+| `BireportsZ.php` | Unreachable, and fetches no data |
+| The in-view `$this->db->` queries | A template is not a data layer |
+
+### Deferred, with a reason
+
+| Item | Why |
+|---|---|
+| **Uniform BI** (`uniform/sales`, `stock_alerts`, `stock_value`, `collections`, `invoiced_vs_received`) | Modules 15 and 16 already deliver stock levels, movements, sales and the uniform statement, with real reports and CSV. Rebuilding them as a second BI surface would be the duplication this module exists to remove. The trend series covers the "how is it moving?" question that BI adds |
+| **`healthyratingvsaveragescore`** | Needs a health rating. Module 19 built medical alerts and records; there is no rating to correlate against, and inventing one to fill a chart is exactly the mock functionality this rebuild forbids. Recorded as **OQ-12** |
+| **`dropoutvswellnessindex`** | Legacy had no method for it, and there is no wellness index and no dropout event in either system. Same reason; same OQ |
+
+### Checked and *not* a defect
+
+`Bireports::profitability()` fetches twelve datasets and passes them to its
+view. That looked like the module-26 case of a report fed nothing — it is not;
+the data is real. The defect is that the view it feeds is the balance sheet, so
+the figures are rendered as assets and liabilities under the title
+"Profitability Analysis". Verified before reporting: the report is wrong, not
+empty.
+
+Separately, `profitability()` does **not** set `$net_profit` or
+`$retained_earnings`, which the copied balance-sheet view reads in six places —
+so its equity section silently contributes zero. Only 3 of the 41 methods set
+them, and those three are the ones that fatal-error first.
+
+### Deviations from the Blueprint
+
+| # | Blueprint said | Built instead | Why |
+|---|---|---|---|
+| D-27.1 | Row 29 groups BI with the other reports under one module | BI built as its own app, `apps/analytics` | The roadmap splits 26 and 27, and BI is a different shape: cross-domain aggregates rather than statements from one ledger |
+| D-27.2 | — | The BI grant is checked **and then** each figure is filtered by its own module's permission | `reporting.bi` alone must not be a back door to collections and exam results. Legacy checked nothing at all here |
+| D-27.3 | — | A correlation below 10 learners is **withheld**, not printed | A coefficient over four learners is noise with a decimal point. Legacy's `attendancevspass` would have drawn it as confidently as one over four hundred |
+| D-27.4 | — | The interpretation states that it describes rather than explains | "Attendance vs pass rate" invites a causal reading that the data cannot support |
+| D-27.5 | — | Charts are inline SVG, no charting dependency | One series of at most 60 points does not need a library, and every chart is backed by a table carrying the same numbers |
+| D-27.6 | — | Uniform BI not rebuilt | Modules 15 and 16 already deliver it. See "Deferred" |
+| D-27.7 | — | BI reports added to module 26's catalogue | So a BI menu entry cannot outlive its endpoint either — the defect that produced `dropoutvswellnessindex` |

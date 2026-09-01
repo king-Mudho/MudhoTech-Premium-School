@@ -39,6 +39,7 @@ import {
   FolderDown,
   MessagesSquare,
   FileBarChart,
+  ChartLine,
   Trophy,
   Users,
 } from "lucide-react";
@@ -308,6 +309,19 @@ export const NAVIGATION: NavSection[] = [
       { label: "Files Shared With Me", href: "/downloads", module: "downloads.content" },
       { label: "Manage Downloads", href: "/downloads/manage", module: "downloads.content", action: "change" },
       { label: "Usage", href: "/downloads/usage", module: "downloads.content", action: "change" },
+    ],
+  },
+  {
+    label: "Analytics",
+    icon: ChartLine,
+    items: [
+      { label: "School Dashboard", href: "/analytics", module: "reporting.bi" },
+      { label: "Trends", href: "/analytics/trends", module: "reporting.bi" },
+      {
+        label: "Attendance vs Performance",
+        href: "/analytics/attendance-performance",
+        module: "reporting.bi",
+      },
     ],
   },
   {

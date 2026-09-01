@@ -197,6 +197,41 @@ CATALOGUE: tuple[Report, ...] = (
         group="general",
         parameters=("class_section", "as_of"),
     ),
+    # ------------------------------------------------------------------ BI
+    Report(
+        key="bi_dashboard",
+        name="School Dashboard",
+        description=(
+            "Headline numbers across enrolment, attendance, fees, results and "
+            "discipline."
+        ),
+        route="v1:analytics:dashboard",
+        module="reporting.bi",
+        group="bi",
+        parameters=DATE_RANGE,
+        exportable=False,
+    ),
+    Report(
+        key="bi_trends",
+        name="Trends",
+        description="Collections, attendance or incidents, month by month.",
+        route="v1:analytics:trend",
+        module="reporting.bi",
+        group="bi",
+        parameters=("series",) + DATE_RANGE,
+    ),
+    Report(
+        key="attendance_vs_performance",
+        name="Attendance vs Performance",
+        description=(
+            "Whether the learners who attend more score higher, with the sample "
+            "size the claim rests on."
+        ),
+        route="v1:analytics:attendance-vs-performance",
+        module="reporting.bi",
+        group="bi",
+        parameters=("class_section",) + DATE_RANGE,
+    ),
 )
 
 
@@ -204,6 +239,7 @@ GROUPS = {
     "financial": "Financial Reports",
     "fixed_assets": "Fixed Asset Reports",
     "general": "General Reports",
+    "bi": "Dashboards & Analytics",
 }
 
 

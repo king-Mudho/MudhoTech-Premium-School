@@ -50,7 +50,7 @@ def test_the_catalogue_lists_reports_grouped(admin_client):
 
     assert response.status_code == 200
     groups = {group["key"] for group in response.json()}
-    assert groups == {"financial", "fixed_assets", "general"}
+    assert groups == {"financial", "fixed_assets", "general", "bi"}
 
 
 def test_a_catalogue_entry_carries_its_path(admin_client):
