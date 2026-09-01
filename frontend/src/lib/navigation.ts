@@ -345,8 +345,8 @@ export const NAVIGATION: NavSection[] = [
     group: "administration",
     items: [
       { label: "Roles & Permissions", href: "/admin/roles", module: "administration.role" },
-      { label: "Users", href: "/admin/users", module: "administration.user", planned: true },
-      { label: "Audit Log", href: "/admin/audit-log", module: "administration.audit_log", planned: true },
+      { label: "Users", href: "/admin/users", module: "administration.user" },
+      { label: "Audit Log", href: "/admin/audit-log", module: "administration.audit_log" },
     ],
   },
   {

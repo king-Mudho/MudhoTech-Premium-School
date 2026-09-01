@@ -38,7 +38,9 @@ CATALOGUE = {
         ("administration.exchange_rate", "Exchange Rates", False),
         ("administration.numbering", "Document Numbering", False),
         ("administration.role", "Roles & Permissions", False),
-        ("administration.user", "User Accounts", False),
+        # `approve` covers deactivating an account and setting somebody's
+        # password — the two acts that most change who can do what.
+        ("administration.user", "User Accounts", True),
         ("administration.audit_log", "Audit Log", False),
         ("administration.backup", "Backup & Restore", True),
     ]),
@@ -269,6 +271,10 @@ ROLES = {
     "super_admin": ("Super Admin", True, True, {}),
     "admin": ("Admin", True, False, {
         "administration.*": RW,
+        # Administering accounts is squarely the school administrator's job, so
+        # they hold the `approve` that deactivation and password resets need.
+        # A later entry unions with the wildcard above rather than replacing it.
+        "administration.user": FULL,
         "academics.*": FULL,
         "learners.*": FULL,
         "staff.*": FULL,

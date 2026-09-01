@@ -280,3 +280,121 @@ class PasswordResetToken(TimeStampedModel):
     @property
     def is_usable(self):
         return self.used_at is None and self.expires_at > timezone.now()
+
+
+class LoginOutcome(models.TextChoices):
+    SUCCESS = "success", "Signed in"
+    BAD_CREDENTIALS = "bad_credentials", "Wrong username or password"
+    INACTIVE = "inactive", "Account not active"
+    LOCKED = "locked", "Account locked"
+
+
+class LoginEvent(models.Model):
+    """
+    Every attempt to sign in, successful or not.
+
+    ★ Legacy's `userlog` recorded **only successful logins**, so a run of failed
+    attempts against an account left no trace at all — the one thing a login log
+    exists to show. It also stored the user as `varchar(100)` (an email) and the
+    role as `varchar(100)` (a display name), so renaming a role rewrote history;
+    its `id int(11)` had no auto-increment and the sample row carries `id = 0`;
+    and `login_datetime timestamp ... ON UPDATE current_timestamp()` **rewrote
+    itself** whenever the row was touched.
+
+    And `admin/Userlog.php` — the screen that displays all of it, including every
+    user's email, IP address and user agent — has **no permission check across
+    its two methods**, while the `user_log` permission code exists in the
+    database and is checked by nothing.
+
+    Append-only: no `updated_at`, and the admin forbids adding, changing and
+    deleting.
+    """
+
+    #: Null for an attempt against a username that does not exist — the attempt
+    #: still happened and is still worth seeing.
+    user = models.ForeignKey(
+        User, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="login_events",
+    )
+    #: What was typed. Kept even when it matched nobody.
+    username = models.CharField(max_length=150, db_index=True)
+    outcome = models.CharField(
+        max_length=20, choices=LoginOutcome.choices, db_index=True
+    )
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+    user_agent = models.CharField(max_length=400, blank=True)
+    #: `auto_now_add`, never `auto_now` — a login time that can change is not a
+    #: record of when somebody logged in.
+    occurred_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ("-occurred_at", "-id")
+        indexes = [models.Index(fields=("outcome", "occurred_at"))]
+
+    def __str__(self):
+        return f"{self.username} {self.outcome} at {self.occurred_at}"
+
+    @property
+    def succeeded(self):
+        return self.outcome == LoginOutcome.SUCCESS
+
+
+class AuditAction(models.TextChoices):
+    """
+    The security-significant acts this system records centrally.
+
+    Deliberately not "everything that ever changed": every business record in
+    this system already carries `created_by`, `updated_by` and its own history —
+    a payment knows who took it, a journal entry knows who posted it. Duplicating
+    that into a second log would create two answers to one question.
+
+    What no record carries is who was given the *ability* to do those things.
+    That is what this log is for.
+    """
+
+    LOGOUT = "logout", "Signed out"
+    PASSWORD_CHANGED = "password_changed", "Changed their password"
+    PASSWORD_RESET = "password_reset", "Reset a password"
+    USER_CREATED = "user_created", "Created a user"
+    USER_ACTIVATED = "user_activated", "Activated a user"
+    USER_DEACTIVATED = "user_deactivated", "Deactivated a user"
+    ROLES_CHANGED = "roles_changed", "Changed a user's roles"
+    ROLE_PERMISSIONS_CHANGED = (
+        "role_permissions_changed", "Changed a role's permissions"
+    )
+
+
+class AuditEvent(models.Model):
+    """
+    Who was given what, and by whom.
+
+    ★ Legacy had no equivalent. Its `userlog` logged logins and nothing else, so
+    a role gaining the finance permissions left no record anywhere.
+
+    Append-only.
+    """
+
+    action = models.CharField(max_length=32, choices=AuditAction.choices, db_index=True)
+    #: Who did it. Null when the actor is gone; `actor_label` keeps the name.
+    actor = models.ForeignKey(
+        User, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="audit_events_performed",
+    )
+    actor_label = models.CharField(max_length=150, blank=True)
+    #: Who or what it was done to.
+    target = models.ForeignKey(
+        User, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="audit_events_received",
+    )
+    target_label = models.CharField(max_length=200, blank=True)
+    #: A sentence a person can read, written when the event is recorded.
+    summary = models.CharField(max_length=400)
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+    occurred_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ("-occurred_at", "-id")
+        indexes = [models.Index(fields=("action", "occurred_at"))]
+
+    def __str__(self):
+        return f"{self.actor_label} {self.action} at {self.occurred_at}"

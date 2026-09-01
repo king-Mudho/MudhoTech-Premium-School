@@ -3,8 +3,9 @@ from django.contrib.auth import logout as django_logout
 from django.core.mail import send_mail
 from django.conf import settings
 from django.middleware.csrf import get_token
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import status, viewsets
+from rest_framework.decorators import action
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
@@ -13,17 +14,27 @@ from rest_framework.views import APIView
 from apps.core.exceptions import build_error
 from apps.core.permissions import HasModulePermission
 
-from .models import PermissionGroup, Role
+from .models import PermissionGroup, Role, User
 from .serializers import (
+    AccountSummarySerializer,
+    AuditEventSerializer,
+    CreateUserSerializer,
     CurrentUserSerializer,
+    DeactivateSerializer,
+    FailedAttemptsSerializer,
+    LoginEventSerializer,
     LoginSerializer,
     PasswordChangeSerializer,
     PasswordResetConfirmSerializer,
     PasswordResetRequestSerializer,
     PermissionGroupSerializer,
+    ResetPasswordSerializer,
     RoleSerializer,
+    SetRolesSerializer,
+    UserAdminSerializer,
 )
-from .services import auth_service
+from .services import audit_service, auth_service, user_admin_service
+from .services.user_admin_service import UserAdminError
 
 _STATUS_BY_AUTH_CODE = {
     "invalid_credentials": status.HTTP_401_UNAUTHORIZED,
@@ -232,3 +243,230 @@ class RoleViewSet(viewsets.ModelViewSet):
                 status_code=status.HTTP_409_CONFLICT,
             )
         return super().destroy(request, *args, **kwargs)
+
+
+# ------------------------------------------------- module 28: administration
+
+
+class UserAdminViewSet(viewsets.ReadOnlyModelViewSet):
+    """
+    Administering user accounts.
+
+    ★ MKS had no such screen. Accounts appeared as a side effect of admitting a
+    learner or hiring staff, and `Staff_model::checkLogin()` loaded **only the
+    first role** — so a user holding two silently exercised one, and Teacher,
+    Accountant and Librarian sat on **zero permission rows** and could not work.
+
+    Read-only as a viewset: every change goes through a named action, because
+    each one is an event worth recording.
+    """
+
+    serializer_class = UserAdminSerializer
+    permission_classes = [HasModulePermission]
+    permission_module = "administration.user"
+    search_fields = ("username", "email", "first_name", "last_name")
+    filterset_fields = ("is_active", "user_type", "is_superuser")
+    ordering_fields = ("username", "last_login", "created_at")
+    permission_action_map = {
+        "summary": "view",
+        "create_user": "add",
+        "set_roles": "change",
+        "activate": "change",
+        "unlock": "change",
+        # ★ Deactivating an account and setting somebody's password are the two
+        # acts that most change who can do what. They need `approve`.
+        "deactivate": "approve",
+        "reset_password": "approve",
+    }
+
+    def get_queryset(self):
+        return User.objects.prefetch_related("roles").all()
+
+    @extend_schema(responses=AccountSummarySerializer)
+    @action(detail=False, methods=["get"])
+    def summary(self, request):
+        return Response(user_admin_service.account_summary())
+
+    @extend_schema(request=CreateUserSerializer, responses=UserAdminSerializer)
+    @action(detail=False, methods=["post"], url_path="create")
+    def create_user(self, request):
+        serializer = CreateUserSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        try:
+            user = user_admin_service.create_user(
+                username=data["username"],
+                email=data.get("email"),
+                first_name=data.get("first_name", ""),
+                last_name=data.get("last_name", ""),
+                user_type=data.get("user_type", "staff"),
+                roles=list(Role.objects.filter(pk__in=data.get("roles", []))),
+                password=data.get("password") or None,
+                actor=request.user,
+                request=request,
+            )
+        except UserAdminError as exc:
+            return _admin_error(exc)
+        return Response(
+            UserAdminSerializer(user).data, status=status.HTTP_201_CREATED
+        )
+
+    @extend_schema(request=SetRolesSerializer, responses=UserAdminSerializer)
+    @action(detail=True, methods=["post"], url_path="roles")
+    def set_roles(self, request, pk=None):
+        serializer = SetRolesSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        chosen = Role.objects.filter(pk__in=serializer.validated_data["roles"])
+
+        try:
+            user = user_admin_service.set_roles(
+                user=self.get_object(),
+                roles=list(chosen),
+                actor=request.user,
+                request=request,
+            )
+        except UserAdminError as exc:
+            return _admin_error(exc)
+        return Response(UserAdminSerializer(user).data)
+
+    @extend_schema(request=DeactivateSerializer, responses=UserAdminSerializer)
+    @action(detail=True, methods=["post"])
+    def deactivate(self, request, pk=None):
+        serializer = DeactivateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            user = user_admin_service.deactivate(
+                user=self.get_object(),
+                reason=serializer.validated_data.get("reason", ""),
+                actor=request.user,
+                request=request,
+            )
+        except UserAdminError as exc:
+            return _admin_error(exc)
+        return Response(UserAdminSerializer(user).data)
+
+    @extend_schema(request=None, responses=UserAdminSerializer)
+    @action(detail=True, methods=["post"])
+    def activate(self, request, pk=None):
+        try:
+            user = user_admin_service.activate(
+                user=self.get_object(), actor=request.user, request=request
+            )
+        except UserAdminError as exc:
+            return _admin_error(exc)
+        return Response(UserAdminSerializer(user).data)
+
+    @extend_schema(request=None, responses=UserAdminSerializer)
+    @action(detail=True, methods=["post"])
+    def unlock(self, request, pk=None):
+        try:
+            user = user_admin_service.unlock(
+                user=self.get_object(), actor=request.user, request=request
+            )
+        except UserAdminError as exc:
+            return _admin_error(exc)
+        return Response(UserAdminSerializer(user).data)
+
+    @extend_schema(request=ResetPasswordSerializer, responses=UserAdminSerializer)
+    @action(detail=True, methods=["post"], url_path="reset-password")
+    def reset_password(self, request, pk=None):
+        serializer = ResetPasswordSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            user = user_admin_service.reset_password(
+                user=self.get_object(),
+                password=serializer.validated_data["password"],
+                actor=request.user,
+                request=request,
+            )
+        except UserAdminError as exc:
+            return _admin_error(exc)
+        return Response(UserAdminSerializer(user).data)
+
+
+#: Codes that mean "the system is not in a state where that makes sense",
+#: rather than "what you sent was malformed".
+_ADMIN_CONFLICTS = frozenset(
+    {
+        "username_taken",
+        "email_taken",
+        "already_active",
+        "already_inactive",
+        "not_locked",
+        "cannot_deactivate_yourself",
+        "would_lock_yourself_out",
+    }
+)
+
+
+def _admin_error(exc):
+    return build_error(
+        exc.code,
+        exc.message,
+        status_code=(
+            status.HTTP_409_CONFLICT
+            if exc.code in _ADMIN_CONFLICTS
+            else status.HTTP_400_BAD_REQUEST
+        ),
+    )
+
+
+class LoginEventViewSet(viewsets.ReadOnlyModelViewSet):
+    """
+    Every sign-in attempt, successful or not.
+
+    ★ Legacy's `userlog` recorded **only successes** — so a run of failed
+    attempts left no trace, which is the one thing a login log exists to show.
+    `admin/Userlog.php` displayed every user's email, IP and user agent with
+    **no permission check across its two methods**, while the `user_log` code
+    existed in the database and was checked by nothing.
+    """
+
+    serializer_class = LoginEventSerializer
+    permission_classes = [HasModulePermission]
+    permission_module = "administration.audit_log"
+    search_fields = ("username", "ip_address")
+    filterset_fields = ("outcome", "user")
+    ordering_fields = ("occurred_at",)
+    permission_action_map = {"failed": "view"}
+
+    def get_queryset(self):
+        return audit_service.login_history()
+
+    @extend_schema(
+        parameters=[OpenApiParameter("threshold", int)],
+        responses=FailedAttemptsSerializer,
+    )
+    @action(detail=False, methods=["get"])
+    def failed(self, request):
+        """★ Usernames with repeated failures — unanswerable in legacy."""
+        raw = request.query_params.get("threshold", "3")
+        try:
+            threshold = int(raw)
+        except ValueError:
+            return build_error(
+                "invalid_threshold",
+                "threshold must be a whole number.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+        return Response(audit_service.failed_attempts(threshold=max(threshold, 1)))
+
+
+class AuditEventViewSet(viewsets.ReadOnlyModelViewSet):
+    """
+    Who was given what, and by whom.
+
+    ★ Legacy had no equivalent at all: a role gaining the finance permissions
+    left no record anywhere.
+    """
+
+    serializer_class = AuditEventSerializer
+    permission_classes = [HasModulePermission]
+    permission_module = "administration.audit_log"
+    search_fields = ("summary", "actor_label", "target_label")
+    filterset_fields = ("action", "actor", "target")
+    ordering_fields = ("occurred_at",)
+
+    def get_queryset(self):
+        return audit_service.audit_history()

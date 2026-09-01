@@ -2,7 +2,9 @@ from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
 from .views import (
+    AuditEventViewSet,
     CsrfView,
+    LoginEventViewSet,
     LoginView,
     LogoutView,
     MeView,
@@ -11,6 +13,7 @@ from .views import (
     PasswordResetRequestView,
     PermissionGroupViewSet,
     RoleViewSet,
+    UserAdminViewSet,
 )
 
 app_name = "accounts"
@@ -18,6 +21,11 @@ app_name = "accounts"
 router = DefaultRouter()
 router.register("roles", RoleViewSet, basename="role")
 router.register("permission-groups", PermissionGroupViewSet, basename="permission-group")
+# Module 28 — administration. Users are read-only as a viewset: every change
+# goes through a named action, because each one is an event worth recording.
+router.register("users", UserAdminViewSet, basename="user")
+router.register("login-events", LoginEventViewSet, basename="login-event")
+router.register("audit-events", AuditEventViewSet, basename="audit-event")
 
 urlpatterns = [
     path("csrf/", CsrfView.as_view(), name="csrf"),

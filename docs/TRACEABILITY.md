@@ -4034,3 +4034,243 @@ them, and those three are the ones that fatal-error first.
 | D-27.5 | — | Charts are inline SVG, no charting dependency | One series of at most 60 points does not need a library, and every chart is backed by a table carrying the same numbers |
 | D-27.6 | — | Uniform BI not rebuilt | Modules 15 and 16 already deliver it. See "Deferred" |
 | D-27.7 | — | BI reports added to module 26's catalogue | So a BI menu entry cannot outlive its endpoint either — the defect that produced `dropoutvswellnessindex` |
+
+## Module 28 — System Settings (remainder) / Administration
+
+### ★ The login log records only the sign-ins that worked
+
+```sql
+CREATE TABLE `userlog` (
+  `id` int(11) NOT NULL,
+  `user` varchar(100) DEFAULT NULL,
+  `role` varchar(100) DEFAULT NULL,
+  `ipaddress` varchar(100) DEFAULT NULL,
+  `user_agent` varchar(500) DEFAULT NULL,
+  `login_datetime` timestamp NOT NULL DEFAULT current_timestamp()
+                   ON UPDATE current_timestamp()
+);
+```
+
+Nothing records a **failed** attempt — which is the one thing a login log exists
+to show. A run of attempts against an account leaves no trace at all.
+
+And the record was built to decay:
+
+* `id int(11) NOT NULL` has **no auto-increment**, and the sample row in the
+  production dump carries **`id = 0`**.
+* `user varchar(100)` holds an email and `role varchar(100)` a **display name**,
+  so renaming a role rewrites what the history appears to say — the module-21
+  defect, in the audit trail.
+* `login_datetime ... ON UPDATE current_timestamp()` **rewrites itself** whenever
+  the row is touched. A login time that changes is not a record of when somebody
+  logged in.
+
+### ★ The screen that shows it has no permission check
+
+```php
+class Userlog extends Admin_Controller {
+    function index() {
+        $userlogList = $this->userlog_model->get();
+        $data['userlogStaffList']   = $this->userlog_model->getByRoleStaff();
+        $data['userlogStudentList'] = $this->userlog_model->getByRole('student');
+        $data['userlogParentList']  = $this->userlog_model->getByRole('parent');
+        ...
+    }
+}
+```
+
+**0 checks across 2 methods.** Every user's email address, IP address and user
+agent, shown to anybody who can reach the admin area — while the `user_log`
+permission code exists in `permission_category` and is checked by nothing
+(Blueprint §4.4).
+
+### ★ There is no user administration at all
+
+Accounts appear as a side effect of admitting a learner or hiring staff. There
+is no screen to create one, assign roles, deactivate one, or reset a password.
+And `Staff_model::checkLogin()` does:
+
+```php
+$record->roles = array($roles[0]->name => ...);
+```
+
+**Only the first role is ever loaded**, so the second a user holds does nothing.
+Blueprint §4.2 records the consequence in the live database: Teacher, Accountant
+and Librarian carry **zero permission rows** between them and cannot work at
+all, and **269 grant rows** point at role ids absent from `roles`.
+
+### ★ The settings tables are not what their names say
+
+```sql
+INSERT INTO `payment_methods` (`id`, `payment_methods`, `description`, `active`)
+VALUES (3, 'RTGS', 'ZWL-RTGS', 1), (4, 'ZWL', 'ZWL', 1), (5, 'USD', 'USD', 1);
+```
+
+**`payment_methods` is a currency list.** `sessions` holds academic years, not
+HTTP sessions. `location` carries location, department, designation and
+description in one table of `varchar`s, duplicating what module 3 models
+properly. And `payment_settings` stores `api_secret_key`, `salt`, `api_password`,
+`api_signature` and `api_publishable_key` as plain `varchar(200)` — the same
+defect module 25 found in `emailconfig` and `smsconfig`.
+
+### ★ Two schema-wide patterns, now measured
+
+Modules 24 and 25 each found `is_active varchar(255) DEFAULT 'no'` locally, as a
+column written on insert and read by nothing. Counted across the whole dump:
+
+* **38 of 159 tables** carry `is_active varchar(255)` — 24% of the schema.
+* **48 tables** store `updated_at` as a **`varchar`**, `NOT NULL` with no
+  default, so they hold the empty string.
+* `languages.is_deleted varchar(10) NOT NULL DEFAULT 'yes'` — a soft-delete flag
+  that **defaults to deleted**, so every new language is born removed. The same
+  shape as module 15's `is_returned`, inverted at both ends.
+
+```
+mks `userlog` — successes only
+  → FR-ADM-001 every sign-in attempt is recorded, including the failures
+  → BR-ADM-001
+  → backend/apps/accounts/models.py::LoginEvent, LoginOutcome
+  → backend/apps/accounts/services/auth_service.py::login (all four outcomes)
+  → test_parity_a_failed_attempt_is_recorded
+  → test_a_failed_login_is_recorded
+
+mks/application/controllers/admin/Userlog.php — 0 checks / 2 methods
+mks `user_log` permission code, defined and never checked
+  → FR-ADM-002 the log is permissioned
+  → backend/apps/accounts/views.py::LoginEventViewSet, AuditEventViewSet
+  → GET /api/v1/auth/login-events/, /audit-events/
+  → frontend/src/app/(app)/admin/audit-log/
+  → test_parity_the_login_log_is_permissioned
+  → test_a_teacher_cannot_read_the_login_log
+
+mks `userlog.user varchar(100)`, `.role varchar(100)`
+  → FR-ADM-003 an identity is a key, not a name string
+  → test_parity_an_identity_is_a_key_not_a_name_string
+
+mks `login_datetime ... ON UPDATE current_timestamp()`
+  → FR-ADM-004 a log entry never rewrites itself
+  → BR-ADM-002
+  → test_parity_the_timestamp_cannot_rewrite_itself
+
+mks `userlog.id int(11)` with no auto-increment; sample row `id = 0`
+  → FR-ADM-005 the log has a real primary key
+  → test_parity_the_log_has_a_real_primary_key
+
+(no legacy source — the question could not be asked)
+  → FR-ADM-006 usernames with repeated failures are reportable
+  → backend/apps/accounts/services/audit_service.py::failed_attempts
+  → GET /api/v1/auth/login-events/failed/?threshold=
+  → test_parity_repeated_failures_are_reportable
+
+mks `Staff_model::checkLogin()` — `array($roles[0]->name => ...)`
+  → FR-ADM-007 a user holds every role they were given
+  → backend/apps/accounts/services/user_admin_service.py::set_roles
+  → POST /api/v1/auth/users/{id}/roles/
+  → frontend/src/app/(app)/admin/users/
+  → test_parity_a_user_holds_every_role_they_were_given
+
+(no legacy source — there was no user administration screen)
+  → FR-ADM-008 a user is deactivated, never deleted
+  → BR-ADM-004
+  → POST /api/v1/auth/users/{id}/deactivate/
+  → test_parity_a_user_is_deactivated_not_deleted
+  → test_a_user_cannot_be_deleted_through_the_api
+
+(no legacy source)
+  → FR-ADM-009 nobody can remove their own administrative access
+  → BR-ADM-005
+  → test_parity_nobody_can_lock_themselves_out
+  → test_you_cannot_deactivate_yourself
+
+mks — nothing recorded who was given what
+  → FR-ADM-010 every change to who can do what is recorded
+  → BR-ADM-006
+  → backend/apps/accounts/models.py::AuditEvent, AuditAction
+  → GET /api/v1/auth/audit-events/
+  → test_parity_a_grant_change_is_recorded
+
+mks Teacher/Accountant/Librarian with zero permission rows, invisibly
+  → FR-ADM-011 an account with no role is visible as such
+  → GET /api/v1/auth/users/summary/
+  → test_parity_an_account_with_no_roles_is_visible
+  → test_a_user_with_no_roles_is_flagged
+
+mks `payment_methods` holding RTGS / ZWL / USD
+  → FR-ADM-012 a payment method is a settlement type; a currency is a currency
+  → test_parity_payment_methods_are_not_a_currency_list
+
+mks `payment_settings.api_secret_key/salt/api_password/api_signature`
+  → FR-ADM-013 no credential is stored in the database
+  → BR-MSG-008 (module 25, applied again)
+  → test_parity_credentials_are_not_stored_in_the_database
+
+mks `is_active varchar(255)` on 38 of 159 tables
+  → FR-ADM-014 a flag is a boolean
+  → test_parity_a_flag_is_a_boolean_not_a_varchar_255
+
+mks `updated_at varchar` on 48 tables
+  → FR-ADM-015 a timestamp is a timestamp
+  → test_parity_a_timestamp_is_a_timestamp
+
+mks `languages.is_deleted varchar(10) NOT NULL DEFAULT 'yes'`
+  → FR-ADM-016 a record is not born deleted
+  → test_parity_a_soft_delete_flag_does_not_default_to_deleted
+```
+
+### Legacy defects found in this module
+
+| # | Legacy behaviour | Decision |
+|---|---|---|
+| **Successes only** ★ | `userlog` records no failed sign-in, so a run of attempts against an account leaves no trace | **Deprecate** — every outcome recorded |
+| **No check on the log** ★ | `admin/Userlog.php` — **0 checks / 2 methods** — shows every user's email, IP and user agent; `user_log` is defined in the DB and checked by nothing | **Deprecate** — `administration.audit_log` |
+| **A timestamp that rewrites itself** ★ | `login_datetime ... ON UPDATE current_timestamp()` | **Deprecate** — `auto_now_add`, never `auto_now` |
+| **No primary key** | `id int(11)` with no auto-increment; the sample row is `id = 0` | **Deprecate** |
+| **Name strings as identities** | `user varchar(100)`, `role varchar(100)` — renaming a role rewrites history | **Deprecate** — foreign keys |
+| **Only the first role loads** ★ | `array($roles[0]->name => ...)`, so a second role does nothing | **Deprecate** — every role applies |
+| **No user administration** ★ | No screen to create, deactivate, re-role or reset. Teacher, Accountant and Librarian sat on **zero** permission rows | **Improve** — a real administration surface, and a count of accounts with no role |
+| **No record of grants** ★ | Nothing anywhere recorded who was given what | **Improve** — `AuditEvent` |
+| **269 orphaned grant rows** | Pointing at role ids absent from `roles` | **Deprecate** — a real foreign key |
+| **`payment_methods` is a currency list** ★ | It holds `RTGS`, `ZWL`, `USD` | **Deprecate** — module 8 owns currencies; the method stays a settlement type |
+| **Credentials in the database** ★ | `payment_settings.api_secret_key`, `.salt`, `.api_password`, `.api_signature` in plain `varchar(200)` | **Deprecate** — environment only, as module 25 |
+| **`is_active varchar(255)`** ★ | On **38 of 159 tables**, written on insert and read by nothing | **Deprecate** — booleans |
+| **`updated_at varchar`** ★ | On **48 tables**, `NOT NULL` with no default, so it holds `''` | **Deprecate** — real timestamps |
+| **Born deleted** | `languages.is_deleted varchar(10) DEFAULT 'yes'` | **Deprecate** |
+| **`sessions` is not sessions** | It holds academic years | **Deprecate** — `AcademicYear` (module 1) |
+| **`location` is three tables in one** | Location, department, designation and description as `varchar`s | **Deprecate** — `Department` and `Designation` (module 3) |
+
+### Not carried forward
+
+| Legacy | Reason |
+|---|---|
+| `userlog` | Successes only, no key, mutable timestamp, unguarded screen |
+| `payment_methods` | A currency list under the wrong name |
+| `payment_settings` | Credentials do not belong in the database |
+| `sessions`, `location` | Already modelled properly in modules 1 and 3 |
+| `languages` | See OQ-9 — no answer yet on whether multi-language is required |
+
+### Deferred, with a reason
+
+| Item | Why |
+|---|---|
+| **Languages / RTL** | **OQ-9** is still unanswered. Building a translation surface before knowing whether the school needs one would be scope invented rather than delivered |
+| **Payment gateway settings** | **OQ-8** asks which of the five vendored gateways are actually live. The credentials belong in the environment either way, as module 25 established; the operational settings wait on the answer |
+| **Backup & restore** (`administration.backup`) | The permission code exists and is seeded. A database backup is a **deployment** concern — it belongs with the production-readiness phase, where the storage target, retention and restore drill are decided together, not as a button in the app |
+
+### Checked and *not* a defect
+
+`administration.audit_log` is granted `RW` to the admin role by the
+`administration.*` wildcard, which nominally includes `add` and `change`. Both
+viewsets are `ReadOnlyModelViewSet`, so those grants reach no endpoint and the
+log stays append-only. Verified rather than assumed: `POST` to either collection
+returns 405.
+
+### Deviations from the Blueprint
+
+| # | Blueprint said | Built instead | Why |
+|---|---|---|---|
+| D-28.1 | Row 30 lists 11 tables for System Settings | Most were already built | Modules 1, 3 and 8 delivered academic years, terms, departments, designations and currencies; module 9 finance settings; module 25 channel settings. Module 28 built what was left: **user administration** and the **audit log**, both of which were `planned: true` placeholders in the navigation |
+| D-28.2 | — | The audit log records **security acts**, not every field change | Every business record already carries `created_by`, `updated_by` and its own history — a payment knows who took it, a journal entry knows who posted it. A second log duplicating that would create two answers to one question. What no record carries is who was given the *ability*, and that is what this log is for |
+| D-28.3 | — | `administration.user` gains an `approve` action, granted to the admin role | Deactivating an account and setting somebody's password are the two acts that most change who can do what. The wildcard `administration.*: RW` does not include `approve`, so the role gets it explicitly |
+| D-28.4 | — | `X-Forwarded-For` is only trusted when `USE_X_FORWARDED_FOR` is set | A client can send the header itself and would otherwise choose what the log says about them |
+| D-28.5 | — | Clearing a lockout does not clear `last_login_ip` | `User.reset_failed_logins()` defaults its `ip` argument to None, so calling it from an administrative action would erase where the user last signed in from |
+| D-28.6 | — | A user created without a password has an **unusable** password | Better than inventing one and emailing it. The account exists and a reset must be issued before anyone can sign in |

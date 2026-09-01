@@ -44,13 +44,28 @@ def _client_ip(request):
 
 
 def login(request, username, password):
-    """Authenticate, enforcing lockout. Raises AuthError on any failure."""
+    """
+    Authenticate, enforcing lockout. Raises AuthError on any failure.
+
+    ★ Module 28: every outcome is recorded, not only the successful ones.
+    Legacy's `userlog` logged successes alone, so a run of failed attempts
+    against an account left no trace — the one thing a login log exists to show.
+    The recording never changes the outcome: `record_login` swallows its own
+    failures.
+    """
+    from apps.accounts.models import LoginOutcome
+    from apps.accounts.services import audit_service
+
     threshold = settings.ACCOUNT_LOCKOUT_THRESHOLD
     lock_minutes = settings.ACCOUNT_LOCKOUT_DURATION_MINUTES
 
     existing = User.objects.filter(username=username).first()
 
     if existing and existing.is_locked:
+        audit_service.record_login(
+            request=request, username=username,
+            outcome=LoginOutcome.LOCKED, user=existing,
+        )
         raise AuthError(
             "account_locked",
             "This account is temporarily locked. Try again later.",
@@ -61,16 +76,28 @@ def login(request, username, password):
     if user is None:
         if existing:
             existing.register_failed_login(threshold, lock_minutes)
+        audit_service.record_login(
+            request=request, username=username,
+            outcome=LoginOutcome.BAD_CREDENTIALS, user=existing,
+        )
         # BR-AUTH-005: identical message whether or not the username exists.
         raise AuthError("invalid_credentials", "Invalid username or password.")
 
     if not user.is_active:
+        audit_service.record_login(
+            request=request, username=username,
+            outcome=LoginOutcome.INACTIVE, user=user,
+        )
         raise AuthError(
             "account_disabled",
             "This account is disabled. Contact your administrator.",
         )
 
     user.reset_failed_logins(ip=_client_ip(request))
+    audit_service.record_login(
+        request=request, username=username,
+        outcome=LoginOutcome.SUCCESS, user=user,
+    )
     return LoginResult(user=user)
 
 
