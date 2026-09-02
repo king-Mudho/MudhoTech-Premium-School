@@ -1,0 +1,3 @@
+# Captures are committed deliberately: they are the comparison set, and a
+# migration that changes a row count must be able to show what it changed from.
+!*.json
