@@ -36,6 +36,7 @@ api_v1 = [
     path("messages/", include("apps.messaging.urls")),
     path("reports/", include("apps.reporting.urls")),
     path("analytics/", include("apps.analytics.urls")),
+    path("website/", include("apps.website.urls")),
     path("", include("apps.core.urls")),
 ]
 

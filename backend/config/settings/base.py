@@ -72,6 +72,7 @@ LOCAL_APPS = [
     "apps.messaging",
     "apps.reporting",
     "apps.analytics",
+    "apps.website",
 ]
 
 INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
@@ -176,6 +177,9 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_RATES": {
         "login": "10/min",
         "password_reset": "5/hour",
+        # ★ The one endpoint anonymous traffic may write through.
+        # Legacy's equivalent wrote into the staff registers with no limit.
+        "contact_form": "10/hour",
     },
 }
 
@@ -204,6 +208,9 @@ SPECTACULAR_SETTINGS = {
         # field name, two distinct choice sets.
         "AudienceKindEnum": "apps.messaging.models.AudienceKind.choices",
         "RecipientKindEnum": "apps.messaging.models.RecipientKind.choices",
+        # Module 29 adds two more `kind` fields on the public website.
+        "WebsitePostKindEnum": "apps.website.models.PostKind.choices",
+        "ContactKindEnum": "apps.website.models.ContactKind.choices",
     },
     # Note: several modules have a `kind` or `status` field over different
     # choice sets, and spectacular resolves the component-name clash with a hash

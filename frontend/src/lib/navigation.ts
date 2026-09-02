@@ -40,6 +40,7 @@ import {
   MessagesSquare,
   FileBarChart,
   ChartLine,
+  Globe,
   Trophy,
   Users,
 } from "lucide-react";
@@ -337,6 +338,15 @@ export const NAVIGATION: NavSection[] = [
       { label: "Cash Flow", href: "/reports/cash-flow", module: "reporting.financial" },
       { label: "Asset Listings", href: "/reports/asset-listings", module: "reporting.financial" },
       { label: "Asset Impairments", href: "/reports/impairments", module: "reporting.financial" },
+    ],
+  },
+  {
+    label: "Website",
+    icon: Globe,
+    group: "website",
+    items: [
+      { label: "Pages", href: "/website/pages", module: "website.page" },
+      { label: "Messages", href: "/website/messages", module: "website.contact" },
     ],
   },
   {

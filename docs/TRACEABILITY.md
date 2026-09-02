@@ -4274,3 +4274,257 @@ returns 405.
 | D-28.4 | — | `X-Forwarded-For` is only trusted when `USE_X_FORWARDED_FOR` is set | A client can send the header itself and would otherwise choose what the log says about them |
 | D-28.5 | — | Clearing a lockout does not clear `last_login_ip` | `User.reset_failed_logins()` defaults its `ip` argument to None, so calling it from an administrative action would erase where the user last signed in from |
 | D-28.6 | — | A user created without a password has an **unusable** password | Better than inventing one and emailing it. The account exists and a reset must be issued before anyone can sign in |
+
+## Module 29 — Public Website / CMS
+
+This is the only part of the system serving **anonymous** traffic, so OQ-3 set
+its threat model: a public read path must not reach learner or financial data.
+
+### ★ An unpublished page is publicly readable
+
+`Cms_page_model::getBySlug()` serves every public URL (`page/(:any)`), and it is
+this:
+
+```php
+public function getBySlug($slug = null) {
+    $this->db->select()->from('front_cms_pages');
+    if ($slug != null) {
+        $this->db->where('slug', $slug);
+    }
+    $query = $this->db->get();
+    ...
+}
+```
+
+There is **no filter on `publish`**. The column exists on the table, the admin
+screen toggles it, and the public reader ignores it entirely — so a draft is
+served to anyone who knows or guesses its slug. Nothing in either CMS model
+mentions `publish` at all.
+
+That is module 24's dead `contents.is_active` and module 25's unread
+`publish_date` for the third time: a "should this be visible?" flag that nothing
+consults. Here it is on the anonymous-facing surface.
+
+### ★ The public contact form writes into the Front Office registers
+
+`Welcome::page()` takes an anonymous POST and calls, directly:
+
+```php
+if ($record['form_name'] == 'contact_us') {
+    $cont_data = array('name' => ..., 'source' => 'Online', ...);
+    $visitor_id = $this->Visitors_model->add($cont_data);
+}
+if ($record['form_name'] == 'complain') {
+    $complaint_data = array('complaint_type' => 'General', 'source' => 'Online', ...);
+    $complaint_id = $this->complaint_Model->add($complaint_data);
+}
+```
+
+Rows inserted into module 23's `visitors_book` and `complaint` — the school's
+**internal** registers — by unauthenticated internet traffic. No rate limit, no
+verification, no moderation. A script fills both registers in a minute, and a
+member of staff opening the visitor book finds it full of whatever was sent.
+
+### ★ An unknown page URL is a fatal error, not a 404
+
+```php
+$page = $this->cms_page_model->getBySlug($slug);
+if (!$page) {
+    $this->data['page'] = $this->cms_page_model->getBySlug('404-page');
+} else {
+    $this->data['page'] = $this->cms_page_model->getBySlug($slug);
+}
+
+if ($page['is_homepage']) {          // $page is FALSE on the branch above
+    redirect('frontend');
+}
+```
+
+The 404 handling is written and then defeated on the very next line: `$page` is
+falsy exactly when the fallback was needed, and it is subscripted immediately.
+`strpos($page['description'], ...)` twelve lines later does it again.
+`read($slug)` performs no existence check at all before `$page['sidebar']`.
+
+The `else` branch also re-runs `getBySlug($slug)` for a row it already holds.
+
+### ★ The schema
+
+`front_cms_pages.slug varchar(200) DEFAULT NULL` has **no unique constraint**,
+so two pages can claim one public URL and the database decides which is served.
+`publish_date date NOT NULL` has no default and holds **`'0000-00-00'`** on the
+live Home page row. `is_homepage int(1)` lets any number of pages claim to be
+the home page. And the table carries **both** `publish int(10)` and
+`is_active varchar(10) DEFAULT 'no'` — one read, one dead.
+
+### ★ The admin gaps
+
+`Menus::updateMenu()` — the method that **saves** the public navigation — is
+gated on **`can_view`**, the weakest flag there is. `Menus::additem()`,
+`deleteMenuItem()` and `delete_image()` have **no check at all**. And
+`Events::ajaxupload()` is an unguarded multi-file upload:
+
+```php
+function ajaxupload() {
+    if (isset($_FILES['files']) && !empty($_FILES['files'])) {
+        ...
+        $data = array('program_id' => $this->input->post('record_id'), ...);
+        $insert_id = $this->cms_program_model->addImage($data);
+```
+
+No permission check, and `program_id` comes straight from POST with no check
+that the program exists or that the caller may touch it.
+
+### Checked and *not* a defect — the exception worth naming
+
+The CMS admin is the **best-wired permission area in the codebase**. All seven
+codes — `banner_images`, `event`, `gallery`, `media_manager`, `menus`, `notice`,
+`pages` — **exist in `permission_category`** as rows 61-67 under group 16, and
+every front controller uses its own rather than borrowing. That is the opposite
+of §4.3's 47 controllers borrowing Academics `class`, and the opposite of
+modules 21 and 22, whose codes were absent from the database.
+
+Rows 61-63 carry `can_edit = 0`, which looked like modules 21/22's "checked but
+absent" defect. It is not: `Menus`, `Media` and `Banner` never call
+`can_edit`. Verified before reporting.
+
+Separately, `Front_Controller` loads `getSchoolDetail()` on every anonymous
+request, and that query explicitly selects `bank_details1`, `bank_details2` and
+`bank_details3` — the school's banking details, placed in the scope of a public
+page render. **The bundled theme does not print them**, so this is not a live
+leak. It is one template edit away from being one, and is recorded as a latent
+exposure rather than claimed as an active one.
+
+```
+mks/application/models/Cms_page_model.php::getBySlug — no publish filter
+  → FR-WEB-001 the public reader serves published content only
+  → BR-WEB-001
+  → backend/apps/website/models.py::PublishableQuerySet.live
+  → backend/apps/website/services/content_service.py::live_pages, live_posts
+  → GET /api/v1/website/public/pages/{slug}/
+  → test_parity_the_public_reader_honours_the_publish_state
+  → test_a_draft_page_is_a_404
+
+mks `front_cms_pages.publish int(10)` + `is_active varchar(10)`
+  → FR-WEB-002 one flag decides visibility
+  → test_parity_one_flag_decides_visibility_not_two
+
+mks `publish_date date NOT NULL` = '0000-00-00' on the live Home row
+  → FR-WEB-003 a publish window with real dates, honoured
+  → test_parity_the_publish_window_is_honoured
+  → test_a_future_page_is_not_yet_served
+
+mks/application/controllers/Welcome.php::page — $page['is_homepage'] on false
+mks Welcome::read — no existence check
+  → FR-WEB-004 an unknown slug is a 404
+  → BR-WEB-004
+  → test_parity_an_unknown_slug_is_a_404
+  → test_parity_reading_an_unknown_post_is_a_404
+
+mks Welcome::page — Visitors_model->add(), complaint_Model->add() from anon POST
+  → FR-WEB-005 a public submission reaches a moderated queue, never a register
+  → BR-WEB-003
+  → backend/apps/website/models.py::ContactMessage
+  → backend/apps/website/services/contact_service.py::submit, accept
+  → POST /api/v1/website/public/contact/
+  → frontend/src/app/(app)/website/messages/
+  → test_parity_a_submission_reaches_no_staff_register
+  → test_parity_only_a_named_person_creates_the_record
+
+mks — no rate limit of any kind on that form
+  → FR-WEB-006 the public form is rate limited, twice over
+  → backend/apps/website/views.py::PublicContactView (ScopedRateThrottle)
+  → backend/apps/website/models.py::WebsiteSettings.contact_rate_limit_per_hour
+  → test_parity_the_form_is_rate_limited
+
+mks — no address recorded on a public submission
+  → FR-WEB-007 a submission is traceable
+  → test_parity_a_submission_is_traceable
+
+mks `front_cms_pages.slug varchar(200)` with no unique constraint
+  → FR-WEB-008 a slug identifies exactly one page
+  → BR-WEB-002
+  → test_parity_a_slug_identifies_one_page
+
+mks `is_homepage int(1)` with nothing enforcing one
+  → FR-WEB-009 exactly one page is the home page
+  → backend/apps/website/services/content_service.py::set_home_page
+  → test_parity_one_page_is_the_home_page
+
+mks/application/core/MY_Controller.php::Front_Controller — getSchoolDetail()
+  selecting bank_details1/2/3 into every anonymous request
+  → FR-WEB-010 a public response carries website fields only
+  → backend/apps/website/serializers.py::PublicSettingsSerializer
+  → test_parity_no_school_settings_reach_a_public_response
+  → test_parity_the_public_serializers_expose_only_website_fields
+
+(OQ-3's threat model)
+  → FR-WEB-011 no public path reaches learner or financial data
+  → test_parity_the_public_cannot_reach_internal_endpoints
+
+mks/application/controllers/admin/front/Menus.php::updateMenu gated on can_view
+mks ::additem, ::deleteMenuItem, ::delete_image unguarded
+  → FR-WEB-012 saving the navigation is permissioned
+  → backend/apps/website/views.py::MenuItemViewSet (website.menu)
+  → test_parity_saving_the_navigation_needs_more_than_view
+
+mks/application/controllers/admin/front/Events.php::ajaxupload — no check,
+  program_id from POST
+  → FR-WEB-013 an upload is permissioned and belongs to a real post
+  → backend/apps/website/models.py::PostImage
+  → test_parity_an_upload_is_permissioned
+
+(no legacy source — publishing was a field edit)
+  → FR-WEB-014 publishing is its own act, needing `approve`
+  → test_parity_publishing_needs_approve
+  → test_the_state_cannot_be_set_by_a_patch
+
+mks — seven CMS codes, all present in permission_category, none borrowed
+  → FR-WEB-015 the module keeps its own codes
+  → test_parity_the_cms_permission_codes_were_the_best_wired_in_mks
+```
+
+### Legacy defects found in this module
+
+| # | Legacy behaviour | Decision |
+|---|---|---|
+| **Drafts are public** ★ | `getBySlug()` has no `publish` filter, so an unpublished page is served to anyone who knows its slug | **Deprecate** — one queryset decides what is live, and every public read goes through it |
+| **The public form writes to staff registers** ★ | `Welcome::page()` calls `Visitors_model->add()` and `complaint_Model->add()` from an anonymous POST | **Deprecate** — a moderated queue; only a named person's acceptance creates a Front Office record |
+| **No rate limit** ★ | On a form that wrote into staff tables | **Improve** — a DRF scoped throttle and a per-address hourly ceiling the school sets |
+| **A 404 that fatals** ★ | `$page['is_homepage']` on the falsy `$page`, one line after handling it | **Deprecate** — a 404 is a status code |
+| **`read($slug)` unchecked** | No existence check before `$page['sidebar']` | **Deprecate** |
+| **Slug not unique** ★ | `varchar(200) DEFAULT NULL`, so two pages can claim one URL | **Deprecate** — unique, enforced by the database |
+| **Any number of home pages** | `is_homepage int(1)` with nothing enforcing one | **Deprecate** — a partial unique constraint |
+| **Two liveness flags** | `publish int(10)` and `is_active varchar(10)` — one read, one dead | **Deprecate** — one `state` |
+| **Zero date live in the data** | `publish_date = '0000-00-00'` on the Home page row | **Deprecate** |
+| **Navigation saved on `can_view`** ★ | `Menus::updateMenu()` — the method that saves it | **Deprecate** — `website.menu` with `change` |
+| **Unguarded menu writes** | `additem()`, `deleteMenuItem()`, `delete_image()` | **Deprecate** |
+| **Unguarded upload** ★ | `Events::ajaxupload()` — no check, `program_id` from POST | **Deprecate** |
+| **School settings in a public render** | `getSchoolDetail()` selects `bank_details1/2/3` into every anonymous request | **Deprecate** — recorded as latent, not a live leak; the data is simply never in scope here |
+| **A `404-page` row** | A database row existing because the controller could not produce a 404 | **Deprecate** |
+
+### Not carried forward
+
+| Legacy | Reason |
+|---|---|
+| `Cms_page_model::getBySlug()` | Serves drafts |
+| `Welcome::page()`'s form handling | An anonymous write into staff registers |
+| The `404-page` and `complain` rows | A 404 is a status code; a submission is a queued message |
+| `[form-builder:NAME]` in page content | A config lookup keyed by a string parsed out of editable page text |
+
+### Deferred, with a reason
+
+| Item | Why |
+|---|---|
+| **A rendered public site** | This module delivers the **content API** and the screens that manage it. Which front end renders it — a Next.js public route, a static generator, or a designer's template — is a presentation decision that does not change the data or its guarantees, and the API is complete and tested either way. The staff-facing app has no anonymous surface, so publishing a public renderer is a separate deployment question that belongs with production readiness |
+| **Media library / banner images** | Legacy's `Media` and `Banner` controllers manage a file library. `PostImage` covers images on content; a general asset library is worth building when there is a renderer asking for one |
+
+### Deviations from the Blueprint
+
+| # | Blueprint said | Built instead | Why |
+|---|---|---|---|
+| D-29.1 | OQ-3: "a public read path must not reach learner or financial data" | A **public/admin split in the URL**, with public serializers carrying website fields only, and a test walking the internal endpoints anonymously | The boundary should be visible in the router, not just intended |
+| D-29.2 | — | The contact form writes to a **queue**, not to the Front Office | Legacy's anonymous POST created rows in `visitors_book` and `complaint` directly. Making acceptance a permissioned act by a named person is the whole fix |
+| D-29.3 | — | Rate limited twice: a DRF throttle **and** a per-address ceiling in settings | The throttle protects the endpoint; the setting lets a school tighten it without a deploy |
+| D-29.4 | — | Publishing needs `approve` | Putting something in front of the public is a different act from drafting it, and legacy's public reader ignored the flag entirely |
+| D-29.5 | — | The menu omits items pointing at unpublished pages | A menu entry to a draft is a public link to a 404 — module 26's Fixed Assets Reports defect, prevented in the data rather than discovered by a visitor |
+| D-29.6 | — | `WebsiteSettings` holds no school data | Legacy put the school's bank details in the scope of every anonymous page render |

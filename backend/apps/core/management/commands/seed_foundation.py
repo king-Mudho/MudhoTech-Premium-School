@@ -260,6 +260,16 @@ CATALOGUE = {
         ("reporting.financial", "Financial Reports", False),
         ("reporting.bi", "BI Dashboards", False),
     ]),
+    # Module 29. `approve` gates publishing: putting something in front of the
+    # public is a different act from drafting it, and MKS's public reader
+    # ignored the publish flag entirely.
+    "website": ("Public Website", 260, [
+        ("website.page", "Pages", True),
+        ("website.post", "News, Events & Gallery", True),
+        ("website.menu", "Navigation", False),
+        ("website.contact", "Contact Messages", True),
+        ("website.settings", "Website Settings", False),
+    ]),
 }
 
 FULL = ("view", "add", "change", "delete", "approve")
@@ -306,6 +316,7 @@ ROLES = {
         "downloads.*": FULL,
         "messaging.*": FULL,
         "reporting.*": RO,
+        "website.*": FULL,
     }),
     # OQ-1: a real role. Zero permissions in the legacy DB.
     "teacher": ("Teacher", True, False, {
