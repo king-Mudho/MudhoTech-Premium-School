@@ -1,0 +1,341 @@
+{
+  "captured_at": "2026-09-02T04:45:12+00:00",
+  "dump": "melsoftzimco_mksec (live MariaDB, mysqldump --complete-insert)",
+  "dump_sha256": "a2bd749f424ed1ea04d1550df7e8059b27e9802fb93df59da70b42478c887cc5",
+  "dump_bytes": 487909,
+  "tables": 177,
+  "tables_with_rows": 85,
+  "tables_empty": 92,
+  "total_rows": 3766,
+  "row_counts": {
+    "accummdeprec": 0,
+    "allergies": 2,
+    "array_testing": 7,
+    "assets": 0,
+    "assettypes": 0,
+    "attendence_type": 6,
+    "bank_rates": 5,
+    "bank_rates_history": 0,
+    "bankrec": 3,
+    "bankrec_yrperiod": 5,
+    "book_depreciation": 0,
+    "book_issues": 0,
+    "books": 0,
+    "cashbook": 0,
+    "cashbook_accounts": 0,
+    "cashbook_report": 0,
+    "cashbook_temp": 0,
+    "categories": 4,
+    "certificates": 1,
+    "class_sections": 12,
+    "class_teacher": 0,
+    "classes": 6,
+    "complaint": 0,
+    "complaint_type": 0,
+    "content_for": 6,
+    "contents": 3,
+    "currency": 7,
+    "currency_table": 6,
+    "customer": 0,
+    "customer_invoice": 0,
+    "customer_receipt": 0,
+    "customer_statement": 0,
+    "department": 11,
+    "depreciationexpenses": 0,
+    "depreciationmethods": 1,
+    "dispatch_receive": 0,
+    "email_config": 1,
+    "enquiry": 0,
+    "enquiry_type": 0,
+    "events": 0,
+    "exam_results": 1085,
+    "exam_schedules": 116,
+    "exams": 2,
+    "expense_head": 1,
+    "expenses": 2,
+    "fd_department": 3,
+    "fee_groups": 19,
+    "fee_groups_feetype": 57,
+    "fee_receipt_no": 0,
+    "fee_session_groups": 13,
+    "feecategory": 0,
+    "feemasters": 0,
+    "fees_discounts": 0,
+    "feetype": 6,
+    "follow_up": 0,
+    "front_cms_media_gallery": 0,
+    "front_cms_menu_items": 0,
+    "front_cms_menus": 2,
+    "front_cms_page_contents": 0,
+    "front_cms_pages": 4,
+    "front_cms_program_photos": 0,
+    "front_cms_programs": 0,
+    "front_cms_settings": 1,
+    "general_calls": 0,
+    "glaccount_types": 21,
+    "glledger_account": 50,
+    "glsub_account": 24,
+    "grades": 11,
+    "home_currency": 2,
+    "homework": 1,
+    "homework_evaluation": 0,
+    "hostel": 0,
+    "hostel_rooms": 0,
+    "id_card": 1,
+    "incident_categories": 2,
+    "incident_reports": 0,
+    "incident_types": 2,
+    "income": 0,
+    "income_head": 0,
+    "invoicegenaration": 0,
+    "item": 0,
+    "item_category": 0,
+    "item_issue": 0,
+    "item_stock": 0,
+    "item_store": 0,
+    "item_supplier": 0,
+    "journal": 0,
+    "journal_accounts": 7,
+    "journaltemp": 0,
+    "languages": 73,
+    "leave_types": 5,
+    "libarary_members": 3,
+    "location": 3,
+    "medical": 1,
+    "medical_details": 1,
+    "messages": 0,
+    "migrations": 0,
+    "notification_roles": 4,
+    "notification_setting": 5,
+    "payment_methods": 5,
+    "payment_settings": 2,
+    "payslip_allowance": 9,
+    "permission_category": 275,
+    "permission_group": 39,
+    "read_notification": 5,
+    "receiptgenaration": 0,
+    "reference": 0,
+    "roles": 8,
+    "roles_permissions": 696,
+    "room_types": 0,
+    "sch_settings": 1,
+    "school_houses": 0,
+    "sections": 2,
+    "send_notification": 2,
+    "sessions": 17,
+    "sms_config": 0,
+    "source": 0,
+    "sport": 0,
+    "sport_categories": 2,
+    "staff": 11,
+    "staff_attendance": 0,
+    "staff_attendance_type": 0,
+    "staff_designation": 19,
+    "staff_leave_details": 45,
+    "staff_leave_request": 0,
+    "staff_payroll": 0,
+    "staff_payslip": 0,
+    "staff_roles": 11,
+    "staff_timeline": 0,
+    "student_attendences": 3,
+    "student_doc": 0,
+    "student_fees": 0,
+    "student_fees_deposite": 127,
+    "student_fees_discounts": 0,
+    "student_fees_master": 95,
+    "student_session": 98,
+    "student_sibling": 0,
+    "student_sport": 1,
+    "student_timeline": 0,
+    "student_transport_fees": 0,
+    "students": 98,
+    "subjects": 25,
+    "supinvoicegenaration": 0,
+    "supplier": 0,
+    "supplier_invoice": 0,
+    "supplier_receipt": 0,
+    "supplier_statement": 0,
+    "teacher_subjects": 112,
+    "teams": 2,
+    "tempsup_invoice": 0,
+    "timetables": 0,
+    "transfered_funds": 1,
+    "transport_route": 25,
+    "types": 5,
+    "undeposited_funds": 0,
+    "uni_trans_report": 0,
+    "unif_stock_level": 16,
+    "unif_stock_mgnt": 0,
+    "unif_stock_mvmnt": 0,
+    "uniform_group": 12,
+    "uniform_values": 0,
+    "uniformitem": 16,
+    "uniformpos": 0,
+    "uniformposrec": 0,
+    "uniformpostemp": 0,
+    "uniformpostemprec": 0,
+    "uniformstatement": 0,
+    "unifreceipting": 0,
+    "unifreceipttemp": 0,
+    "userlog": 160,
+    "users": 196,
+    "users_authentication": 0,
+    "vehicle_routes": 8,
+    "vehicles": 3,
+    "visitors_book": 0,
+    "visitors_purpose": 0,
+    "warehouse": 1
+  },
+  "control_totals": {
+    "students": {
+      "present": true,
+      "rows": 98,
+      "columns": {}
+    },
+    "staff": {
+      "present": true,
+      "rows": 11,
+      "columns": {}
+    },
+    "student_session": {
+      "present": true,
+      "rows": 98,
+      "columns": {}
+    },
+    "student_fees_master": {
+      "present": true,
+      "rows": 95,
+      "columns": {}
+    },
+    "student_fees_deposite": {
+      "present": true,
+      "rows": 127,
+      "columns": {}
+    },
+    "student_fees_discount": {
+      "present": false
+    },
+    "customer_invoice": {
+      "present": true,
+      "rows": 0,
+      "columns": {}
+    },
+    "supplier_invoice": {
+      "present": true,
+      "rows": 0,
+      "columns": {}
+    },
+    "journal": {
+      "present": true,
+      "rows": 0,
+      "columns": {}
+    },
+    "cashbook": {
+      "present": true,
+      "rows": 0,
+      "columns": {}
+    },
+    "glledger_account": {
+      "present": true,
+      "rows": 50,
+      "columns": {}
+    },
+    "uniformpos": {
+      "present": true,
+      "rows": 0,
+      "columns": {}
+    },
+    "unif_stock_level": {
+      "present": true,
+      "rows": 16,
+      "columns": {
+        "qnty_on_hand": {
+          "values": 16,
+          "sum": 16.0,
+          "negative_rows": 0,
+          "most_negative": null,
+          "non_numeric": 0
+        }
+      }
+    },
+    "unif_stock_mgnt": {
+      "present": true,
+      "rows": 0,
+      "columns": {}
+    },
+    "staff_payslip": {
+      "present": true,
+      "rows": 0,
+      "columns": {}
+    },
+    "exam_results": {
+      "present": true,
+      "rows": 1085,
+      "columns": {}
+    },
+    "attendence": {
+      "present": false
+    },
+    "book_issues": {
+      "present": true,
+      "rows": 0,
+      "columns": {}
+    },
+    "item_stock": {
+      "present": true,
+      "rows": 0,
+      "columns": {}
+    },
+    "assets": {
+      "present": true,
+      "rows": 0,
+      "columns": {}
+    }
+  },
+  "known_wrong": [
+    {
+      "table": "unif_stock_mgnt",
+      "column": "qnty_on_hand",
+      "expectation": "some rows are negative",
+      "why": "Module 16: `$leftquantity = $quantity2 - $quantityuser;` is written back with no guard, so stock goes below zero. Down to -85, with matching negative total_cost_price and profit_loss."
+    },
+    {
+      "table": "unif_stock_mvmnt",
+      "column": "*",
+      "expectation": "every outbound movement appears twice",
+      "why": "Module 16: the pair differs only in how `balance varchar(255)` was formatted."
+    },
+    {
+      "table": "journal",
+      "column": "*",
+      "expectation": "does not balance; nothing posts to it from billing",
+      "why": "Module 9: legacy has no double entry and never posts to the ledger, so a trial balance drawn from it cannot tie."
+    },
+    {
+      "table": "staff_payslip",
+      "column": "net_salary",
+      "expectation": "equals whatever was POSTed, not a computed figure",
+      "why": "Module 13: `Payroll::payslip()` reads net_salary from the request and stores it; the server never computes or checks it."
+    },
+    {
+      "table": "book_issues",
+      "column": "return_date",
+      "expectation": "means the due date until the book comes back, then the return date",
+      "why": "Module 14: one column carrying two meanings, so lateness is unknowable."
+    },
+    {
+      "table": "item_issue",
+      "column": "is_returned",
+      "expectation": "inverted \u2014 every issue is born 'returned'",
+      "why": "Module 15: the flag is inverted at both ends."
+    },
+    {
+      "table": "front_cms_pages",
+      "column": "publish_date",
+      "expectation": "'0000-00-00' on the Home row",
+      "why": "Module 29: `date NOT NULL` with no default."
+    }
+  ],
+  "source": "live database",
+  "school": "MK GROUP OF SCHOOLS SENIOR"
+}

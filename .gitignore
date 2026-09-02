@@ -32,3 +32,8 @@ Thumbs.db
 *.sql
 *.dump
 backups/
+
+# Baseline capture reads SQL dumps that contain real learner data.
+# The aggregate JSON captures are committed; the dumps never are.
+tools/baseline/*.sql
+tools/baseline/__pycache__/

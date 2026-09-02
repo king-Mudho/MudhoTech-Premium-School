@@ -16,7 +16,17 @@ What this reads
 ---------------
 SQL dumps only. It opens no database, starts no service, and touches nothing in
 `mks/`. That keeps it reproducible on any machine with the dumps, and keeps it
-safe to run repeatedly.
+safe to run repeatedly. To capture a live database, dump it first with
+`--complete-insert` and delete the dump afterwards; it contains real student
+data and must never be committed.
+
+Which source is the baseline
+----------------------------
+The five dumps in the repository are **not** the production database. The live
+`melsoftzimco_mksec` holds 177 tables / 3,766 rows / 98 students / 1,085 exam
+results, where the fullest dump holds 6 students and **no exam results at all**.
+`melsoftzimco_mksec` is the migration source; the dump captures are kept only
+for comparison. See `docs/BASELINE.md`.
 
 What this does NOT capture
 --------------------------
@@ -79,8 +89,11 @@ KNOWN_WRONG = [
         "expectation": "some rows are negative",
         "why": (
             "Module 16: `$leftquantity = $quantity2 - $quantityuser;` is written "
-            "back with no guard, so stock goes below zero. Down to -85, with "
-            "matching negative total_cost_price and profit_loss."
+            "back with no guard, so stock goes below zero. 10 of 35 rows in the "
+            "dumps, down to -85, with matching negative total_cost_price and "
+            "profit_loss. Note module 16 first recorded this against "
+            "`unif_stock_level`, which is wrong — that table is non-negative in "
+            "every source. The live database's unif_stock_mgnt is empty."
         ),
     },
     {
@@ -92,10 +105,12 @@ KNOWN_WRONG = [
     {
         "table": "journal",
         "column": "*",
-        "expectation": "does not balance; nothing posts to it from billing",
+        "expectation": "empty, despite 127 real payments against 50 configured accounts",
         "why": (
             "Module 9: legacy has no double entry and never posts to the ledger, "
-            "so a trial balance drawn from it cannot tie."
+            "so a trial balance drawn from it cannot tie. Measured in the live "
+            "database: glledger_account 50, student_fees_deposite 127, "
+            "journal 0, cashbook 0."
         ),
     },
     {
