@@ -25,7 +25,7 @@ SENIOR"**, last sign-in 2026-08-08 — holding materially different data.
 | | Live DB | `mp (2).sql` |
 |---|---:|---:|
 | Tables | **177** | 175 |
-| Rows | **3,766** | 2,402 |
+| Rows | **3,767** | 2,455 |
 | **Students** | **98** | 6 |
 | Staff | **11** | 1 |
 | Users | **196** | 12 |
@@ -34,7 +34,7 @@ SENIOR"**, last sign-in 2026-08-08 — holding materially different data.
 | **Exam results** | **1,085** | **0** |
 | Uniform stock rows | 16 | 126 |
 | `unif_stock_mgnt` | **0** | 35 |
-| `journal` / `cashbook` | **0 / 0** | 6 / 5 |
+| `journal` / `cashbook` | **0 / 0** | 6 / 58 |
 
 They are **not snapshots of one system**. The live database is a school running
 academics and fee collection with no uniforms, ledger or supplier data; the dump
@@ -67,7 +67,7 @@ an inference from reading the code. It is now a measurement from production.
 
 ## What the live database actually contains
 
-**177 tables, 85 populated, 3,766 rows.**
+**177 tables, 86 populated, 3,767 rows.**
 
 | Module area | Rows | Largest tables |
 |---|---:|---|
@@ -81,7 +81,7 @@ an inference from reading the code. It is now a measurement from production.
 | 12 Fleet / 18 Transport | 36 | `transport_route` 25 |
 | 16 Uniforms | 32 | `uniformitem` 16, `unif_stock_level` 16 |
 | 8 Currency | 20 | `currency` 7 |
-| 25 Messages | 11 | `read_notification` 5 |
+| 25 Messages | 12 | `read_notification` 5, `messages` 1 |
 | 29 Website | 7 | `front_cms_pages` 4 |
 | 20 Sport | 5 | `teams` 2 |
 | 13 Payroll | 5 | `leave_types` 5 — **lookup only, 0 payslips** |
@@ -116,7 +116,7 @@ because none exist.
 
 ## ★ Corrections this capture forced
 
-Two classes of error, both caught by measuring rather than reading.
+Three classes of error, all caught by measuring rather than reading.
 
 ### 1. Data-emptiness claims researched against the wrong source
 
@@ -143,7 +143,31 @@ still deny everyone but Super Admin. What changed is only the claim that the
 *tables* were missing — they exist, and the module was configured and never
 used.
 
-### 2. A misattributed measurement
+### 2. The capture's own parser lost rows
+
+Found by `apps/legacy/tests/test_parser_agreement.py`, which exists to hold the
+two copies of the dump parser together — the migration's, and this capture's.
+
+`capture.py` ended each `INSERT` at the first `;` it found. Legacy descriptions
+and `amount_detail` JSON contain semicolons, so the statement was truncated
+there and every later row in it was **silently lost** — the table simply
+reported fewer rows, or zero, with no error.
+
+| Figure | Was | Is |
+|---|---:|---:|
+| Live total rows | 3,766 | **3,767** |
+| Live `messages` | 0 | **1** |
+| `mp (2).sql` total rows | 2,402 | **2,455** |
+| `mp (2).sql` `cashbook` | 5 | **58** |
+
+Both parsers now scan for the statement terminator with quote awareness, and
+the test fails if they ever disagree about the same file again.
+
+**The module 9 finding is unaffected and still exact**: live `journal` = 0,
+`cashbook` = 0, against 50 accounts and 127 deposits. Those were already zero
+and cannot be undercounted.
+
+### 3. A misattributed measurement
 
 Module 16 recorded *"19 rows of the live `unif_stock_level` are negative, down to
 `-85`, with `unif_stock_mgnt` carrying the matching negative `total_cost_price`

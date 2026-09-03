@@ -1,12 +1,12 @@
 {
-  "captured_at": "2026-09-02T04:18:49+00:00",
+  "captured_at": "2026-09-03T04:51:17+00:00",
   "dump": "melsoftschoolpre_mp1.sql",
   "dump_sha256": "21a0a1afd148180f393a36a95926eed90f555a85200e2f8b540d7b29ed1572cb",
   "dump_bytes": 372617,
   "tables": 175,
   "tables_with_rows": 88,
   "tables_empty": 87,
-  "total_rows": 2327,
+  "total_rows": 2378,
   "row_counts": {
     "accummdeprec": 0,
     "allergies": 0,
@@ -21,7 +21,7 @@
     "book_depreciation": 0,
     "book_issues": 0,
     "books": 1,
-    "cashbook": 5,
+    "cashbook": 56,
     "cashbook_accounts": 5,
     "cashbook_report": 0,
     "cashbook_temp": 0,
@@ -238,7 +238,7 @@
     },
     "cashbook": {
       "present": true,
-      "rows": 5,
+      "rows": 56,
       "columns": {}
     },
     "glledger_account": {
@@ -303,7 +303,7 @@
       "table": "unif_stock_mgnt",
       "column": "qnty_on_hand",
       "expectation": "some rows are negative",
-      "why": "Module 16: `$leftquantity = $quantity2 - $quantityuser;` is written back with no guard, so stock goes below zero. Down to -85, with matching negative total_cost_price and profit_loss."
+      "why": "Module 16: `$leftquantity = $quantity2 - $quantityuser;` is written back with no guard, so stock goes below zero. 10 of 35 rows in the dumps, down to -85, with matching negative total_cost_price and profit_loss. Note module 16 first recorded this against `unif_stock_level`, which is wrong \u2014 that table is non-negative in every source. The live database's unif_stock_mgnt is empty."
     },
     {
       "table": "unif_stock_mvmnt",
@@ -314,8 +314,8 @@
     {
       "table": "journal",
       "column": "*",
-      "expectation": "does not balance; nothing posts to it from billing",
-      "why": "Module 9: legacy has no double entry and never posts to the ledger, so a trial balance drawn from it cannot tie."
+      "expectation": "empty, despite 127 real payments against 50 configured accounts",
+      "why": "Module 9: legacy has no double entry and never posts to the ledger, so a trial balance drawn from it cannot tie. Measured in the live database: glledger_account 50, student_fees_deposite 127, journal 0, cashbook 0."
     },
     {
       "table": "staff_payslip",

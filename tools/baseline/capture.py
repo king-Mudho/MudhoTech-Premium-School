@@ -237,8 +237,38 @@ def insert_blocks(sql: str, table: str):
     )
     for match in pattern.finditer(sql):
         columns = [c.strip(" `") for c in match.group(1).split(",")]
-        end = sql.find(";", match.end())
+        end = _statement_end(sql, match.end())
         yield columns, _split_rows(sql[match.end() : end])
+
+
+def _statement_end(sql: str, start: int) -> int:
+    """
+    The `;` that ends this INSERT — not the first one inside a quoted value.
+
+    A plain `sql.find(";")` truncates the statement at the first semicolon in
+    the data and silently returns **zero rows** for the table. `amount_detail`
+    holds JSON with semicolons in descriptions and HTML entities, so this was
+    losing payment rows outright.
+    """
+    i = start
+    in_string = False
+    while i < len(sql):
+        ch = sql[i]
+        if in_string:
+            if ch == "\\":
+                i += 2
+                continue
+            if ch == "'":
+                if i + 1 < len(sql) and sql[i + 1] == "'":
+                    i += 2
+                    continue
+                in_string = False
+        elif ch == "'":
+            in_string = True
+        elif ch == ";":
+            return i
+        i += 1
+    return len(sql)
 
 
 def count_rows(sql: str, table: str) -> int:

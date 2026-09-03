@@ -1,5 +1,5 @@
 {
-  "captured_at": "2026-09-02T04:18:49+00:00",
+  "captured_at": "2026-09-03T04:51:18+00:00",
   "dump": "data_1.sql",
   "dump_sha256": "6e0b991345a9a455127e4e1caa1a0d2fed417e2eda1d6d51a5496af78942f084",
   "dump_bytes": 336549,
@@ -273,7 +273,7 @@
       "table": "unif_stock_mgnt",
       "column": "qnty_on_hand",
       "expectation": "some rows are negative",
-      "why": "Module 16: `$leftquantity = $quantity2 - $quantityuser;` is written back with no guard, so stock goes below zero. Down to -85, with matching negative total_cost_price and profit_loss."
+      "why": "Module 16: `$leftquantity = $quantity2 - $quantityuser;` is written back with no guard, so stock goes below zero. 10 of 35 rows in the dumps, down to -85, with matching negative total_cost_price and profit_loss. Note module 16 first recorded this against `unif_stock_level`, which is wrong \u2014 that table is non-negative in every source. The live database's unif_stock_mgnt is empty."
     },
     {
       "table": "unif_stock_mvmnt",
@@ -284,8 +284,8 @@
     {
       "table": "journal",
       "column": "*",
-      "expectation": "does not balance; nothing posts to it from billing",
-      "why": "Module 9: legacy has no double entry and never posts to the ledger, so a trial balance drawn from it cannot tie."
+      "expectation": "empty, despite 127 real payments against 50 configured accounts",
+      "why": "Module 9: legacy has no double entry and never posts to the ledger, so a trial balance drawn from it cannot tie. Measured in the live database: glledger_account 50, student_fees_deposite 127, journal 0, cashbook 0."
     },
     {
       "table": "staff_payslip",

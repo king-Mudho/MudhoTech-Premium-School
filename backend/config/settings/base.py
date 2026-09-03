@@ -73,6 +73,8 @@ LOCAL_APPS = [
     "apps.reporting",
     "apps.analytics",
     "apps.website",
+    # Not a feature module: the legacy data migration and its audit trail.
+    "apps.legacy",
 ]
 
 INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
