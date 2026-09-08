@@ -1,0 +1,110 @@
+# Production stack.
+#
+# `docker-compose.yml` beside this one is for development — Postgres and Redis
+# only, with the app run from a shell. This file runs the whole thing.
+#
+#     docker compose -f infra/docker-compose.prod.yml --env-file .env.production up -d
+#
+# Nothing here carries a default password. A stack that starts with
+# `POSTGRES_PASSWORD:-something` in it will one day be deployed with exactly
+# that password, which is how the legacy system came to have its database
+# credentials committed to `application/config/database.php`.
+
+name: mudhotech-school-prod
+
+x-backend: &backend
+  build:
+    context: ../backend
+    dockerfile: ../infra/Dockerfile.backend
+    args:
+      # Must match the postgres image below. `manage.py backup` refuses to run
+      # when the client and server major versions differ.
+      PG_MAJOR: "16"
+  image: mudhotech-school-backend:latest
+  restart: unless-stopped
+  env_file: [../.env.production]
+  environment:
+    DJANGO_SETTINGS_MODULE: config.settings.production
+  volumes:
+    - media:/app/media
+    - backups:/backups
+  depends_on:
+    postgres: {condition: service_healthy}
+    redis: {condition: service_healthy}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    # No published port. The database is reachable from the compose network and
+    # nowhere else; a bastion or `docker exec` is the way in.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  api:
+    <<: *backend
+    ports:
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/').status==200 else 1)\""]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+  worker:
+    <<: *backend
+    command: ["celery", "-A", "config", "worker", "--loglevel", "INFO", "--concurrency", "2"]
+    healthcheck:
+      test: ["CMD", "celery", "-A", "config", "inspect", "ping", "-d", "celery@$$HOSTNAME"]
+      interval: 60s
+      timeout: 15s
+      retries: 3
+      start_period: 30s
+
+  beat:
+    <<: *backend
+    command: ["celery", "-A", "config", "beat", "--loglevel", "INFO"]
+
+  frontend:
+    build:
+      context: ../frontend
+      dockerfile: ../infra/Dockerfile.frontend
+      args:
+        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:?set NEXT_PUBLIC_API_BASE_URL}
+    image: mudhotech-school-frontend:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      api: {condition: service_healthy}
+
+volumes:
+  postgres_data:
+  redis_data:
+  media:
+  # Backups live on a named volume so they survive `docker compose down`, but a
+  # volume on the same host as the database is not a backup. Copy them off, and
+  # run `restore_drill` against the copy — see docs/PRODUCTION.md.
+  backups:

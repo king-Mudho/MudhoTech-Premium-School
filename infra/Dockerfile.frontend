@@ -1,0 +1,44 @@
+# Next.js, built once and served from a slim runtime.
+#
+# Two stages because the build needs the whole toolchain and the runtime needs
+# none of it — shipping node_modules into production is how a build-time
+# dependency becomes an attack surface.
+
+FROM node:22-slim AS build
+
+WORKDIR /app
+ENV NEXT_TELEMETRY_DISABLED=1
+
+COPY package.json package-lock.json* ./
+RUN npm ci
+
+COPY . .
+
+# The API base URL is baked in at build time, so an image is specific to the
+# environment it was built for. That is deliberate: a frontend that discovers
+# its backend at runtime is a frontend that can be pointed at the wrong one.
+ARG NEXT_PUBLIC_API_BASE_URL
+ENV NEXT_PUBLIC_API_BASE_URL=${NEXT_PUBLIC_API_BASE_URL}
+
+RUN npm run build
+
+
+FROM node:22-slim AS runtime
+
+WORKDIR /app
+ENV NODE_ENV=production \
+    NEXT_TELEMETRY_DISABLED=1
+
+COPY --from=build /app/package.json /app/package-lock.json* ./
+RUN npm ci --omit=dev
+
+COPY --from=build /app/.next ./.next
+COPY --from=build /app/public ./public
+COPY --from=build /app/next.config.ts ./
+
+RUN useradd --system --create-home --uid 10002 web \
+    && chown -R web:web /app
+USER web
+
+EXPOSE 3000
+CMD ["npm", "run", "start"]

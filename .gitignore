@@ -1,7 +1,13 @@
 # Secrets — never commit
 .env
 *.env
+# `*.env` matches files ENDING in .env, so it does not cover `.env.production`
+# or `.env.local`. Spelled out, because the cost of getting this wrong is a
+# committed database password — which is exactly what legacy MKS did in
+# application/config/database.php.
+.env.*
 !.env.example
+!.env.production.example
 
 # Python
 .venv/

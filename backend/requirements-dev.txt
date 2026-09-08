@@ -1,0 +1,13 @@
+# Test and tooling packages. NOT installed in production — the production image
+# builds from requirements.txt alone, so a test helper cannot become a runtime
+# dependency by accident.
+
+-r requirements.txt
+
+pytest==8.4.2
+pytest-django==4.11.1
+pytest-cov==7.0.0
+coverage==7.15.4
+iniconfig==2.3.0
+pluggy==1.6.0
+Pygments==2.20.0

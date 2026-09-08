@@ -1,0 +1,72 @@
+# Runtime dependencies, pinned.
+#
+# The legacy system had none — the original audit recorded "no tests, no
+# migrations, no dependency manifests" as the reason nothing could verify a
+# refactor. A deployment that cannot be reproduced is a deployment nobody can
+# roll back to.
+#
+# Direct dependencies are listed with a note; transitive ones follow, pinned to
+# what the working tree was built and tested against. Install with:
+#
+#     pip install -r requirements.txt
+#
+# Test and tooling packages are in requirements-dev.txt and are NOT installed in
+# production.
+
+# --- the framework -----------------------------------------------------------
+Django==5.2.8
+djangorestframework==3.16.1
+django-cors-headers==4.9.0
+django-environ==0.12.0
+django-filter==25.2
+drf-spectacular==0.28.0
+
+# --- database ----------------------------------------------------------------
+psycopg==3.2.10
+psycopg-binary==3.2.10
+
+# --- background work ---------------------------------------------------------
+celery==5.5.3
+redis==6.4.0
+
+# --- password hashing --------------------------------------------------------
+# Argon2 first. Legacy stored learner and guardian passwords in plain text.
+argon2-cffi==25.1.0
+argon2-cffi-bindings==25.1.0
+
+# --- images and outbound HTTP ------------------------------------------------
+pillow==12.1.0
+requests==2.32.5
+
+# --- transitive --------------------------------------------------------------
+amqp==5.3.1
+asgiref==3.12.1
+attrs==26.1.0
+billiard==4.2.4
+certifi==2026.7.22
+cffi==2.1.1
+charset-normalizer==3.5.1
+click==8.4.2
+click-didyoumean==0.3.1
+click-plugins==1.1.1.2
+click-repl==0.3.0
+colorama==0.4.6
+idna==3.19
+inflection==0.5.1
+jsonschema==4.26.0
+jsonschema-specifications==2025.9.1
+kombu==5.5.4
+packaging==26.3
+prompt_toolkit==3.0.53
+pycparser==3.0
+python-dateutil==2.9.0.post0
+PyYAML==6.0.3
+referencing==0.37.0
+rpds-py==2026.6.3
+six==1.17.0
+sqlparse==0.5.5
+tzdata==2026.3
+uritemplate==4.2.0
+urllib3==2.7.0
+vine==5.1.0
+wcwidth==0.8.2

@@ -1,0 +1,53 @@
+# The API, the Celery worker and the beat scheduler all run this image; they
+# differ only in the command. One image means one thing to build, one thing to
+# scan, and no chance of a worker running different code from the API — which is
+# how a task starts failing on a code path nobody deployed.
+
+FROM python:3.13-slim AS base
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1
+
+# `postgresql-client` is not optional. `manage.py backup` shells out to
+# `pg_dump`, and the version must match the server — a newer client writes
+# statements an older server rejects and `pg_restore` reports them as ignorable
+# warnings. Pin it to the server's major version and keep the two in step.
+ARG PG_MAJOR=16
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        build-essential libpq-dev curl ca-certificates gnupg \
+    && install -d /usr/share/postgresql-common/pgdg \
+    && curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+        -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
+    && echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] \
+https://apt.postgresql.org/pub/repos/apt $(. /etc/os-release && echo $VERSION_CODENAME)-pgdg main" \
+        > /etc/apt/sources.list.d/pgdg.list \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends postgresql-client-${PG_MAJOR} \
+    && apt-get purge -y --auto-remove build-essential curl gnupg \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+COPY requirements.txt ./
+RUN pip install --no-cache-dir -r requirements.txt gunicorn
+
+COPY . .
+
+# Never root. A container that runs as root turns a bug in the application into
+# a bug in the host.
+RUN useradd --system --create-home --uid 10001 school \
+    && mkdir -p /app/media /app/staticfiles /backups \
+    && chown -R school:school /app /backups
+USER school
+
+EXPOSE 8000
+
+# The API. The worker and the scheduler override this in compose.
+CMD ["gunicorn", "config.wsgi:application", \
+     "--bind", "0.0.0.0:8000", \
+     "--workers", "3", \
+     "--timeout", "60", \
+     "--access-logfile", "-", \
+     "--error-logfile", "-"]
