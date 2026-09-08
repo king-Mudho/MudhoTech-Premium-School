@@ -57,3 +57,16 @@ export interface ClassAttendanceDay {
   present: number;
   absent: number;
 }
+
+/** One staff member's mark for one day. Legacy had no staff register at all. */
+export interface StaffAttendanceRow {
+  id: number;
+  staff: number;
+  staff_name: string;
+  employee_id: string;
+  date: string;
+  attendance_type: number;
+  attendance_code: AttendanceCode;
+  attendance_name: string;
+  remark: string;
+}

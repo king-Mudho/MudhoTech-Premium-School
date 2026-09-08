@@ -7,6 +7,7 @@ import type {
   MarkEntry,
   MarkResult,
   RegisterRow,
+  StaffAttendanceRow,
 } from "@/types/attendance";
 
 type ListParams = Record<string, string | number | boolean | undefined | null>;
@@ -33,6 +34,10 @@ export const attendanceService = {
     date: string;
     remark?: string;
   }) => api.post<MarkResult>("/attendance/register/holiday/", payload),
+
+  /** The staff register, read back. `staff-marks` is read-only server-side. */
+  listStaffMarks: (params?: ListParams) =>
+    api.get<Paginated<StaffAttendanceRow>>("/attendance/staff-marks/", { params }),
 
   markStaffRegister: (payload: {
     date: string;

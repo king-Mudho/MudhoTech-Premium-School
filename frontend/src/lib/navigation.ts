@@ -8,9 +8,11 @@
  * Here every item declares the module code the API itself enforces, so menu
  * visibility and access can never drift apart.
  *
- * Modules not yet built are marked `planned` — they render disabled with a
- * "Coming soon" hint rather than 404ing, so the roadmap is visible without
- * pretending functionality exists.
+ * `planned` renders an item disabled with a "soon" hint rather than 404ing, so
+ * a roadmap is visible without pretending functionality exists. **Nothing is
+ * marked planned any more** — every navigation item resolves to a real screen
+ * over a real endpoint. The flag is kept because the next deferred screen will
+ * want it, not because anything uses it today.
  */
 
 import type { LucideIcon } from "lucide-react";
@@ -94,8 +96,8 @@ export const NAVIGATION: NavSection[] = [
     group: "learners",
     items: [
       { label: "All Learners", href: "/learners", module: "learners.learner" },
-      { label: "Guardians", href: "/learners/guardians", module: "learners.guardian", planned: true },
-      { label: "Enrolment", href: "/learners/enrolment", module: "learners.enrolment", planned: true },
+      { label: "Guardians", href: "/learners/guardians", module: "learners.guardian" },
+      { label: "Enrolment", href: "/learners/enrolment", module: "learners.enrolment" },
     ],
   },
   {
@@ -115,7 +117,7 @@ export const NAVIGATION: NavSection[] = [
     items: [
       { label: "Learner Attendance", href: "/attendance/learners", module: "attendance.learner" },
       { label: "Attendance Report", href: "/attendance/report", module: "attendance.report" },
-      { label: "Staff Attendance", href: "/attendance/staff", module: "attendance.staff", planned: true },
+      { label: "Staff Attendance", href: "/attendance/staff", module: "attendance.staff" },
     ],
   },
   {
@@ -132,7 +134,7 @@ export const NAVIGATION: NavSection[] = [
     group: "examinations",
     items: [
       { label: "Exams", href: "/examinations/exams", module: "examinations.exam" },
-      { label: "Report Cards", href: "/examinations/report-cards", module: "examinations.report_card", planned: true },
+      { label: "Report Cards", href: "/examinations/report-cards", module: "examinations.report_card" },
     ],
   },
   {
@@ -142,8 +144,8 @@ export const NAVIGATION: NavSection[] = [
     items: [
       { label: "Invoices", href: "/billing/invoices", module: "billing.invoice" },
       { label: "Outstanding Fees", href: "/billing/outstanding", module: "billing.report" },
-      { label: "Fee Structure", href: "/billing/fee-structure", module: "billing.fee_structure", planned: true },
-      { label: "Statements", href: "/billing/statements", module: "billing.statement", planned: true },
+      { label: "Fee Structure", href: "/billing/fee-structure", module: "billing.fee_structure" },
+      { label: "Statements", href: "/billing/statements", module: "billing.statement" },
     ],
   },
   {
@@ -155,8 +157,12 @@ export const NAVIGATION: NavSection[] = [
       { label: "Journal", href: "/finance/journal", module: "finance.journal" },
       { label: "Cash Book", href: "/finance/cash-book", module: "finance.cashbook" },
       { label: "Trial Balance", href: "/finance/trial-balance", module: "finance.statement" },
-      { label: "Bank Reconciliation", href: "/finance/bank-reconciliation", module: "finance.bank_reconciliation", planned: true },
-      { label: "Statements", href: "/finance/statements", module: "finance.statement", planned: true },
+      { label: "Bank Reconciliation", href: "/finance/bank-reconciliation", module: "finance.bank_reconciliation" },
+      // Points at the statement pack module 26 already built rather than a
+      // second screen for the same figures. Two screens for one number is the
+      // legacy failure this project keeps finding — its outstanding report
+      // existed twice and the two disagreed.
+      { label: "Statements", href: "/reports/statements", module: "finance.statement" },
     ],
   },
   {
@@ -166,7 +172,7 @@ export const NAVIGATION: NavSection[] = [
     items: [
       { label: "Partners", href: "/partners/list", module: "partners.customer" },
       { label: "Trade Invoices", href: "/partners/invoices", module: "partners.invoice" },
-      { label: "Receipts & Payments", href: "/partners/settlements", module: "partners.settlement", planned: true },
+      { label: "Receipts & Payments", href: "/partners/settlements", module: "partners.settlement" },
     ],
   },
   {
@@ -185,7 +191,7 @@ export const NAVIGATION: NavSection[] = [
     items: [
       { label: "Asset Register", href: "/fixed-assets/register", module: "fixedassets.report" },
       { label: "Depreciation", href: "/fixed-assets/depreciation", module: "fixedassets.depreciation" },
-      { label: "Disposals", href: "/fixed-assets/disposals", module: "fixedassets.disposal", planned: true },
+      { label: "Disposals", href: "/fixed-assets/disposals", module: "fixedassets.disposal" },
     ],
   },
   {
@@ -205,7 +211,7 @@ export const NAVIGATION: NavSection[] = [
     items: [
       { label: "Catalogue", href: "/library/catalogue", module: "library.report" },
       { label: "Loans", href: "/library/loans", module: "library.issue" },
-      { label: "Members", href: "/library/members", module: "library.member", planned: true },
+      { label: "Members", href: "/library/members", module: "library.member" },
     ],
   },
   {
@@ -215,7 +221,7 @@ export const NAVIGATION: NavSection[] = [
     items: [
       { label: "Stock", href: "/inventory/stock", module: "inventory.report" },
       { label: "Item Issues", href: "/inventory/issues", module: "inventory.issue" },
-      { label: "Items", href: "/inventory/items", module: "inventory.item", planned: true },
+      { label: "Items", href: "/inventory/items", module: "inventory.item" },
     ],
   },
   {
