@@ -53,13 +53,26 @@ export const academicsService = {
     api.get<Paginated<SubjectAllocation>>("/academics/subject-allocations/", {
       params,
     }),
-  createAllocation: (payload: Partial<SubjectAllocation>) =>
-    api.post<SubjectAllocation>("/academics/subject-allocations/", payload),
+  createAllocation: (payload: {
+    academic_year: number;
+    class_section: number;
+    subject: number;
+    teacher: number;
+    note?: string;
+  }) => api.post<SubjectAllocation>("/academics/subject-allocations/", payload),
   deleteAllocation: (id: number) =>
     api.delete<void>(`/academics/subject-allocations/${id}/`),
 
   listClassTeachers: (params?: ListParams) =>
     api.get<Paginated<ClassTeacher>>("/academics/class-teachers/", { params }),
+  createClassTeacher: (payload: {
+    academic_year: number;
+    class_section: number;
+    teacher: number;
+    is_primary?: boolean;
+  }) => api.post<ClassTeacher>("/academics/class-teachers/", payload),
+  deleteClassTeacher: (id: number) =>
+    api.delete<void>(`/academics/class-teachers/${id}/`),
 
   listTimetableSlots: (params?: ListParams) =>
     api.get<Paginated<TimetableSlot>>("/academics/timetable-slots/", { params }),

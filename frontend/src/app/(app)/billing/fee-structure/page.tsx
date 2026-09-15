@@ -15,13 +15,16 @@
  * invoice costs, and nothing else.
  */
 
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Trash2 } from "lucide-react";
 import { useState } from "react";
+import { toast } from "sonner";
 
 import { PageHeader } from "@/components/layout/page-header";
 import { MoneyDisplay } from "@/components/shared/money";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/shared/states";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import {
@@ -39,6 +42,14 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { ManageDiscountsDialog } from "@/features/billing/manage-discounts-dialog";
+import { ManageFeeTypesDialog } from "@/features/billing/manage-fee-types-dialog";
+import {
+  AddStructureLineDialog,
+  NewFeeStructureDialog,
+} from "@/features/billing/fee-structure-dialogs";
+import { useAuth } from "@/providers/auth-provider";
+import { ApiError } from "@/services/client";
 import { billingService } from "@/services/billing";
 import { settingsService } from "@/services/settings";
 
@@ -46,6 +57,23 @@ const ALL = "all";
 
 export default function FeeStructurePage() {
   const [year, setYear] = useState(ALL);
+  const queryClient = useQueryClient();
+  const { can } = useAuth();
+  const canEdit = can("billing.fee_structure", "change");
+  const canManageDiscounts = can("billing.discount", "add");
+
+  const deleteLine = useMutation({
+    mutationFn: (lineId: number) => billingService.deleteStructureLine(lineId),
+    onSuccess: () => {
+      toast.success("Charge removed.");
+      void queryClient.invalidateQueries({ queryKey: ["billing", "fee-structures"] });
+    },
+    onError: (error) => {
+      toast.error(
+        error instanceof ApiError ? error.message : "Could not remove the charge."
+      );
+    },
+  });
 
   const years = useQuery({
     queryKey: ["settings", "academic-years"],
@@ -69,6 +97,15 @@ export default function FeeStructurePage() {
         title="Fee Structure"
         description="What each class is charged, per term. An invoice copies this; it does not follow it."
         crumbs={[{ label: "Billing" }, { label: "Fee Structure" }]}
+        actions={
+          canEdit || canManageDiscounts ? (
+            <div className="flex flex-wrap gap-2">
+              {canEdit ? <ManageFeeTypesDialog /> : null}
+              {canManageDiscounts ? <ManageDiscountsDialog /> : null}
+              {canEdit ? <NewFeeStructureDialog /> : null}
+            </div>
+          ) : null
+        }
       />
 
       <Card>
@@ -126,6 +163,7 @@ export default function FeeStructurePage() {
               <span className="text-lg font-medium">
                 <MoneyDisplay amount={structure.total} />
               </span>
+              {canEdit ? <AddStructureLineDialog structureId={structure.id} /> : null}
             </div>
           </CardHeader>
           <CardContent>
@@ -142,6 +180,7 @@ export default function FeeStructurePage() {
                       <TableHead>Fee type</TableHead>
                       <TableHead className="w-40">Due</TableHead>
                       <TableHead className="text-end">Amount</TableHead>
+                      {canEdit ? <TableHead className="w-12" /> : null}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -154,6 +193,21 @@ export default function FeeStructurePage() {
                         <TableCell className="text-end">
                           <MoneyDisplay amount={line.amount} />
                         </TableCell>
+                        {canEdit ? (
+                          <TableCell className="text-end">
+                            <Button
+                              variant="ghost"
+                              size="icon-sm"
+                              disabled={deleteLine.isPending}
+                              onClick={() => deleteLine.mutate(line.id)}
+                            >
+                              <Trash2 className="size-4" aria-hidden />
+                              <span className="sr-only">
+                                Remove {line.fee_type_name}
+                              </span>
+                            </Button>
+                          </TableCell>
+                        ) : null}
                       </TableRow>
                     ))}
                   </TableBody>

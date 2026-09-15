@@ -7,9 +7,16 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-sans);
-  --font-mono: var(--font-geist-mono);
-  --font-heading: var(--font-sans);
+
+  /* Geist, self-hosted via next/font. `--font-geist-sans` / `--font-geist-mono`
+     are set on <html> by the geist package; everything below points at them,
+     with a real system fallback stack so nothing renders in Times. */
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system,
+    "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, "SF Mono", "Cascadia Mono",
+    "Roboto Mono", Menlo, Consolas, monospace;
+  --font-heading: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -36,11 +43,14 @@
   --color-primary-foreground: var(--primary-foreground);
   --color-primary: var(--primary);
   --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
   --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
   --color-popover-foreground: var(--popover-foreground);
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
+
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
@@ -48,82 +58,115 @@
   --radius-2xl: calc(var(--radius) * 1.8);
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
+
+  /* Soft, layered elevation — barely there, never a hard drop shadow. */
+  --shadow-xs: 0 1px 2px 0 oklch(0.2 0.03 250 / 0.04);
+  --shadow-sm: 0 1px 2px -1px oklch(0.2 0.03 250 / 0.06),
+    0 1px 3px 0 oklch(0.2 0.03 250 / 0.05);
+  --shadow-md: 0 2px 4px -2px oklch(0.2 0.03 250 / 0.06),
+    0 4px 12px -2px oklch(0.2 0.03 250 / 0.08);
+  --shadow-lg: 0 4px 8px -4px oklch(0.2 0.03 250 / 0.08),
+    0 12px 28px -6px oklch(0.2 0.03 250 / 0.12);
 }
 
 :root {
   /* MudhoTech Premium School — brand tokens.
-     Deep teal primary with a warm amber accent. Deliberately not AdminLTE's
-     2015 blue, and not the default shadcn neutral. */
-  --background: oklch(0.994 0.002 240);
-  --foreground: oklch(0.205 0.014 240);
+     Confident deep teal, a warm amber accent, cool near-neutral surfaces.
+     Deliberately not AdminLTE's 2015 blue, and not the flat shadcn neutral. */
+  --background: oklch(0.985 0.003 240);
+  --foreground: oklch(0.215 0.018 250);
   --card: oklch(1 0 0);
-  --card-foreground: oklch(0.205 0.014 240);
+  --card-foreground: oklch(0.215 0.018 250);
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.205 0.014 240);
-  --primary: oklch(0.487 0.093 195);
-  --primary-foreground: oklch(0.985 0.005 195);
-  --secondary: oklch(0.962 0.010 210);
-  --secondary-foreground: oklch(0.310 0.030 220);
-  --muted: oklch(0.966 0.006 220);
-  --muted-foreground: oklch(0.520 0.020 230);
-  --accent: oklch(0.948 0.038 85);
-  --accent-foreground: oklch(0.330 0.070 70);
-  --destructive: oklch(0.577 0.220 25);
-  --success: oklch(0.585 0.130 155);
-  --warning: oklch(0.760 0.145 75);
-  --border: oklch(0.912 0.008 225);
-  --input: oklch(0.912 0.008 225);
-  --ring: oklch(0.487 0.093 195);
-  --chart-1: oklch(0.487 0.093 195);
-  --chart-2: oklch(0.640 0.120 75);
-  --chart-3: oklch(0.560 0.100 265);
-  --chart-4: oklch(0.610 0.115 155);
-  --chart-5: oklch(0.585 0.150 25);
-  --radius: 0.5rem;
-  --sidebar: oklch(0.268 0.035 226);
-  --sidebar-foreground: oklch(0.930 0.010 220);
-  --sidebar-primary: oklch(0.640 0.110 195);
-  --sidebar-primary-foreground: oklch(0.145 0.020 230);
-  --sidebar-accent: oklch(0.330 0.038 226);
-  --sidebar-accent-foreground: oklch(0.975 0.005 220);
-  --sidebar-border: oklch(0.360 0.030 226);
-  --sidebar-ring: oklch(0.640 0.110 195);
+  --popover-foreground: oklch(0.215 0.018 250);
+
+  --primary: oklch(0.505 0.108 196);
+  --primary-foreground: oklch(0.99 0.005 195);
+
+  --secondary: oklch(0.965 0.008 220);
+  --secondary-foreground: oklch(0.32 0.028 225);
+  --muted: oklch(0.968 0.005 235);
+  --muted-foreground: oklch(0.505 0.018 240);
+  --accent: oklch(0.955 0.035 85);
+  --accent-foreground: oklch(0.36 0.070 65);
+
+  --destructive: oklch(0.575 0.216 26);
+  --success: oklch(0.575 0.115 158);
+  --success-foreground: oklch(0.985 0.01 158);
+  --warning: oklch(0.78 0.135 78);
+  --warning-foreground: oklch(0.34 0.06 70);
+
+  --border: oklch(0.925 0.005 240);
+  --input: oklch(0.912 0.006 240);
+  --ring: oklch(0.505 0.108 196);
+
+  --chart-1: oklch(0.505 0.108 196);
+  --chart-2: oklch(0.66 0.13 72);
+  --chart-3: oklch(0.55 0.115 268);
+  --chart-4: oklch(0.62 0.12 158);
+  --chart-5: oklch(0.60 0.16 26);
+
+  --radius: 0.625rem;
+
+  /* Sidebar — a crisp near-black slate with the brand hue underneath.
+     Active items get the primary teal as a solid accent. */
+  --sidebar: oklch(0.235 0.017 245);
+  --sidebar-foreground: oklch(0.86 0.01 235);
+  --sidebar-primary: oklch(0.62 0.12 196);
+  --sidebar-primary-foreground: oklch(0.14 0.02 235);
+  --sidebar-accent: oklch(0.30 0.02 243);
+  --sidebar-accent-foreground: oklch(0.98 0.004 220);
+  --sidebar-border: oklch(1 0 0 / 8%);
+  --sidebar-ring: oklch(0.62 0.12 196);
 }
 
 .dark {
-  --background: oklch(0.178 0.016 235);
-  --foreground: oklch(0.960 0.006 220);
-  --card: oklch(0.232 0.020 233);
-  --card-foreground: oklch(0.960 0.006 220);
-  --popover: oklch(0.232 0.020 233);
-  --popover-foreground: oklch(0.960 0.006 220);
-  --primary: oklch(0.690 0.105 195);
-  --primary-foreground: oklch(0.170 0.020 220);
-  --secondary: oklch(0.288 0.022 232);
-  --secondary-foreground: oklch(0.950 0.006 220);
-  --muted: oklch(0.288 0.022 232);
-  --muted-foreground: oklch(0.700 0.016 225);
-  --accent: oklch(0.360 0.045 80);
-  --accent-foreground: oklch(0.950 0.020 85);
-  --destructive: oklch(0.680 0.175 24);
-  --success: oklch(0.680 0.120 155);
-  --warning: oklch(0.790 0.135 75);
-  --border: oklch(1 0 0 / 12%);
-  --input: oklch(1 0 0 / 16%);
-  --ring: oklch(0.690 0.105 195);
-  --chart-1: oklch(0.690 0.105 195);
-  --chart-2: oklch(0.760 0.120 75);
-  --chart-3: oklch(0.680 0.100 265);
-  --chart-4: oklch(0.700 0.110 155);
-  --chart-5: oklch(0.680 0.150 25);
-  --sidebar: oklch(0.216 0.020 233);
-  --sidebar-foreground: oklch(0.930 0.008 220);
-  --sidebar-primary: oklch(0.690 0.105 195);
-  --sidebar-primary-foreground: oklch(0.160 0.018 225);
-  --sidebar-accent: oklch(0.300 0.024 232);
-  --sidebar-accent-foreground: oklch(0.960 0.006 220);
-  --sidebar-border: oklch(1 0 0 / 12%);
-  --sidebar-ring: oklch(0.690 0.105 195);
+  --background: oklch(0.185 0.016 245);
+  --foreground: oklch(0.955 0.006 230);
+  --card: oklch(0.232 0.019 243);
+  --card-foreground: oklch(0.955 0.006 230);
+  --popover: oklch(0.232 0.019 243);
+  --popover-foreground: oklch(0.955 0.006 230);
+
+  --primary: oklch(0.70 0.11 196);
+  --primary-foreground: oklch(0.17 0.02 225);
+
+  --secondary: oklch(0.29 0.02 240);
+  --secondary-foreground: oklch(0.95 0.006 225);
+  --muted: oklch(0.285 0.02 240);
+  --muted-foreground: oklch(0.71 0.016 230);
+  --accent: oklch(0.37 0.045 82);
+  --accent-foreground: oklch(0.95 0.02 85);
+
+  --destructive: oklch(0.68 0.175 24);
+  --success: oklch(0.70 0.12 158);
+  --success-foreground: oklch(0.16 0.02 158);
+  --warning: oklch(0.80 0.13 78);
+  --warning-foreground: oklch(0.20 0.03 70);
+
+  --border: oklch(1 0 0 / 11%);
+  --input: oklch(1 0 0 / 15%);
+  --ring: oklch(0.70 0.11 196);
+
+  --chart-1: oklch(0.70 0.11 196);
+  --chart-2: oklch(0.77 0.12 74);
+  --chart-3: oklch(0.70 0.10 268);
+  --chart-4: oklch(0.72 0.11 158);
+  --chart-5: oklch(0.70 0.15 26);
+
+  --sidebar: oklch(0.205 0.016 244);
+  --sidebar-foreground: oklch(0.90 0.008 225);
+  --sidebar-primary: oklch(0.70 0.11 196);
+  --sidebar-primary-foreground: oklch(0.16 0.018 228);
+  --sidebar-accent: oklch(0.285 0.02 240);
+  --sidebar-accent-foreground: oklch(0.96 0.006 225);
+  --sidebar-border: oklch(1 0 0 / 9%);
+  --sidebar-ring: oklch(0.70 0.11 196);
+
+  --shadow-xs: 0 1px 2px 0 oklch(0 0 0 / 0.25);
+  --shadow-sm: 0 1px 2px -1px oklch(0 0 0 / 0.3), 0 1px 3px 0 oklch(0 0 0 / 0.25);
+  --shadow-md: 0 2px 4px -2px oklch(0 0 0 / 0.3), 0 4px 12px -2px oklch(0 0 0 / 0.35);
+  --shadow-lg: 0 4px 8px -4px oklch(0 0 0 / 0.35), 0 12px 28px -6px oklch(0 0 0 / 0.45);
 }
 
 @layer base {
@@ -132,11 +175,41 @@
   }
   body {
     @apply bg-background text-foreground;
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
   }
   html {
-    @apply font-sans;
+    font-family: var(--font-sans);
+  }
+
+  /* Headings: Geist, tightened tracking, balanced wrapping. */
+  h1, h2, h3, h4, h5, h6 {
+    font-family: var(--font-heading);
+    letter-spacing: -0.011em;
+    text-wrap: balance;
+  }
+
+  /* A calmer default scrollbar that matches the surface. */
+  * {
+    scrollbar-color: var(--border) transparent;
+  }
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: color-mix(in oklch, var(--muted-foreground) 22%, transparent);
+    border: 3px solid transparent;
+    border-radius: 999px;
+    background-clip: content-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: color-mix(in oklch, var(--muted-foreground) 38%, transparent);
+    background-clip: content-box;
   }
 }
+
 @layer base {
   /* Financial tables must align. Legacy MKS used proportional figures
      throughout its ledger screens (CURRENT_UI_UX_AUDIT U12). */
@@ -145,5 +218,15 @@
   table.financial th {
     font-variant-numeric: tabular-nums;
     font-feature-settings: "tnum";
+  }
+}
+
+@layer components {
+  /* Shared elevation for content surfaces. */
+  .surface-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-sm);
   }
 }

@@ -32,10 +32,11 @@ function AcademicContextBadge() {
   if (!year) return null;
 
   return (
-    <span className="hidden items-center gap-1.5 rounded-md bg-muted px-2.5 py-1 text-xs font-medium text-muted-foreground sm:inline-flex">
-      <CalendarDays className="size-3.5" aria-hidden />
-      {year}
-      {term ? ` · ${term}` : ""}
+    <span className="hidden items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1 text-xs font-medium text-muted-foreground sm:inline-flex">
+      <CalendarDays className="size-3.5 text-primary" aria-hidden />
+      <span className="text-foreground">{year}</span>
+      {term ? <span className="text-muted-foreground/70">·</span> : null}
+      {term ? term : null}
     </span>
   );
 }
@@ -55,7 +56,7 @@ export function Header() {
   }
 
   return (
-    <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b bg-background/95 px-4 backdrop-blur">
+    <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-border bg-background/80 px-4 backdrop-blur-md sm:px-6">
       <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
         <SheetTrigger asChild>
           <Button variant="ghost" size="icon" className="md:hidden" aria-label="Open navigation">
@@ -74,11 +75,17 @@ export function Header() {
 
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" className="gap-2 px-2" aria-label="Account menu">
-            <span className="grid size-7 place-items-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">
+          <Button
+            variant="ghost"
+            className="h-9 gap-2 px-1.5 pe-2.5"
+            aria-label="Account menu"
+          >
+            <span className="grid size-7 place-items-center rounded-full bg-primary text-[0.7rem] font-semibold text-primary-foreground ring-2 ring-primary/15">
               {initials}
             </span>
-            <span className="hidden text-sm sm:inline">{user?.full_name}</span>
+            <span className="hidden text-sm font-medium sm:inline">
+              {user?.full_name}
+            </span>
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-56">

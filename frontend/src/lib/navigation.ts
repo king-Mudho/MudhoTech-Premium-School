@@ -107,6 +107,7 @@ export const NAVIGATION: NavSection[] = [
     items: [
       { label: "Class Levels", href: "/academics/classes", module: "academics.class_level" },
       { label: "Subjects", href: "/academics/subjects", module: "academics.subject" },
+      { label: "Allocations", href: "/academics/allocations", module: "academics.subject_allocation" },
       { label: "Timetable", href: "/academics/timetable", module: "academics.timetable" },
     ],
   },
@@ -154,6 +155,7 @@ export const NAVIGATION: NavSection[] = [
     group: "finance",
     items: [
       { label: "Chart of Accounts", href: "/finance/accounts", module: "finance.account" },
+      { label: "Fiscal Periods", href: "/finance/periods", module: "finance.journal" },
       { label: "Journal", href: "/finance/journal", module: "finance.journal" },
       { label: "Cash Book", href: "/finance/cash-book", module: "finance.cashbook" },
       { label: "Trial Balance", href: "/finance/trial-balance", module: "finance.statement" },

@@ -64,9 +64,13 @@ npm run dev                   # http://localhost:3000
 | What | Where |
 |---|---|
 | App | http://localhost:3000 |
-| API docs (Swagger) | http://127.0.0.1:8000/api/docs/ |
-| Health check | http://127.0.0.1:8000/api/v1/health/ |
-| Django admin | http://127.0.0.1:8000/admin/ |
+| API docs (Swagger) | http://localhost:8000/api/docs/ |
+| Health check | http://localhost:8000/api/v1/health/ |
+| Django admin | http://localhost:8000/admin/ |
+
+> Use `localhost` for both, not `127.0.0.1` for one. The session cookie is
+> `SameSite=Lax`; `localhost` and `127.0.0.1` are different sites, so mixing
+> them means the browser drops the session immediately after login.
 
 ## Tests
 

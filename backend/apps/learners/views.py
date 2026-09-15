@@ -1,6 +1,7 @@
 import csv
 
 from django.db import IntegrityError
+from django.db.models import Prefetch
 from django.http import HttpResponse
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import status, viewsets
@@ -103,6 +104,27 @@ class LearnerViewSet(AuditedViewSet):
             ).distinct()
         elif year_id:
             queryset = queryset.filter(enrolments__academic_year_id=year_id).distinct()
+
+        # Attach the learner's placement for the year being viewed (the current
+        # one unless a year filter is given), so the list serializer can show a
+        # class without an N+1. Without this the "Class" column was always blank.
+        placement_year_id = year_id or (
+            AcademicYear.objects.filter(is_current=True)
+            .values_list("id", flat=True)
+            .first()
+        )
+        if placement_year_id:
+            queryset = queryset.prefetch_related(
+                Prefetch(
+                    "enrolments",
+                    queryset=Enrolment.objects.filter(
+                        academic_year_id=placement_year_id, is_active=True
+                    ).select_related(
+                        "class_section__class_level", "class_section__section"
+                    ),
+                    to_attr="_current_enrolments",
+                )
+            )
 
         return queryset
 

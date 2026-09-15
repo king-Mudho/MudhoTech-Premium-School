@@ -1,8 +1,10 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { Layers, LayoutGrid, Rows3 } from "lucide-react";
 
 import { PageHeader } from "@/components/layout/page-header";
+import { StatCard } from "@/components/shared/stat-card";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ClassLevelsPanel } from "@/features/academics/class-levels";
 import { SectionsPanel } from "@/features/academics/sections";
@@ -24,18 +26,22 @@ export default function ClassesPage() {
 
       {summary.data ? (
         <div className="mb-6 grid gap-3 sm:grid-cols-3">
-          {[
-            ["Class levels", summary.data.class_levels],
-            ["Sections", summary.data.sections],
-            ["Classes (level × section)", summary.data.class_sections],
-          ].map(([label, value]) => (
-            <Card key={String(label)}>
-              <CardContent className="pt-6">
-                <p className="text-2xl font-semibold tabular-figures">{value}</p>
-                <p className="text-sm text-muted-foreground">{label}</p>
-              </CardContent>
-            </Card>
-          ))}
+          <StatCard
+            label="Class levels"
+            value={summary.data.class_levels.toLocaleString()}
+            icon={Layers}
+          />
+          <StatCard
+            label="Sections"
+            value={summary.data.sections.toLocaleString()}
+            icon={Rows3}
+          />
+          <StatCard
+            label="Classes (level × section)"
+            value={summary.data.class_sections.toLocaleString()}
+            icon={LayoutGrid}
+            tone="primary"
+          />
         </div>
       ) : null}
 

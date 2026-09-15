@@ -30,6 +30,11 @@ class StaffDocumentSerializer(serializers.ModelSerializer):
 
 class StaffListSerializer(serializers.ModelSerializer):
     full_name = serializers.CharField(read_only=True)
+    #: The linked login account. Subject allocations and class-teacher
+    #: assignments reference the *user*, not the staff profile, so the frontend
+    #: needs this to populate a teacher picker. Null when the profile has no
+    #: login (a staff record can exist before an account is provisioned).
+    user = serializers.IntegerField(source="user_id", read_only=True)
     username = serializers.CharField(source="user.username", read_only=True)
     email = serializers.EmailField(source="user.email", read_only=True)
     department_name = serializers.CharField(source="department.name", read_only=True)
@@ -42,6 +47,7 @@ class StaffListSerializer(serializers.ModelSerializer):
             "id",
             "employee_id",
             "full_name",
+            "user",
             "username",
             "email",
             "contact_no",

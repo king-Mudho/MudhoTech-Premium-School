@@ -3,6 +3,7 @@ import type { Paginated } from "@/types/api";
 import type {
   Discount,
   FeeStructure,
+  FeeStructureLine,
   FeeType,
   Invoice,
   OutstandingRow,
@@ -10,15 +11,63 @@ import type {
   Statement,
 } from "@/types/billing";
 
+interface FeeCategory {
+  id: number;
+  name: string;
+  is_active: boolean;
+}
+
 type ListParams = Record<string, string | number | boolean | undefined | null>;
 
 export const billingService = {
+  listFeeCategories: (params?: ListParams) =>
+    api.get<Paginated<FeeCategory>>("/billing/fee-categories/", { params }),
+  createFeeCategory: (payload: { name: string }) =>
+    api.post<FeeCategory>("/billing/fee-categories/", payload),
+
   listFeeTypes: (params?: ListParams) =>
     api.get<Paginated<FeeType>>("/billing/fee-types/", { params }),
+  createFeeType: (payload: {
+    name: string;
+    code?: string;
+    category?: number | null;
+    description?: string;
+  }) => api.post<FeeType>("/billing/fee-types/", payload),
+  updateFeeType: (id: number, payload: Partial<FeeType>) =>
+    api.patch<FeeType>(`/billing/fee-types/${id}/`, payload),
+
   listStructures: (params?: ListParams) =>
     api.get<Paginated<FeeStructure>>("/billing/fee-structures/", { params }),
+  createStructure: (payload: {
+    academic_year: number;
+    term: number;
+    class_level?: number | null;
+    name: string;
+    description?: string;
+  }) => api.post<FeeStructure>("/billing/fee-structures/", payload),
+  updateStructure: (id: number, payload: Partial<FeeStructure>) =>
+    api.patch<FeeStructure>(`/billing/fee-structures/${id}/`, payload),
+
+  /** One charge in a structure. Money is a string; the frontend never sums it. */
+  addStructureLine: (payload: {
+    structure: number;
+    fee_type: number;
+    amount: string;
+    due_on?: string | null;
+  }) => api.post<FeeStructureLine>("/billing/fee-structure-lines/", payload),
+  deleteStructureLine: (id: number) =>
+    api.delete<void>(`/billing/fee-structure-lines/${id}/`),
+
   listDiscounts: (params?: ListParams) =>
     api.get<Paginated<Discount>>("/billing/discounts/", { params }),
+  createDiscount: (payload: {
+    academic_year: number;
+    name: string;
+    kind: "fixed" | "percent";
+    value: string;
+    code?: string;
+    description?: string;
+  }) => api.post<Discount>("/billing/discounts/", payload),
 
   listInvoices: (params?: ListParams) =>
     api.get<Paginated<Invoice>>("/billing/invoices/", { params }),

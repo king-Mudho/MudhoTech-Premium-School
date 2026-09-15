@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import Link from "next/link";
 
 import {
@@ -26,25 +27,25 @@ export function PageHeader({
   actions?: React.ReactNode;
 }) {
   return (
-    <div className="mb-6 space-y-3">
+    <div className="mb-6 space-y-2.5">
       {crumbs.length > 0 ? (
         <Breadcrumb>
           <BreadcrumbList>
             {crumbs.map((crumb, index) => {
               const last = index === crumbs.length - 1;
               return (
-                <BreadcrumbItem key={`${crumb.label}-${index}`}>
-                  {last || !crumb.href ? (
-                    <BreadcrumbPage>{crumb.label}</BreadcrumbPage>
-                  ) : (
-                    <>
+                <Fragment key={`${crumb.label}-${index}`}>
+                  <BreadcrumbItem>
+                    {last || !crumb.href ? (
+                      <BreadcrumbPage>{crumb.label}</BreadcrumbPage>
+                    ) : (
                       <BreadcrumbLink asChild>
                         <Link href={crumb.href}>{crumb.label}</Link>
                       </BreadcrumbLink>
-                      <BreadcrumbSeparator />
-                    </>
-                  )}
-                </BreadcrumbItem>
+                    )}
+                  </BreadcrumbItem>
+                  {last ? null : <BreadcrumbSeparator />}
+                </Fragment>
               );
             })}
           </BreadcrumbList>
@@ -53,12 +54,18 @@ export function PageHeader({
 
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-1">
-          <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+          <h1 className="font-heading text-[1.625rem] font-semibold leading-tight tracking-tight text-balance">
+            {title}
+          </h1>
           {description ? (
-            <p className="text-sm text-muted-foreground">{description}</p>
+            <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">
+              {description}
+            </p>
           ) : null}
         </div>
-        {actions ? <div className="flex gap-2">{actions}</div> : null}
+        {actions ? (
+          <div className="flex shrink-0 flex-wrap gap-2">{actions}</div>
+        ) : null}
       </div>
     </div>
   );

@@ -43,4 +43,14 @@ export const settingsService = {
 
   listNumberSequences: (params?: ListParams) =>
     api.get<Paginated<NumberSequence>>("/settings/number-sequences/", { params }),
+  /**
+   * Adjust the presentation of a sequence (prefix, zero-padding). The counter
+   * itself is monotonic and allocated under a row lock — BR-BIL-002 — so it is
+   * never rewound here.
+   */
+  updateNumberSequence: (
+    id: number,
+    payload: Partial<Pick<NumberSequence, "prefix" | "padding">>
+  ) =>
+    api.patch<NumberSequence>(`/settings/number-sequences/${id}/`, payload),
 };

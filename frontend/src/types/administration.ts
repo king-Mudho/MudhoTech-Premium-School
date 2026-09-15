@@ -82,3 +82,52 @@ export interface AuditEvent {
   ip_address: string | null;
   occurred_at: string;
 }
+
+/**
+ * Roles and the permission catalogue.
+ *
+ * ★ MKS had 47 controllers sharing one permission code and loaded only a
+ * user's first role, so what a role could actually do was unknowable from the
+ * screen. Here each role carries its resolved per-module actions.
+ */
+
+export interface RolePermission {
+  id: number;
+  module: number;
+  module_code: string;
+  can_view: boolean;
+  can_add: boolean;
+  can_change: boolean;
+  can_delete: boolean;
+  can_approve: boolean;
+}
+
+export interface Role {
+  id: number;
+  code: string;
+  name: string;
+  description: string;
+  is_system: boolean;
+  is_superuser_role: boolean;
+  is_active: boolean;
+  permissions: RolePermission[];
+}
+
+export interface PermissionModule {
+  id: number;
+  code: string;
+  name: string;
+  description: string;
+  supports_approve: boolean;
+  is_active: boolean;
+}
+
+export interface PermissionGroup {
+  id: number;
+  code: string;
+  name: string;
+  description: string;
+  sequence: number;
+  is_active: boolean;
+  modules: PermissionModule[];
+}

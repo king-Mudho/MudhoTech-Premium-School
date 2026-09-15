@@ -118,6 +118,17 @@ def _provision_login(*, username, user_type, first_name="", last_name=""):
     )
     account.must_change_password = True
     account.save(update_fields=["must_change_password"])
+
+    # Give the portal account the role that matches its type. Without this a
+    # learner or guardian could sign in and hold nothing — the exact state
+    # `seed_foundation`'s Teacher/Accountant/Librarian roles were built to leave
+    # behind. The role code equals the user_type value ("learner"/"guardian").
+    from apps.accounts.models import Role
+
+    role = Role.objects.filter(code=user_type, is_active=True).first()
+    if role is not None:
+        account.roles.add(role)
+
     return account
 
 

@@ -132,7 +132,10 @@ class LearnerListSerializer(serializers.ModelSerializer):
         )
 
     def get_current_class(self, obj):
-        # Annotated by the viewset to avoid an N+1 per row.
+        # Prefetched by the viewset (`_current_enrolments`) to avoid an N+1.
+        enrolments = getattr(obj, "_current_enrolments", None)
+        if enrolments:
+            return str(enrolments[0].class_section)
         enrolment = getattr(obj, "_current_enrolment", None)
         return str(enrolment.class_section) if enrolment else None
 

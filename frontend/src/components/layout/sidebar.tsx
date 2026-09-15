@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useMemo, useState } from "react";
-import { ChevronDown, GraduationCap } from "lucide-react";
+import { ChevronRight, GraduationCap } from "lucide-react";
 
 import { NAVIGATION, type NavSection } from "@/lib/navigation";
 import { useAuth } from "@/providers/auth-provider";
@@ -26,6 +26,9 @@ function useVisibleNavigation() {
   }, [can, canAnyInGroup]);
 }
 
+const rowBase =
+  "group/nav flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors";
+
 function SectionBlock({
   section,
   pathname,
@@ -35,7 +38,9 @@ function SectionBlock({
   pathname: string;
   onNavigate?: () => void;
 }) {
-  const containsActive = section.items.some((item) => pathname.startsWith(item.href));
+  const containsActive = section.items.some((item) =>
+    pathname.startsWith(item.href)
+  );
   const [open, setOpen] = useState(containsActive);
   const Icon = section.icon;
   const single = section.items.length === 1 && !section.group;
@@ -49,12 +54,19 @@ function SectionBlock({
         onClick={onNavigate}
         aria-current={active ? "page" : undefined}
         className={cn(
-          "flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors",
-          "text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
-          active && "bg-sidebar-primary/15 text-sidebar-primary-foreground"
+          rowBase,
+          "relative text-sidebar-foreground/75 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+          active &&
+            "bg-sidebar-accent text-sidebar-accent-foreground before:absolute before:inset-y-1.5 before:-left-3 before:w-1 before:rounded-full before:bg-sidebar-primary"
         )}
       >
-        <Icon className="size-4 shrink-0" aria-hidden />
+        <Icon
+          className={cn(
+            "size-4 shrink-0 text-sidebar-foreground/55 transition-colors group-hover/nav:text-sidebar-foreground/80",
+            active && "text-sidebar-primary"
+          )}
+          aria-hidden
+        />
         {section.label}
       </Link>
     );
@@ -67,20 +79,30 @@ function SectionBlock({
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         className={cn(
-          "flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors",
-          "text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+          rowBase,
+          "w-full text-sidebar-foreground/75 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+          containsActive && !open && "text-sidebar-foreground"
         )}
       >
-        <Icon className="size-4 shrink-0" aria-hidden />
+        <Icon
+          className={cn(
+            "size-4 shrink-0 text-sidebar-foreground/55 transition-colors group-hover/nav:text-sidebar-foreground/80",
+            containsActive && "text-sidebar-primary/90"
+          )}
+          aria-hidden
+        />
         <span className="flex-1 text-start">{section.label}</span>
-        <ChevronDown
-          className={cn("size-4 transition-transform", open && "rotate-180")}
+        <ChevronRight
+          className={cn(
+            "size-3.5 text-sidebar-foreground/40 transition-transform",
+            open && "rotate-90"
+          )}
           aria-hidden
         />
       </button>
 
       {open ? (
-        <ul className="mt-1 space-y-0.5 ps-9">
+        <ul className="relative mt-0.5 ms-[1.35rem] space-y-0.5 border-s border-sidebar-border ps-3">
           {section.items.map((item) => {
             const active = pathname === item.href;
             if (item.planned) {
@@ -89,25 +111,27 @@ function SectionBlock({
                   <span
                     title="Coming soon"
                     aria-disabled="true"
-                    className="flex cursor-not-allowed items-center justify-between rounded-md px-3 py-1.5 text-sm text-sidebar-foreground/40"
+                    className="flex cursor-not-allowed items-center justify-between rounded-md px-2.5 py-1.5 text-[0.8125rem] text-sidebar-foreground/35"
                   >
                     {item.label}
-                    <span className="text-[10px] uppercase tracking-wide">soon</span>
+                    <span className="text-[10px] uppercase tracking-wide">
+                      soon
+                    </span>
                   </span>
                 </li>
               );
             }
             return (
-              <li key={item.href}>
+              <li key={item.href} className="relative">
                 <Link
                   href={item.href}
                   onClick={onNavigate}
                   aria-current={active ? "page" : undefined}
                   className={cn(
-                    "block rounded-md px-3 py-1.5 text-sm transition-colors",
-                    "text-sidebar-foreground/75 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+                    "block rounded-md px-2.5 py-1.5 text-[0.8125rem] transition-colors",
+                    "text-sidebar-foreground/65 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
                     active &&
-                      "bg-sidebar-primary/20 font-medium text-sidebar-primary-foreground"
+                      "bg-sidebar-accent font-medium text-sidebar-accent-foreground before:absolute before:-left-3 before:top-1/2 before:h-4 before:w-px before:-translate-y-1/2 before:bg-sidebar-primary"
                   )}
                 >
                   {item.label}
@@ -127,17 +151,22 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
 
   return (
     <div className="flex h-full flex-col bg-sidebar text-sidebar-foreground">
-      <div className="flex items-center gap-2 border-b border-sidebar-border px-4 py-4">
-        <div className="grid size-9 place-items-center rounded-md bg-sidebar-primary/20">
+      <div className="flex items-center gap-2.5 px-4 py-4">
+        <div className="grid size-9 shrink-0 place-items-center rounded-lg bg-sidebar-primary/15 ring-1 ring-inset ring-sidebar-primary/25">
           <GraduationCap className="size-5 text-sidebar-primary" aria-hidden />
         </div>
         <div className="leading-tight">
-          <p className="text-sm font-semibold">MudhoTech</p>
-          <p className="text-xs text-sidebar-foreground/60">Premium School</p>
+          <p className="text-sm font-semibold tracking-tight">MudhoTech</p>
+          <p className="text-[0.6875rem] font-medium uppercase tracking-wider text-sidebar-foreground/45">
+            Premium School
+          </p>
         </div>
       </div>
 
-      <nav aria-label="Main" className="flex-1 space-y-1 overflow-y-auto p-3">
+      <nav
+        aria-label="Main"
+        className="flex-1 space-y-0.5 overflow-y-auto px-3 pb-4 [scrollbar-width:thin]"
+      >
         {sections.map((section) => (
           <SectionBlock
             key={section.label}
@@ -153,7 +182,7 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
 
 export function Sidebar() {
   return (
-    <aside className="hidden w-64 shrink-0 border-e border-sidebar-border md:block">
+    <aside className="hidden w-64 shrink-0 border-e border-sidebar-border bg-sidebar md:block">
       <div className="sticky top-0 h-dvh">
         <SidebarContent />
       </div>

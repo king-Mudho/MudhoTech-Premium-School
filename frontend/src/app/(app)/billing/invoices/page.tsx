@@ -26,17 +26,22 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { InvoiceActions } from "@/features/billing/invoice-actions";
+import { RaiseInvoicesDialog } from "@/features/billing/raise-invoices-dialog";
 import { ReceivePaymentDialog } from "@/features/billing/receive-payment-dialog";
 import { useAuth } from "@/providers/auth-provider";
 import { billingService } from "@/services/billing";
 import { settingsService } from "@/services/settings";
 import type { InvoiceStatus } from "@/types/billing";
 
-const STATUS_VARIANT: Record<InvoiceStatus, "default" | "secondary" | "outline"> = {
+const STATUS_VARIANT: Record<
+  InvoiceStatus,
+  "secondary" | "outline" | "success" | "warning"
+> = {
   draft: "outline",
-  issued: "outline",
+  issued: "warning",
   part_paid: "secondary",
-  paid: "default",
+  paid: "success",
   cancelled: "outline",
 };
 
@@ -72,7 +77,12 @@ export default function InvoicesPage() {
         title="Invoices"
         description="What each learner owes this term. Invoices are term-scoped."
         crumbs={[{ label: "Billing" }, { label: "Invoices" }]}
-        actions={can("billing.payment", "add") ? <ReceivePaymentDialog /> : null}
+        actions={
+          <div className="flex flex-wrap gap-2">
+            {can("billing.invoice", "add") ? <RaiseInvoicesDialog /> : null}
+            {can("billing.payment", "add") ? <ReceivePaymentDialog /> : null}
+          </div>
+        }
       />
 
       <Card>
@@ -140,6 +150,7 @@ export default function InvoicesPage() {
                       <TableHead className="text-end">Paid</TableHead>
                       <TableHead className="text-end">Balance</TableHead>
                       <TableHead className="w-28">Status</TableHead>
+                      <TableHead className="w-12" />
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -168,6 +179,9 @@ export default function InvoicesPage() {
                           <Badge variant={STATUS_VARIANT[invoice.status]}>
                             {invoice.status.replace("_", " ")}
                           </Badge>
+                        </TableCell>
+                        <TableCell className="text-end">
+                          <InvoiceActions invoice={invoice} />
                         </TableCell>
                       </TableRow>
                     ))}

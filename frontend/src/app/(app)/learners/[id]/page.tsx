@@ -18,6 +18,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { EnrolLearnerDialog } from "@/features/learners/enrol-learner-dialog";
+import { LinkGuardianDialog } from "@/features/learners/link-guardian-dialog";
 import { useAuth } from "@/providers/auth-provider";
 import { ApiError } from "@/services/client";
 import { learnersService } from "@/services/learners";
@@ -64,6 +66,8 @@ export default function LearnerDetailPage() {
   }
 
   const data = learner.data!;
+  const canEnrol = can("learners.enrolment", "add");
+  const canLinkGuardian = can("learners.guardian", "add");
 
   const details: Array<[string, string]> = [
     ["Admission no.", data.admission_no],
@@ -128,8 +132,11 @@ export default function LearnerDetailPage() {
         </Card>
 
         <Card>
-          <CardHeader>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0">
             <CardTitle>Guardians</CardTitle>
+            {canLinkGuardian && data.is_active ? (
+              <LinkGuardianDialog learnerId={id} />
+            ) : null}
           </CardHeader>
           <CardContent>
             {data.guardian_links.length === 0 ? (
@@ -157,8 +164,11 @@ export default function LearnerDetailPage() {
         </Card>
 
         <Card className="lg:col-span-2">
-          <CardHeader>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0">
             <CardTitle>Enrolment history</CardTitle>
+            {canEnrol && data.is_active ? (
+              <EnrolLearnerDialog learnerId={id} />
+            ) : null}
           </CardHeader>
           <CardContent>
             {data.enrolments.length === 0 ? (

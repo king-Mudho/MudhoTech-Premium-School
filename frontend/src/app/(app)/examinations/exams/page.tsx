@@ -17,6 +17,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { CreateExamDialog } from "@/features/examinations/create-exam-dialog";
 import { useAuth } from "@/providers/auth-provider";
 import { ApiError } from "@/services/client";
 import { examinationsService } from "@/services/examinations";
@@ -26,6 +27,7 @@ export default function ExamsPage() {
   const queryClient = useQueryClient();
   const { can } = useAuth();
   const canPublish = can("examinations.exam", "approve");
+  const canCreate = can("examinations.exam", "add");
 
   const context = useQuery({
     queryKey: ["settings", "current-context"],
@@ -61,6 +63,7 @@ export default function ExamsPage() {
         title="Examinations"
         description="Exams and their papers. Results stay hidden from report cards until an exam is published."
         crumbs={[{ label: "Examinations" }]}
+        actions={canCreate ? <CreateExamDialog /> : null}
       />
 
       <Card>

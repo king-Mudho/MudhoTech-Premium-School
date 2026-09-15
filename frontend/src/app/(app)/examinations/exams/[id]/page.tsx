@@ -26,13 +26,17 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { CreatePaperDialog } from "@/features/examinations/create-paper-dialog";
 import { MarksEntry } from "@/features/examinations/marks-entry";
+import { useAuth } from "@/providers/auth-provider";
 import { academicsService } from "@/services/academics";
 import { examinationsService } from "@/services/examinations";
 
 export default function ExamDetailPage() {
   const params = useParams<{ id: string }>();
   const id = Number(params.id);
+  const { can } = useAuth();
+  const canSchedule = can("examinations.schedule", "add");
   const [paperId, setPaperId] = useState<string>("");
   const [classSection, setClassSection] = useState<string>("");
 
@@ -84,8 +88,9 @@ export default function ExamDetailPage() {
 
       <div className="space-y-4">
         <Card>
-          <CardHeader>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0">
             <CardTitle>Marks entry</CardTitle>
+            {canSchedule ? <CreatePaperDialog examId={id} /> : null}
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="space-y-2">

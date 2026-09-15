@@ -9,12 +9,18 @@
  * - A 401/403 is a real status code, not a redirect to an HTML page. The legacy
  *   system answered denials with 302 -> HTML 200, which a fetch() client cannot
  *   distinguish from success.
+ *
+ * ★ The API host must be the **same site** as the app. The session cookie is
+ *   `SameSite=Lax`, so it is neither stored nor sent when the API is on a
+ *   different site — and `localhost` and `127.0.0.1` are different sites. The
+ *   app runs on `localhost:3000`, so the API default is `localhost:8000`.
+ *   Pointing this at `127.0.0.1` silently breaks every session after login.
  */
 
 import type { ApiErrorBody } from "@/types/api";
 
 export const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:8000/api/v1";
+  process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000/api/v1";
 
 const UNSAFE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 

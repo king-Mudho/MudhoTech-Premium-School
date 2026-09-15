@@ -31,6 +31,8 @@ export interface StaffListItem {
   id: number;
   employee_id: string;
   full_name: string;
+  /** The linked login account id, or null when none is provisioned. */
+  user: number | null;
   username: string;
   email: string | null;
   contact_no: string;

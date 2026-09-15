@@ -6,6 +6,8 @@ import type {
   AuditEvent,
   FailedAttempts,
   LoginEvent,
+  PermissionGroup,
+  Role,
 } from "@/types/administration";
 
 type ListParams = Record<string, string | number | boolean | undefined | null>;
@@ -46,4 +48,11 @@ export const administrationService = {
     }),
   listAuditEvents: (params?: ListParams) =>
     api.get<Paginated<AuditEvent>>("/auth/audit-events/", { params }),
+
+  /** ★ Every role with its resolved per-module actions — see RolesPage. */
+  listRoles: (params?: ListParams) =>
+    api.get<Paginated<Role>>("/auth/roles/", { params }),
+  /** The permission catalogue: what a role *can* be granted, grouped. */
+  listPermissionGroups: (params?: ListParams) =>
+    api.get<Paginated<PermissionGroup>>("/auth/permission-groups/", { params }),
 };
