@@ -5,7 +5,9 @@ from django.utils.dateparse import parse_date
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
+from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from apps.certificates.models import (
@@ -18,7 +20,9 @@ from apps.certificates.models import (
     IssuedDocument,
 )
 from apps.certificates.serializers import (
+    ArtworkSerializer,
     CertificateTemplateSerializer,
+    VerificationResultSerializer,
     ExpiringCardRowSerializer,
     IdCardTemplateSerializer,
     IssueBatchSerializer,
@@ -230,6 +234,7 @@ class IssuedDocumentViewSet(viewsets.ReadOnlyModelViewSet):
         "id_card": "add",
         "batch": "add",
         "preview": "view",
+        "artwork": "view",
         # Revoking withdraws a document the school has already handed over.
         "revoke": "approve",
     }
@@ -268,6 +273,7 @@ class IssuedDocumentViewSet(viewsets.ReadOnlyModelViewSet):
                 issued_on=data.get("issued_on"),
                 note=data.get("note", ""),
                 user=request.user,
+                request_key=data.get("request_key"),
             )
         except CertificateError as exc:
             return _error(exc)
@@ -294,6 +300,7 @@ class IssuedDocumentViewSet(viewsets.ReadOnlyModelViewSet):
                 issued_on=data.get("issued_on"),
                 note=data.get("note", ""),
                 user=request.user,
+                request_key=data.get("request_key"),
             )
         except CertificateError as exc:
             return _error(exc)
@@ -357,17 +364,53 @@ class IssuedDocumentViewSet(viewsets.ReadOnlyModelViewSet):
         from apps.staff.models import StaffProfile
 
         try:
+            template = _lookup(CertificateTemplate, data["template"], "certificate design")
+            learner = _optional(Learner, data.get("learner"), "learner")
+            staff = _optional(StaffProfile, data.get("staff"), "staff member")
             body = issuing_service.render(
-                template=_lookup(
-                    CertificateTemplate, data["template"], "certificate design"
-                ),
-                learner=_optional(Learner, data.get("learner"), "learner"),
-                staff=_optional(StaffProfile, data.get("staff"), "staff member"),
+                template=template, learner=learner, staff=staff,
                 serial="(not yet issued)",
             )
+            result = {"body": body}
+            if template.design:
+                person = learner or staff
+                rendered = issuing_service.render_certificate_artwork(
+                    template=template,
+                    recipient_name=person.full_name if person else issuing_service.SAMPLE_RECIPIENT,
+                    wording=body, issued_on=None, sample=True,
+                )
+                result.update(svg=rendered.svg, warnings=list(rendered.warnings))
         except CertificateError as exc:
             return _error(exc)
-        return Response({"body": body})
+        return Response(result)
+
+    @extend_schema(responses=ArtworkSerializer)
+    @action(detail=True, methods=["get"])
+    def artwork(self, request, pk=None):
+        """
+        The finished print artwork frozen at issue (BR-CRT-007). Shown in an
+        `<img>`, never inlined, so even a tampered SVG cannot run anything.
+        """
+        document = self.get_object()
+        if not document.rendered_svg:
+            return build_error(
+                "no_artwork",
+                "This document was issued from a plain template and has no print artwork.",
+                status_code=status.HTTP_404_NOT_FOUND,
+            )
+        template = document.certificate_template or document.id_card_template
+        from apps.certificates.designs import CERTIFICATE_DESIGNS, ID_CARD_DESIGNS
+
+        design = (CERTIFICATE_DESIGNS if document.certificate_template_id else ID_CARD_DESIGNS).get(
+            (document.rendered_design or {}).get("design") or (template.design if template else "")
+        )
+        return Response({
+            "front": document.rendered_svg,
+            "back": document.rendered_svg_back,
+            "width_mm": design.width_mm if design else 0,
+            "height_mm": design.height_mm if design else 0,
+            "sha256": document.artwork_sha256,
+        })
 
     @extend_schema(
         request=RevokeDocumentSerializer, responses=IssuedDocumentSerializer
@@ -516,3 +559,65 @@ class LearnerDocumentsView(APIView):
         return Response(
             stringify_decimals(issuing_service.learner_documents(learner=learner))
         )
+
+
+class DesignCatalogueView(APIView):
+    """
+    The print designs from the design pack, with a sample of each, so a
+    template designer picks a design by seeing it. Samples say SAMPLE and
+    use no real person's details.
+    """
+
+    permission_classes = [HasModulePermission]
+    permission_module = "certificates.template"
+
+    @extend_schema(responses={200: dict})
+    def get(self, request):
+        from apps.certificates.designs import CERTIFICATE_DESIGNS, ID_CARD_DESIGNS
+
+        kind = request.query_params.get("kind", "certificate")
+        if kind == "id_card":
+            rows = []
+            for key, d in ID_CARD_DESIGNS.items():
+                front, back = issuing_service.sample_id_card(key)
+                rows.append({"key": key, "title": d.title, "audience": d.audience,
+                             "primary": d.primary, "accent": d.accent,
+                             "width_mm": d.width_mm, "height_mm": d.height_mm,
+                             "front": front, "back": back})
+            return Response(rows)
+        rows = []
+        for key, d in CERTIFICATE_DESIGNS.items():
+            rows.append({"key": key, "title": d.title, "style": d.style,
+                         "primary": d.primary, "accent": d.accent,
+                         "default_wording": d.default_wording,
+                         "width_mm": d.width_mm, "height_mm": d.height_mm,
+                         "front": issuing_service.sample_certificate(key).svg})
+        return Response(rows)
+
+
+class VerifyDocumentView(APIView):
+    """
+    BR-CRT-008. The public check behind a document's QR code.
+
+    Anyone may ask, so it says only whether the document is genuine and
+    current: no names, photos, birth dates or contact details. Rate limited,
+    and tokens carry 96 bits of randomness, so they cannot be guessed.
+    """
+
+    permission_classes = [AllowAny]
+    authentication_classes = []
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "document_verify"
+
+    @extend_schema(responses={200: VerificationResultSerializer})
+    def get(self, request, token):
+        result = issuing_service.public_verification(token)
+        if result is None:
+            return build_error(
+                "not_found",
+                "No document matches this code. Check it was typed exactly as printed.",
+                status_code=status.HTTP_404_NOT_FOUND,
+            )
+        response = Response(result)
+        response["Cache-Control"] = "no-store"
+        return response

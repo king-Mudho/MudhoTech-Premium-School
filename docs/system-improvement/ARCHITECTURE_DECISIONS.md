@@ -1,0 +1,35 @@
+# Architecture decisions
+
+## ADR-001: Pack SVGs are trusted, versioned application assets
+The 12 certificate and 4 ID-card designs (front and back) are copied from the pack's
+`*.template.svg` files into `backend/apps/certificates/designs/`. `render.py` loads them
+through `load_asset`. That function refuses scripts, `foreignObject`, embedded objects,
+images, event handlers, `href`, external `url()`, `@import`, entities and DOCTYPEs. Values
+are XML-escaped. `ARTWORK_REVISION` records which revision each document was drawn from.
+
+## ADR-002: Store finished SVG, not a PDF
+Issued documents store the final SVG (`rendered_svg`, `rendered_svg_back`) plus its SHA-256.
+There is no Cairo or other PDF engine on the server (see BLOCKERS B-01), so printing
+happens in the browser at true size through named `@page` rules: A4 landscape for
+certificates, and A4 portrait sheets of 8 CR80 cards with cut marks. Backs are mirrored
+for long-edge duplex printing.
+
+## ADR-003: Artwork is displayed only through `<img>`
+The frontend shows SVG as `data:` URIs in `<img>` tags, never inlined, so even tampered
+markup cannot run scripts or load resources.
+
+## ADR-004: Privacy rule applies to designed cards only
+Designed cards drop private fields (BR-CRT-011). The plain layout keeps its existing,
+school-configured behaviour. Changing that is a requirement decision for the school, not
+a silent test change.
+
+## ADR-005: Verification tokens
+`secrets.token_urlsafe(12)` gives 16 URL-safe characters, unique and indexed. A migration
+added the column as non-unique, backfilled each existing row with its own token, then
+made it unique, because a callable default runs only once during `AddField`. The endpoint
+is AllowAny, sends no auth, uses the scoped throttle `document_verify` at 30/min, and
+returns `Cache-Control: no-store`.
+
+## ADR-006: Verify URL from `PUBLIC_SITE_URL`
+QR codes encode `<PUBLIC_SITE_URL>/verify/<token>`. The default is `http://localhost:3000`.
+It **must** be set to the real public address before any real issuing; see BLOCKERS B-03.

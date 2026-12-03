@@ -1,7 +1,10 @@
 import { API_BASE_URL, api } from "./client";
 import type { Paginated } from "@/types/api";
 import type {
+  CatalogueDesign,
   CertificateTemplate,
+  DocumentArtwork,
+  DocumentVerification,
   ExpiringCards,
   IdCardTemplate,
   IssueBatchResult,
@@ -53,6 +56,8 @@ export const certificatesService = {
     staff?: number | null;
     issued_on?: string;
     note?: string;
+    /** Same key on a retry returns the document already issued. */
+    request_key?: string;
   }) => api.post<IssuedDocument>("/certificates/issued/certificate/", payload),
   issueIdCard: (payload: {
     template: number;
@@ -60,6 +65,7 @@ export const certificatesService = {
     staff?: number | null;
     issued_on?: string;
     note?: string;
+    request_key?: string;
   }) => api.post<IssuedDocument>("/certificates/issued/id-card/", payload),
   issueBatch: (
     payload: { template: number; learners: number[]; issued_on?: string },
@@ -74,7 +80,15 @@ export const certificatesService = {
     template: number;
     learner?: number | null;
     staff?: number | null;
-  }) => api.post<{ body: string }>("/certificates/issued/preview/", payload),
+  }) => api.post<{ body: string; svg?: string; warnings?: string[] }>("/certificates/issued/preview/", payload),
+  /** Finished artwork frozen at issue (404 for plain-layout documents). */
+  artwork: (id: number) => api.get<DocumentArtwork>(`/certificates/issued/${id}/artwork/`),
+  /** The design pack, each as a SAMPLE rendering. */
+  catalogue: (kind: "certificate" | "id_card") =>
+    api.get<CatalogueDesign[]>("/certificates/catalogue/", { params: { kind } }),
+  /** Public check behind the QR code. */
+  verify: (token: string) =>
+    api.get<DocumentVerification>(`/certificates/verify/${encodeURIComponent(token)}/`),
   /** An `approve` action — it withdraws something already handed over. */
   revoke: (id: number, payload: { reason: string; revoked_on?: string }) =>
     api.post<IssuedDocument>(`/certificates/issued/${id}/revoke/`, payload),

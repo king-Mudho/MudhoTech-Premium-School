@@ -12,7 +12,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Eye, FileCheck, Printer } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { toast } from "sonner";
 
@@ -41,10 +41,11 @@ import {
 } from "@/components/ui/table";
 import { certificatesService } from "@/services/certificates";
 import { PrintIssuedDocument } from "@/features/certificates/print-issued-document";
+import { printWhenImagesReady, SvgImage } from "@/features/certificates/svg-image";
 import { ApiError } from "@/services/client";
 import { learnersService } from "@/services/learners";
 import { staffService } from "@/services/staff";
-import { DOCUMENT_KINDS, type DocumentKind, type IssuedDocument } from "@/types/certificates";
+import { DOCUMENT_KINDS, type DocumentArtwork, type DocumentKind, type IssuedDocument } from "@/types/certificates";
 
 function message(error: unknown, fallback: string) {
   return error instanceof ApiError ? error.message : fallback;
@@ -58,16 +59,35 @@ export default function IssueDocumentsPage() {
   const [recipientId, setRecipientId] = useState("");
   const [issuedOn, setIssuedOn] = useState("");
   const [preview, setPreview] = useState("");
+  const [previewSvg, setPreviewSvg] = useState("");
   const [printDocument, setPrintDocument] = useState<IssuedDocument | null>(null);
+  const [printArtwork, setPrintArtwork] = useState<DocumentArtwork | null>(null);
+  /** One key per issue attempt: a retried request cannot issue twice. */
+  const requestKey = useRef<string | null>(null);
+  useEffect(() => {
+    requestKey.current = null;
+  }, [kind, templateId, recipientId, issuedOn]);
   useEffect(() => {
     const clear = () => setPrintDocument(null);
     window.addEventListener("afterprint", clear);
     return () => window.removeEventListener("afterprint", clear);
   }, []);
 
-  function printIssuedDocument(document: IssuedDocument) {
-    flushSync(() => setPrintDocument(document));
-    window.print();
+  async function printIssuedDocument(document: IssuedDocument) {
+    let artwork: DocumentArtwork | null = null;
+    if (document.has_artwork) {
+      try {
+        artwork = await certificatesService.artwork(document.id);
+      } catch (error) {
+        toast.error(message(error, "Could not load the print artwork."));
+        return;
+      }
+    }
+    flushSync(() => {
+      setPrintArtwork(artwork);
+      setPrintDocument(document);
+    });
+    await printWhenImagesReady();
   }
 
   const designs = useQuery({
@@ -109,18 +129,22 @@ export default function IssueDocumentsPage() {
 
   const issue = useMutation({
     mutationFn: () => {
+      requestKey.current ??= crypto.randomUUID();
       const payload = {
         template: Number(templateId),
         ...(isStaff ? { staff: Number(recipientId) } : { learner: Number(recipientId) }),
         issued_on: issuedOn || undefined,
+        request_key: requestKey.current,
       };
       return kind === "certificate"
         ? certificatesService.issueCertificate(payload)
         : certificatesService.issueIdCard(payload);
     },
     onSuccess: (document) => {
+      requestKey.current = null;
       toast.success(`${document.serial} issued to ${document.recipient_name}.`);
       setPreview(document.rendered_body);
+      setPreviewSvg("");
       void queryClient.invalidateQueries({ queryKey: ["certificates"] });
     },
     onError: (error) => toast.error(message(error, "Could not issue that.")),
@@ -132,7 +156,10 @@ export default function IssueDocumentsPage() {
         template: Number(templateId),
         ...(isStaff ? { staff: Number(recipientId) } : { learner: Number(recipientId) }),
       }),
-    onSuccess: (result) => setPreview(result.body),
+    onSuccess: (result) => {
+      setPreview(result.body);
+      setPreviewSvg(result.svg ?? "");
+    },
     onError: (error) => toast.error(message(error, "Could not render that.")),
   });
 
@@ -273,15 +300,22 @@ export default function IssueDocumentsPage() {
         </PermissionGate>
 
         <div className="space-y-6">
-          {preview ? (
+          {preview || previewSvg ? (
             <Card>
               <CardHeader>
-                <CardTitle className="text-base">Wording</CardTitle>
+                <CardTitle className="text-base">{previewSvg ? "Preview" : "Wording"}</CardTitle>
               </CardHeader>
               <CardContent>
-                <p className="whitespace-pre-wrap rounded-md border bg-muted/30 p-4 text-sm">
-                  {preview}
-                </p>
+                {previewSvg ? (
+                  <div className="space-y-2">
+                    <SvgImage svg={previewSvg} alt="Preview of the printed certificate" className="w-full rounded-md border shadow-sm" />
+                    <p className="text-xs text-muted-foreground">Preview only, marked SAMPLE. The issued copy carries its serial and verification code instead.</p>
+                  </div>
+                ) : (
+                  <p className="whitespace-pre-wrap rounded-md border bg-muted/30 p-4 text-sm">
+                    {preview}
+                  </p>
+                )}
               </CardContent>
             </Card>
           ) : null}
@@ -346,7 +380,7 @@ export default function IssueDocumentsPage() {
                             )}
                           </TableCell>
                           <TableCell>
-                            {row.is_valid && row.rendered_body ? (
+                            {row.is_valid && (row.rendered_body || row.has_artwork) ? (
                               <Button variant="outline" size="sm" onClick={() => printIssuedDocument(row)}><Printer className="size-4" aria-hidden /> Print</Button>
                             ) : row.kind === "id_card" && !row.rendered_body ? <span className="text-xs text-muted-foreground">No saved print details</span> : null}
                           </TableCell>
@@ -360,7 +394,7 @@ export default function IssueDocumentsPage() {
           </Card>
         </div>
       </div>
-      {printDocument ? <PrintIssuedDocument document={printDocument} /> : null}
+      {printDocument ? <PrintIssuedDocument document={printDocument} artwork={printArtwork} /> : null}
     </>
   );
 }

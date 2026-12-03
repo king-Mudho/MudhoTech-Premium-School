@@ -1,0 +1,131 @@
+{
+  "updated": "2026-12-03",
+  "statuses": [
+    "DISCOVERED",
+    "ANALYSIS_REQUIRED",
+    "READY",
+    "IN_PROGRESS",
+    "IMPLEMENTED",
+    "TESTING",
+    "FAILED",
+    "VERIFIED",
+    "BLOCKED",
+    "NOT_APPLICABLE"
+  ],
+  "tasks": [
+    {
+      "id": "T-CRT-01",
+      "title": "Integrate 12 certificate designs as database-selectable templates",
+      "status": "VERIFIED",
+      "tranche": "tranche-1"
+    },
+    {
+      "id": "T-CRT-02",
+      "title": "Integrate 4 ID card designs (front/back) with photo and QR",
+      "status": "VERIFIED",
+      "tranche": "tranche-1"
+    },
+    {
+      "id": "T-CRT-03",
+      "title": "Asset sanitiser for design SVGs",
+      "status": "VERIFIED",
+      "tranche": "tranche-1"
+    },
+    {
+      "id": "T-CRT-04",
+      "title": "Verification token, backfill migration, public verify endpoint and page",
+      "status": "VERIFIED",
+      "tranche": "tranche-1"
+    },
+    {
+      "id": "T-CRT-05",
+      "title": "Idempotent issuing via request_key",
+      "status": "VERIFIED",
+      "tranche": "tranche-1"
+    },
+    {
+      "id": "T-CRT-06",
+      "title": "Eligibility: active learners and staff only",
+      "status": "VERIFIED",
+      "tranche": "tranche-1"
+    },
+    {
+      "id": "T-CRT-07",
+      "title": "Keep private fields off designed ID cards",
+      "status": "VERIFIED",
+      "tranche": "tranche-1"
+    },
+    {
+      "id": "T-CRT-08",
+      "title": "Design catalogue and artwork endpoints",
+      "status": "VERIFIED",
+      "tranche": "tranche-1"
+    },
+    {
+      "id": "T-CRT-09",
+      "title": "Frontend design picker, artwork preview, true-size print, A4 card sheets with cut marks",
+      "status": "VERIFIED",
+      "tranche": "tranche-1"
+    },
+    {
+      "id": "T-CRT-10",
+      "title": "Visual check: picker, preview, issue, print regions",
+      "status": "VERIFIED",
+      "tranche": "tranche-1"
+    },
+    {
+      "id": "T-CRT-11",
+      "title": "Physical print and QR scan calibration",
+      "status": "BLOCKED",
+      "tranche": "tranche-1"
+    },
+    {
+      "id": "T-CRT-12",
+      "title": "Server-side PDF export and batch PDF jobs",
+      "status": "BLOCKED",
+      "tranche": "tranche-2"
+    },
+    {
+      "id": "T-CRT-13",
+      "title": "School logo and signature images on designs, with resolution warnings",
+      "status": "READY",
+      "tranche": "tranche-2"
+    },
+    {
+      "id": "T-CRT-14",
+      "title": "Template lifecycle draft/review/approved/retired, kept separate from issuing",
+      "status": "READY",
+      "tranche": "tranche-2"
+    },
+    {
+      "id": "T-RC-01",
+      "title": "Report-card dynamic renderer (primary/secondary, term/annual) with snapshots",
+      "status": "ANALYSIS_REQUIRED",
+      "tranche": "tranche-3"
+    },
+    {
+      "id": "T-ED-01",
+      "title": "Template editor (gallery, live preview, safe-area, structured elements)",
+      "status": "ANALYSIS_REQUIRED",
+      "tranche": "tranche-4"
+    },
+    {
+      "id": "T-AUD-01",
+      "title": "Deep audit of each remaining module (31 apps)",
+      "status": "ANALYSIS_REQUIRED",
+      "tranche": "tranche-5"
+    },
+    {
+      "id": "T-DEF-04",
+      "title": "Backup tests need a valid POSTGRES_CLIENT_BIN locally",
+      "status": "DISCOVERED",
+      "tranche": "maintenance"
+    },
+    {
+      "id": "T-DEF-05",
+      "title": "Helpdesk test uses a fixed date that has passed",
+      "status": "DISCOVERED",
+      "tranche": "maintenance"
+    }
+  ]
+}

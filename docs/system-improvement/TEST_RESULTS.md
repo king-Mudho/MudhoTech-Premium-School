@@ -1,0 +1,45 @@
+# Test results
+
+## Backend, full suite (pytest, serial, development machine)
+| Run | Passed | Skipped | Failed | Notes |
+|---|---|---|---|---|
+| Baseline before tranche 1 | — | — | 6 | 5 x `core/test_backup` (no PostgreSQL client folder, environmental), 1 x `helpdesk::test_log_a_complaint` (date-dependent) |
+| After tranche 1 | 2827 | 9 | 6 | **The same 6 failures; nothing new** |
+
+## Certificates app
+121 tests pass, including 43 new ones in `apps/certificates/tests/test_designs.py`:
+- all 12 certificate designs, sample and issued;
+- all 4 card designs, front and back;
+- the QR code rasterised and decoded with zxing-cpp to the exact verify URL;
+- escaping, shrink-to-fit and the `text_too_long` refusal;
+- 6 sanitiser refusal cases;
+- frozen artwork and hash, the design's default wording, and privacy on designed cards;
+- the plain layout unchanged, eligibility, the audience check, idempotency and token uniqueness;
+- verification: valid, revoked, expired and unknown, the 429 rate limit, initials-only disclosure and no-store;
+- catalogue and artwork permissions, and the preview SVG.
+
+No existing test was changed. One existing assertion (`test_issue_an_id_card`) exposed that plain templates' `rendered_design` was gaining keys; the code was fixed, not the test.
+
+## Frontend
+- `node --test`: 9/9 pass.
+- `tsc --noEmit`: clean.
+- `eslint` on the changed areas: clean.
+
+## Browser checks
+- `/verify/<unknown>` shows "No matching document".
+- `/verify/<token of the dev document>` shows "Genuine and current", initials only.
+- Designs page, signed in: both pickers render the real pack samples (13 certificate tiles including plain; learner cards show only the 2 student designs). Choosing a design shows the title field and the design's own wording, and hides the plain-only fields. The title follows the chosen design (bug found and fixed during this check).
+- Issue page, with your agreement, using test records in the dev database (templates "TEST design check (certificate)" and "TEST design check (card)"; CERT000002 and IDC000001 issued to ADM00001):
+  - The preview shows the SAMPLE artwork with the learner's name.
+  - Issuing gives artwork carrying the serial, the verify link and a QR code, with no SAMPLE marking.
+  - Print builds an A4-landscape region with the image at 297 x 210 mm.
+- Register, "Print card sheets": 2 pages of 210 x 297 mm. The front is in the left slot at 16.4 / 31.54 mm; the back is in the mirrored right slot at 108 mm. Each card is 85.6 x 53.98 mm with 8 cut marks. The card shows the real class "Form 1 A" and no birth date.
+- Defects found and fixed during these checks:
+  - The preview card was hidden when a template had no wording of its own.
+  - The Print button was hidden for designed certificates with an empty body. Fixed at the source: the design's wording is now frozen into `rendered_body`.
+  - The title field kept the first design's name.
+- The system print dialog itself was not opened: the pane cannot show it, so `window.print` was intercepted.
+
+## Not covered
+- Physical printing and phone QR scanning (B-02).
+- An end-to-end browser test of issuing.

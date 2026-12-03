@@ -40,9 +40,14 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
+import { DesignPicker } from "@/features/certificates/design-picker";
 import { certificatesService } from "@/services/certificates";
 import { ApiError } from "@/services/client";
 import { AUDIENCES, type Audience } from "@/types/certificates";
+
+function designLabel(key: string) {
+  return key.split("-").map((part) => part[0].toUpperCase() + part.slice(1)).join(" ");
+}
 
 function message(error: unknown, fallback: string) {
   return error instanceof ApiError ? error.message : fallback;
@@ -56,6 +61,11 @@ export default function DesignsPage() {
   const [body, setBody] = useState("");
   const [certificateHeader, setCertificateHeader] = useState("");
   const [certificateFooter, setCertificateFooter] = useState("");
+  const [design, setDesign] = useState("");
+  const [designTitle, setDesignTitle] = useState("");
+  const [defaultWording, setDefaultWording] = useState("");
+  const [defaultTitle, setDefaultTitle] = useState("");
+  const [cardDesign, setCardDesign] = useState("");
 
   const [cardName, setCardName] = useState("");
   const [cardTitle, setCardTitle] = useState("");
@@ -79,13 +89,16 @@ export default function DesignsPage() {
 
   const createDesign = useMutation({
     mutationFn: () =>
-      certificatesService.createDesign({ name, audience, body, center_header: certificateHeader, center_footer: certificateFooter }),
+      certificatesService.createDesign({ name, audience, body, center_header: certificateHeader, center_footer: certificateFooter, design, design_title: design ? designTitle : "" }),
     onSuccess: (design) => {
       toast.success(`${design.name} added.`);
       setName("");
       setBody("");
       setCertificateHeader("");
       setCertificateFooter("");
+      setDesign("");
+      setDesignTitle("");
+      setDefaultTitle("");
       void queryClient.invalidateQueries({ queryKey: ["certificates"] });
     },
     onError: (error) => toast.error(message(error, "Could not save that design.")),
@@ -100,11 +113,13 @@ export default function DesignsPage() {
         visible_fields: fields,
         header_colour: cardColour,
         valid_months: Number(validMonths),
+        design: cardDesign,
       }),
     onSuccess: (design) => {
       toast.success(`${design.name} added.`);
       setCardName("");
       setCardTitle("");
+      setCardDesign("");
       void queryClient.invalidateQueries({ queryKey: ["certificates"] });
     },
     onError: (error) => toast.error(message(error, "Could not save that design.")),
@@ -164,7 +179,10 @@ export default function DesignsPage() {
                     <TableBody>
                       {rows.map((row) => (
                         <TableRow key={row.id}>
-                          <TableCell className="font-medium">{row.name}</TableCell>
+                          <TableCell className="font-medium">
+                            {row.name}
+                            {row.design ? <span className="ms-2 text-xs font-normal text-muted-foreground">· {designLabel(row.design)} design</span> : null}
+                          </TableCell>
                           <TableCell className="text-muted-foreground">
                             {row.audience_display}
                           </TableCell>
@@ -215,7 +233,10 @@ export default function DesignsPage() {
                     <TableBody>
                       {cardRows.map((row) => (
                         <TableRow key={row.id}>
-                          <TableCell className="font-medium">{row.name}</TableCell>
+                          <TableCell className="font-medium">
+                            {row.name}
+                            {row.design ? <span className="ms-2 text-xs font-normal text-muted-foreground">· {designLabel(row.design)} design</span> : null}
+                          </TableCell>
                           <TableCell className="text-muted-foreground">
                             {row.audience_display}
                           </TableCell>
@@ -280,13 +301,34 @@ export default function DesignsPage() {
                   </Select>
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="dg-body">Wording</Label>
+                  <Label>Print design</Label>
+                  <DesignPicker
+                    kind="certificate"
+                    idPrefix="dg-design"
+                    value={design}
+                    onChange={(key, picked) => {
+                      setDesign(key);
+                      setDefaultWording(picked?.default_wording ?? "");
+                      // Follow the design's own title unless one was typed in.
+                      if (!designTitle || designTitle === defaultTitle) setDesignTitle(picked?.title ?? "");
+                      setDefaultTitle(picked?.title ?? "");
+                    }}
+                  />
+                </div>
+                {design ? (
+                  <div className="space-y-2">
+                    <Label htmlFor="dg-design-title">Title printed on the certificate</Label>
+                    <Input id="dg-design-title" maxLength={60} value={designTitle} onChange={(event) => setDesignTitle(event.target.value)} />
+                  </div>
+                ) : null}
+                <div className="space-y-2">
+                  <Label htmlFor="dg-body">Wording{design ? " (optional)" : ""}</Label>
                   <Textarea
                     id="dg-body"
                     rows={5}
                     value={body}
                     onChange={(event) => setBody(event.target.value)}
-                    placeholder="This is to certify that [name]…"
+                    placeholder={design ? defaultWording : "This is to certify that [name]…"}
                   />
                   {Object.keys(tokens).length > 0 ? (
                     <p className="text-xs text-muted-foreground">
@@ -297,6 +339,9 @@ export default function DesignsPage() {
                     </p>
                   ) : null}
                 </div>
+                {design ? (
+                  <p className="text-xs text-muted-foreground">The recipient&apos;s name, the school name and motto, the award date, a serial and a verification QR code are added when issued. Leave the wording empty to use the design&apos;s own.</p>
+                ) : <>
                 <div className="space-y-2"><Label htmlFor="dg-header">Heading (optional)</Label><Input id="dg-header" maxLength={150} value={certificateHeader} onChange={(event) => setCertificateHeader(event.target.value)} placeholder="School or programme name" /></div>
                 <div className="space-y-2"><Label htmlFor="dg-footer">Footer (optional)</Label><Input id="dg-footer" maxLength={150} value={certificateFooter} onChange={(event) => setCertificateFooter(event.target.value)} placeholder="Presented by the school" /></div>
                 <div className="border-2 border-[#0466c1] bg-white p-2 text-center text-slate-900" aria-label="Certificate layout preview">
@@ -309,11 +354,12 @@ export default function DesignsPage() {
                   </div>
                 </div>
                 <p className="text-xs text-muted-foreground">Placeholders in the wording are filled with the recipient&apos;s details when issued. Heading and footer are printed as entered.</p>
+                </>}
                 <Button
                   className="w-full"
                   onClick={() => createDesign.mutate()}
                   disabled={
-                    name.trim() === "" || body.trim() === "" || createDesign.isPending
+                    name.trim() === "" || (!design && body.trim() === "") || createDesign.isPending
                   }
                 >
                   <Plus className="size-4" aria-hidden /> Add design
@@ -350,7 +396,7 @@ export default function DesignsPage() {
                     <Label htmlFor="cd-aud">For</Label>
                     <Select
                       value={cardAudience}
-                      onValueChange={(value) => { setCardAudience(value as Audience); setFields(value === "staff" ? ["name", "employee_id"] : ["name", "admission_no"]); }}
+                      onValueChange={(value) => { setCardAudience(value as Audience); setCardDesign(""); setFields(value === "staff" ? ["name", "employee_id"] : ["name", "admission_no"]); }}
                     >
                       <SelectTrigger id="cd-aud">
                         <SelectValue />
@@ -365,6 +411,14 @@ export default function DesignsPage() {
                     </Select>
                   </div>
                   <div className="space-y-2">
+                    <Label>Print design</Label>
+                    <DesignPicker kind="id_card" idPrefix="cd-design" audience={cardAudience} value={cardDesign} onChange={(key) => setCardDesign(key)} />
+                    {cardDesign ? (
+                      <p className="text-xs text-muted-foreground">Prints the photo, name, class or role, card number, expiry and a verification QR code. Home address, birth date, medical and guardian details are never printed on a designed card.</p>
+                    ) : null}
+                  </div>
+                  {cardDesign ? null : <>
+                  <div className="space-y-2">
                     <Label htmlFor="cd-colour">Header colour</Label>
                     <Input id="cd-colour" type="color" value={cardColour} onChange={(event) => setCardColour(event.target.value)} className="h-10 w-20 p-1" />
                   </div>
@@ -376,6 +430,7 @@ export default function DesignsPage() {
                     </div>
                   </div>
                   <p className="text-xs text-muted-foreground">Check the print preview when using many fields or long values; the card is sized for 85.6 × 53.98 mm.</p>
+                  </>}
                   <div className="space-y-2">
                     <Label>Print on the card</Label>
                     <div className="space-y-1.5">

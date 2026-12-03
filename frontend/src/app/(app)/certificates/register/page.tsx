@@ -9,7 +9,7 @@
  */
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, Printer, Undo2 } from "lucide-react";
+import { Download, IdCard, Printer, Undo2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import { toast } from "sonner";
@@ -39,9 +39,10 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { certificatesService } from "@/services/certificates";
-import { PrintIssuedDocument } from "@/features/certificates/print-issued-document";
+import { CardSheet, PrintIssuedDocument } from "@/features/certificates/print-issued-document";
+import { printWhenImagesReady } from "@/features/certificates/svg-image";
 import { ApiError } from "@/services/client";
-import { DOCUMENT_KINDS, type IssuedDocument } from "@/types/certificates";
+import { DOCUMENT_KINDS, type DocumentArtwork, type IssuedDocument } from "@/types/certificates";
 
 function message(error: unknown, fallback: string) {
   return error instanceof ApiError ? error.message : fallback;
@@ -56,8 +57,15 @@ export default function IssueRegisterPage() {
   const [validOnly, setValidOnly] = useState(false);
   const [reason, setReason] = useState("");
   const [printDocument, setPrintDocument] = useState<IssuedDocument | null>(null);
+  const [printArtwork, setPrintArtwork] = useState<DocumentArtwork | null>(null);
+  const [cardSheet, setCardSheet] = useState<{ serial: string; artwork: DocumentArtwork }[] | null>(null);
+  const [sheetLoading, setSheetLoading] = useState(false);
   useEffect(() => {
-    const clear = () => setPrintDocument(null);
+    const clear = () => {
+      setPrintDocument(null);
+      setPrintArtwork(null);
+      setCardSheet(null);
+    };
     window.addEventListener("afterprint", clear);
     return () => window.removeEventListener("afterprint", clear);
   }, []);
@@ -66,11 +74,37 @@ export default function IssueRegisterPage() {
     try {
       const document = await certificatesService.getIssued(id);
       if (!document.is_valid) { toast.error("Only current, valid documents can be printed."); return; }
-      if (!document.rendered_body) { toast.error("This older document has no saved print details."); return; }
-      flushSync(() => setPrintDocument(document));
-      window.print();
+      if (!document.rendered_body && !document.has_artwork) { toast.error("This older document has no saved print details."); return; }
+      const artwork = document.has_artwork ? await certificatesService.artwork(document.id) : null;
+      flushSync(() => {
+        setCardSheet(null);
+        setPrintArtwork(artwork);
+        setPrintDocument(document);
+      });
+      await printWhenImagesReady();
     } catch (error) {
       toast.error(message(error, "Could not load that document for printing."));
+    }
+  }
+
+  /** Every current designed ID card in the list, eight to an A4 sheet. */
+  async function printCardSheets() {
+    const cards = rows.filter((row) => row.kind === "id_card" && row.is_valid);
+    if (cards.length === 0) { toast.error("No current ID cards in this list."); return; }
+    setSheetLoading(true);
+    try {
+      const results = await Promise.all(cards.map((row) =>
+        certificatesService.artwork(row.document).then((artwork) => ({ serial: row.serial, artwork })).catch(() => null)));
+      const printable = results.filter((item): item is { serial: string; artwork: DocumentArtwork } => item !== null);
+      if (printable.length === 0) { toast.error("None of these cards were issued from a print design."); return; }
+      if (printable.length < cards.length) toast.info(`${cards.length - printable.length} plain-layout card(s) left out; print those one at a time.`);
+      flushSync(() => {
+        setPrintDocument(null);
+        setCardSheet(printable);
+      });
+      await printWhenImagesReady();
+    } finally {
+      setSheetLoading(false);
     }
   }
 
@@ -208,6 +242,9 @@ export default function IssueRegisterPage() {
               />
               Current only
             </label>
+            <Button variant="outline" onClick={() => void printCardSheets()} disabled={sheetLoading || !rows.some((row) => row.kind === "id_card" && row.is_valid)}>
+              <IdCard className="size-4" aria-hidden /> {sheetLoading ? "Preparing…" : "Print card sheets"}
+            </Button>
             <Button variant="outline" asChild>
               <a href={certificatesService.registerCsvUrl(filters)}>
                 <Download className="size-4" aria-hidden /> Export CSV
@@ -326,7 +363,8 @@ export default function IssueRegisterPage() {
           </PermissionGate>
         </CardContent>
       </Card>
-      {printDocument ? <PrintIssuedDocument document={printDocument} /> : null}
+      {printDocument ? <PrintIssuedDocument document={printDocument} artwork={printArtwork} /> : null}
+      {cardSheet ? <CardSheet cards={cardSheet} /> : null}
     </>
   );
 }

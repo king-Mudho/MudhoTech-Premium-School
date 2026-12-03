@@ -23,6 +23,9 @@ SECRET_KEY = env("DJANGO_SECRET_KEY")
 DEBUG = env("DJANGO_DEBUG")
 ALLOWED_HOSTS = env("DJANGO_ALLOWED_HOSTS")
 POSTGRES_CLIENT_BIN = env("POSTGRES_CLIENT_BIN", default="")
+# The public web address. Printed and QR-encoded on issued documents as
+# `<PUBLIC_SITE_URL>/verify/<token>`, so set it before issuing for real.
+PUBLIC_SITE_URL = env("PUBLIC_SITE_URL", default="http://localhost:3000")
 
 # Disabled until a merchant account, callback URL and sandbox tests are ready.
 PAYNOW_CALLBACK_ENABLED = env.bool("PAYNOW_CALLBACK_ENABLED", default=False)
@@ -201,6 +204,8 @@ REST_FRAMEWORK = {
         "contact_form": "10/hour",
         "knowledge_assistant": "30/min",
         "paynow_checkout": "10/min",
+        # Public check of a certificate or ID card's verification code.
+        "document_verify": "30/min",
     },
 }
 

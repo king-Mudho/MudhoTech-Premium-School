@@ -228,6 +228,9 @@
   }
 }
 
+@page a4-landscape { size: A4 landscape; margin: 0; }
+@page a4-portrait { size: A4 portrait; margin: 0; }
+
 @media print {
   .app-header, .app-sidebar { display: none !important; }
   main { padding: 0 !important; }
@@ -244,6 +247,12 @@
   }
   body:has(.print-region) .print\:hidden { display: none !important; }
   body:has(.print-region) .print-region .overflow-x-auto { overflow: visible; }
+  /* Design-pack artwork prints at true size on a page sized to match. */
+  body:has(.print-region) .print-region.print-a4-landscape { page: a4-landscape; width: 297mm; }
+  body:has(.print-region) .print-region.print-a4-portrait { page: a4-portrait; width: 210mm; }
+  body:has(.print-region) .print-region img { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .card-sheet-page { overflow: hidden; }
+  .card-sheet-page + .card-sheet-page { break-before: page; }
   body:has(.print-region) .print-region.id-card-print {
     width: 85.6mm;
     min-height: 53.98mm;

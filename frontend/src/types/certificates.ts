@@ -33,6 +33,10 @@ export interface CertificateTemplate {
   issue_count: number;
   /** What this template may use, so the designer is not guessing. */
   available_tokens: Record<string, string>;
+  /** Key of a design-pack print design; empty keeps the plain layout. */
+  design: string;
+  /** Heading printed on the design; empty uses the design's own title. */
+  design_title: string;
 }
 
 export interface IdCardTemplate {
@@ -51,6 +55,8 @@ export interface IdCardTemplate {
   is_active: boolean;
   issue_count: number;
   available_fields: Record<string, string>;
+  /** Key of a design-pack card design; empty keeps the plain layout. */
+  design: string;
 }
 
 export interface IssuedDocument {
@@ -70,13 +76,65 @@ export interface IssuedDocument {
   issued_by_name: string | null;
   /** Frozen at issue — a later template edit cannot restate it. */
   rendered_body: string;
-  rendered_design: { header_colour?: string; template_name?: string; center_header?: string; center_footer?: string };
+  rendered_design: {
+    header_colour?: string;
+    template_name?: string;
+    center_header?: string;
+    center_footer?: string;
+    design?: string;
+    design_title?: string;
+    artwork_revision?: string;
+  };
   valid_until: string | null;
   revoked_on: string | null;
   revoked_reason: string;
   note: string;
   /** Derived from the dates — there is no flag. */
   is_valid: boolean;
+  /** Opaque code behind the printed QR; checked at /verify/<token>. */
+  verification_token: string | null;
+  /** True when finished print artwork was frozen at issue. */
+  has_artwork: boolean;
+  artwork_sha256: string;
+}
+
+/** Finished print artwork, frozen at issue. SVG, shown only through `<img>`. */
+export interface DocumentArtwork {
+  front: string;
+  back: string;
+  width_mm: number;
+  height_mm: number;
+  sha256: string;
+}
+
+export interface CatalogueDesign {
+  key: string;
+  title: string;
+  primary: string;
+  accent: string;
+  width_mm: number;
+  height_mm: number;
+  /** A SAMPLE rendering, never a real person's details. */
+  front: string;
+  back?: string;
+  style?: string;
+  default_wording?: string;
+  audience?: Audience;
+}
+
+export type VerificationStatus = "valid" | "revoked" | "expired";
+
+/** What the public check reveals: no names beyond initials. */
+export interface DocumentVerification {
+  status: VerificationStatus;
+  kind: DocumentKind;
+  title: string;
+  serial: string;
+  issued_on: string;
+  valid_until: string | null;
+  revoked_on: string | null;
+  holder_initials: string;
+  school: string;
 }
 
 export interface IssueRegisterRow {

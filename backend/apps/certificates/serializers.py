@@ -22,7 +22,7 @@ class CertificateTemplateSerializer(serializers.ModelSerializer):
             "right_footer", "background_image", "header_height_mm",
             "content_height_mm", "footer_height_mm", "content_width_mm",
             "include_photo", "photo_height_mm", "is_active", "issue_count",
-            "available_tokens",
+            "available_tokens", "design", "design_title",
         )
 
     def get_available_tokens(self, obj) -> dict:
@@ -43,7 +43,7 @@ class IdCardTemplateSerializer(serializers.ModelSerializer):
             "id", "name", "audience", "audience_display", "title",
             "visible_fields", "background_image", "signature_image",
             "header_colour", "valid_months", "is_active", "issue_count",
-            "available_fields",
+            "available_fields", "design",
         )
 
     def get_available_fields(self, obj) -> dict:
@@ -71,6 +71,7 @@ class IssuedDocumentSerializer(serializers.ModelSerializer):
     )
     #: Derived from the dates — there is no flag.
     is_valid = serializers.BooleanField(read_only=True)
+    has_artwork = serializers.SerializerMethodField()
 
     class Meta:
         model = IssuedDocument
@@ -79,10 +80,14 @@ class IssuedDocumentSerializer(serializers.ModelSerializer):
             "recipient_name", "admission_no", "certificate_template",
             "id_card_template", "template_name", "issued_on", "issued_by",
             "issued_by_name", "rendered_body", "rendered_design", "valid_until", "revoked_on",
-            "revoked_reason", "note", "is_valid",
+            "revoked_reason", "note", "is_valid", "verification_token",
+            "has_artwork", "artwork_sha256",
         )
         # Everything about the issue is the service's business.
         read_only_fields = fields
+
+    def get_has_artwork(self, obj) -> bool:
+        return bool(obj.rendered_svg)
 
     def get_template_name(self, obj) -> str:
         template = obj.certificate_template or obj.id_card_template
@@ -96,6 +101,11 @@ class IssueDocumentSerializer(serializers.Serializer):
     issued_on = serializers.DateField(required=False)
     note = serializers.CharField(
         required=False, allow_blank=True, default="", max_length=250
+    )
+    #: Sent by the client once per issue attempt; a retry with the same key
+    #: returns the document already issued instead of issuing it twice.
+    request_key = serializers.RegexField(
+        r"^[A-Za-z0-9_-]{8,64}$", required=False, allow_null=True
     )
 
     def validate(self, attrs):
@@ -127,6 +137,28 @@ class PreviewSerializer(serializers.Serializer):
 
 class PreviewResultSerializer(serializers.Serializer):
     body = serializers.CharField()
+    svg = serializers.CharField(required=False)
+    warnings = serializers.ListField(child=serializers.CharField(), required=False)
+
+
+class ArtworkSerializer(serializers.Serializer):
+    front = serializers.CharField()
+    back = serializers.CharField(allow_blank=True)
+    width_mm = serializers.FloatField()
+    height_mm = serializers.FloatField()
+    sha256 = serializers.CharField()
+
+
+class VerificationResultSerializer(serializers.Serializer):
+    status = serializers.ChoiceField(choices=("valid", "revoked", "expired"))
+    kind = serializers.CharField()
+    title = serializers.CharField()
+    serial = serializers.CharField()
+    issued_on = serializers.DateField()
+    valid_until = serializers.DateField(allow_null=True)
+    revoked_on = serializers.DateField(allow_null=True)
+    holder_initials = serializers.CharField()
+    school = serializers.CharField()
 
 
 # ------------------------------------------------------- report response shapes

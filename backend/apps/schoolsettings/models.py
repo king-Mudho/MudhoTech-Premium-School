@@ -68,6 +68,8 @@ class Currency(TimeStampedModel):
 class School(SingletonModel):
     name = models.CharField(max_length=200, default="MudhoTech Premium School")
     short_name = models.CharField(max_length=64, blank=True)
+    #: Printed under the school name on certificates.
+    motto = models.CharField(max_length=200, blank=True)
     email = models.EmailField(blank=True)
     phone = models.CharField(max_length=30, blank=True)
     address = models.TextField(blank=True)

@@ -3,11 +3,13 @@ from rest_framework.routers import DefaultRouter
 
 from .views import (
     CertificateTemplateViewSet,
+    DesignCatalogueView,
     ExpiringCardsView,
     IdCardTemplateViewSet,
     IssueRegisterView,
     IssuedDocumentViewSet,
     LearnerDocumentsView,
+    VerifyDocumentView,
 )
 
 app_name = "certificates"
@@ -21,5 +23,7 @@ urlpatterns = [
     path("register/", IssueRegisterView.as_view(), name="register"),
     path("expiring/", ExpiringCardsView.as_view(), name="expiring"),
     path("learner/", LearnerDocumentsView.as_view(), name="learner"),
+    path("catalogue/", DesignCatalogueView.as_view(), name="catalogue"),
+    path("verify/<str:token>/", VerifyDocumentView.as_view(), name="verify"),
     path("", include(router.urls)),
 ]

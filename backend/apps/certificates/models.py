@@ -64,9 +64,20 @@ The rest:
   "110 Kings Street, CA", `samplelogo12.png`.
 """
 
+import secrets
+
 from django.db import models
 
+from apps.certificates.designs import CERTIFICATE_DESIGN_CHOICES, ID_CARD_DESIGN_CHOICES
 from apps.core.models import AuditedModel, SoftDeleteModel
+
+
+def new_verification_token() -> str:
+    """
+    16 URL-safe characters (96 random bits). Opaque: it carries no serial,
+    database id or personal data, so a QR code reveals nothing by itself.
+    """
+    return secrets.token_urlsafe(12)
 
 
 class Audience(models.TextChoices):
@@ -151,6 +162,14 @@ class CertificateTemplate(AuditedModel):
     include_photo = models.BooleanField(default=False)
     photo_height_mm = models.PositiveSmallIntegerField(default=35)
 
+    #: One of the twelve print designs from the design pack. Blank keeps the
+    #: plain layout (headers, body, footers) used before the pack existed.
+    design = models.CharField(
+        max_length=40, choices=CERTIFICATE_DESIGN_CHOICES, blank=True
+    )
+    #: Heading printed on the design. Blank uses the design's own title.
+    design_title = models.CharField(max_length=120, blank=True)
+
     is_active = models.BooleanField(default=True)
 
     class Meta:
@@ -179,6 +198,10 @@ ID_CARD_FIELDS = {
     "employee_id": "Employee ID",
     "designation": "Designation",
 }
+
+#: Never printed on a designed card (design standards: keep home addresses,
+#: birth dates, medical records and guardian contacts off cards).
+ID_CARD_PRIVATE_FIELDS = frozenset({"address", "phone", "dob", "blood_group", "guardian"})
 
 
 class IdCardTemplate(AuditedModel):
@@ -209,6 +232,8 @@ class IdCardTemplate(AuditedModel):
     header_colour = models.CharField(max_length=9, default="#595959")
     #: How long a card is valid for. Legacy had no notion of expiry.
     valid_months = models.PositiveSmallIntegerField(default=12)
+    #: One of the four card designs (front and back) from the design pack.
+    design = models.CharField(max_length=40, choices=ID_CARD_DESIGN_CHOICES, blank=True)
 
     is_active = models.BooleanField(default=True)
 
@@ -292,6 +317,22 @@ class IssuedDocument(SoftDeleteModel):
     revoked_on = models.DateField(null=True, blank=True)
     revoked_reason = models.CharField(max_length=400, blank=True)
     note = models.CharField(max_length=250, blank=True)
+
+    #: Opaque token behind the public verification link and QR code. Null only
+    #: for rows that existed before verification; a migration backfills them.
+    verification_token = models.CharField(
+        max_length=32, unique=True, null=True, editable=False,
+        default=new_verification_token,
+    )
+    #: The finished artwork, frozen at issue (front, and back for ID cards).
+    #: Empty for documents issued from a plain, design-less template.
+    rendered_svg = models.TextField(blank=True)
+    rendered_svg_back = models.TextField(blank=True)
+    #: SHA-256 of the frozen artwork, so a copy can be checked against the issue.
+    artwork_sha256 = models.CharField(max_length=64, blank=True)
+    #: Client-supplied key that makes a repeated "issue" request return the
+    #: document already issued instead of issuing a second one.
+    request_key = models.CharField(max_length=64, unique=True, null=True, blank=True)
 
     class Meta:
         ordering = ("-issued_on", "-id")
