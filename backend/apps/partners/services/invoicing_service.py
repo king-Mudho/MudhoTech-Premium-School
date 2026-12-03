@@ -286,6 +286,9 @@ def cancel_invoice(*, invoice, user=None) -> PartnerInvoice:
     BR-PTR-007. An invoice with money against it is not cancelled — the money
     has to be unallocated first, so the settlement is never orphaned.
     """
+    # Lock first: allocation locks the invoice too, so money cannot land on it
+    # between the check below and the save.
+    invoice = PartnerInvoice.objects.select_for_update().get(pk=invoice.pk)
     if invoice.status == InvoiceStatus.CANCELLED:
         return invoice
     if invoice.amount_paid > ZERO:

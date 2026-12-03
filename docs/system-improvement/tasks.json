@@ -112,7 +112,7 @@
     {
       "id": "T-AUD-01",
       "title": "Deep audit of each remaining module (31 apps)",
-      "status": "ANALYSIS_REQUIRED",
+      "status": "IN_PROGRESS",
       "tranche": "tranche-5"
     },
     {

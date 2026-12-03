@@ -37,6 +37,12 @@ Rules are also documented where they are enforced, in
 | BR-EXM-016 | Annual reports take exactly one published exam per term of one year. Terms are weighted equally; a term without results is skipped. **The equal weighting is a working assumption awaiting the school's confirmation (B-09).** | `_ordered_annual_exams`, `build_snapshot` | `test_annual_weights_terms_equally_and_skips_terms_without_results`, `test_annual_needs_one_published_exam_per_term` |
 
 ## Unchanged by decision
+## Billing rules added by the audit
+| ID | Rule | Code | Tests |
+|---|---|---|---|
+| BR-BIL-022 | A discount cannot take an invoice's total below what has already been paid on it. The allocation is reduced first, so the money stays on the learner's account as credit. A discount may use up exactly the outstanding balance. The discount is worked out from the invoice as saved (locked), not from the caller's copy. | `invoicing_service.apply_discount` | `test_a_discount_cannot_take_an_invoice_below_what_has_been_paid`, `test_a_discount_may_use_up_exactly_the_outstanding_balance`, `test_a_discount_uses_the_invoice_as_saved_not_a_stale_copy` |
+| BR-BIL-023 | Cancelling an invoice reverses every ledger entry it posted (the invoice, added charges, discounts), dated the day of cancellation, so the receivable control drops to what learners still owe. Nothing is deleted. If the ledger refuses (for example a closed period), the invoice is not cancelled. Cancelling locks the invoice, so money cannot be allocated to it at the same moment; cancelling twice does nothing the second time. | `invoicing_service.cancel_invoice`, `billing_posting_service.reverse_invoice` | `test_cancelling_a_posted_invoice_reverses_its_entries`, `test_cancelling_an_unposted_invoice_needs_no_ledger`, `test_cancelling_and_allocating_at_once_never_leaves_money_on_a_cancelled_invoice` |
+
 Plain (design-less) ID-card templates still print the fields the school chose, including
 date of birth and blood group. Existing tests assert that behaviour, and changing it would
 change a requirement the school set. See ADR-004.

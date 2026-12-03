@@ -107,3 +107,34 @@ def test_simultaneous_allocation_reversals_do_not_both_succeed(enrolment, struct
     assert not PaymentAllocation.objects.filter(pk=allocation_id).exists()
     invoice.refresh_from_db()
     assert invoice.amount_paid == Decimal("0")
+
+
+@pytest.mark.django_db(transaction=True)
+def test_cancelling_and_allocating_at_once_never_leaves_money_on_a_cancelled_invoice(enrolment, structure):
+    call_command("seed_foundation", verbosity=0)
+    invoice = invoicing_service.raise_invoice(enrolment=enrolment, structure=structure)
+    payment = payment_service.receive_payment(learner=enrolment.learner, amount=Decimal("100"))
+    barrier = Barrier(2, timeout=10)
+
+    def run(action):
+        close_old_connections()
+        try:
+            barrier.wait()
+            try:
+                if action == "cancel":
+                    from apps.billing.models import Invoice
+
+                    invoicing_service.cancel_invoice(invoice=Invoice.objects.get(pk=invoice.pk))
+                    return "cancelled"
+                payment_service.allocate(payment=payment, invoice_id=invoice.pk, amount=Decimal("40"))
+                return "allocated"
+            except BillingError as exc:
+                return exc.code
+        finally:
+            connections.close_all()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outcomes = list(pool.map(run, ["cancel", "allocate"]))
+    invoice.refresh_from_db()
+    assert sorted(outcomes) in (["allocated", "invoice_has_payments"], ["cancelled", "invoice_cancelled"])
+    assert not (invoice.status == "cancelled" and invoice.amount_paid > 0)

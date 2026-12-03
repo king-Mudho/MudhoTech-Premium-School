@@ -21,5 +21,11 @@ task (ANALYSIS_REQUIRED) in `tasks.json`.
 ## Certificates and ID cards: after this tranche
 See `IMPLEMENTATION_TRACKER.md` tranche 1.
 
+## Billing: audit of invoicing and payments (2026-12-03)
+Read: `billing/services/invoicing_service.py`, `payment_service.py`, the invoice actions in `billing/views.py`, and the billing postings in `finance/services/billing_posting_service.py`.
+- Sound: receipt numbering from a sequence; payments locked before invoices in every allocation path; allocations bounded by both the receipt and the invoice; totals always recomputed from rows; foreign-currency receipts pinned to the day's rate; ledger posting inside the same transaction.
+- Defects found and fixed: D-010 (cancelled invoices stayed in the ledger), D-011 (cancel raced with allocation; also in partners), D-012 (a discount could go below what was paid). Rules BR-BIL-022 and BR-BIL-023.
+- Not yet read: the PayNow modules (initiation, callback, verification, reconciliation, recovery), receipts and allocation history in the API, and the frontend billing pages.
+
 ## Known pre-existing test failures (baseline, 2026-12-03)
 See `TEST_RESULTS.md`. None are in the certificates app.

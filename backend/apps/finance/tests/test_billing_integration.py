@@ -327,3 +327,43 @@ def test_applying_a_discount_posts_and_keeps_the_control_in_step(
     assert invoice.total == Decimal("300.0000")
     assert billing_posting_service.receivable_control_balance() == Decimal("300.0000")
     assert ledger_service.trial_balance()["balanced"]
+
+
+def test_cancelling_a_posted_invoice_reverses_its_entries(posting_on, enrolment, structure, year, chart):
+    """
+    A cancelled invoice is no longer owed, so the receivable control must drop
+    by what it held: the invoice, its discount and any added charge are each
+    reversed, and nothing is deleted.
+    """
+    from apps.billing.models import Discount
+    from apps.billing.services import invoicing_service
+
+    invoice = _raise(enrolment, structure)
+    discount = Discount.objects.create(
+        academic_year=year, name="Staff child", kind="fixed", value=Decimal("50")
+    )
+    invoicing_service.apply_discount(invoice=invoice, discount=discount)
+    invoicing_service.add_charge(
+        invoice=invoice, fee_type=structure.lines.first().fee_type, amount=Decimal("20")
+    )
+    assert billing_posting_service.receivable_control_balance() == Decimal("320.0000")
+
+    invoicing_service.cancel_invoice(invoice=invoice)
+
+    assert billing_posting_service.receivable_control_balance() == Decimal("0")
+    assert ledger_service.trial_balance()["balanced"]
+    originals = JournalEntry.objects.filter(reference=invoice.number).exclude(source=EntrySource.REVERSAL)
+    assert originals.count() == 3
+    assert all(hasattr(e, "reversed_by") for e in originals)
+    assert billing_posting_service.unposted_billing_documents() == []
+
+
+def test_cancelling_an_unposted_invoice_needs_no_ledger(chart, period, enrolment, structure):
+    """With auto-posting off there is nothing to reverse, and cancelling still works."""
+    from apps.billing.services import invoicing_service
+
+    invoice = _raise(enrolment, structure)
+    invoicing_service.cancel_invoice(invoice=invoice)
+    invoice.refresh_from_db()
+    assert invoice.status == "cancelled"
+    assert not JournalEntry.objects.exists()

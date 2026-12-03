@@ -6,6 +6,8 @@ BR-BIL-015  One invoice per enrolment per term per structure.
 BR-BIL-016  Totals are recomputed from lines and discounts, never trusted from input.
 BR-BIL-017  A discount cannot reduce an invoice below zero.
 BR-BIL-018  A paid or part-paid invoice cannot be silently restated.
+BR-BIL-022  A discount cannot take an invoice below what has been paid on it.
+BR-BIL-023  Cancelling an invoice reverses what it posted to the ledger.
 """
 
 from decimal import Decimal
@@ -72,6 +74,13 @@ def recalculate_invoice(invoice):
         update_fields=["subtotal", "discount_total", "total", "status", "updated_at"]
     )
     return invoice
+
+
+def _locked(invoice):
+    locked = Invoice.objects.select_for_update().filter(pk=invoice.pk).first()
+    if locked is None:
+        raise BillingError("invoice_not_found", "That invoice does not exist.")
+    return locked
 
 
 def _derive_status(invoice):
@@ -220,6 +229,9 @@ def apply_discount(*, invoice, discount, note="", user=None):
     `Studentfee::addstudentfee()` passed an undefined `$student_fees_discount_id`
     to `fee_deposit()`, so the branch setting `status = 'applied'` never ran.
     """
+    # Lock and re-read: the caller's copy may predate a charge or an allocation,
+    # and a payment allocated meanwhile must not be left above the new total.
+    invoice = _locked(invoice)
     if invoice.status == InvoiceStatus.CANCELLED:
         raise BillingError("invoice_cancelled", "This invoice has been cancelled.")
 
@@ -240,6 +252,16 @@ def apply_discount(*, invoice, discount, note="", user=None):
         raise BillingError(
             "discount_has_no_effect",
             "This invoice is already fully discounted.",
+        )
+
+    # BR-BIL-022 — a discount cannot leave paid money allocated to nothing.
+    outstanding = invoice.total - invoice.amount_paid
+    if amount > outstanding:
+        raise BillingError(
+            "discount_exceeds_balance",
+            f"Invoice {invoice.number} has only {outstanding} outstanding, less than the "
+            f"{amount} discount. Reduce the payment allocated to it first; the money "
+            "then stays on the learner's account as credit.",
         )
 
     InvoiceDiscount.objects.create(
@@ -319,6 +341,11 @@ def cancel_invoice(*, invoice, user=None):
     BR-BIL-018. An invoice with money against it cannot be cancelled — that would
     orphan the payment. Legacy had no status and hard-deleted rows.
     """
+    # Lock first: allocation locks the invoice too, so money cannot land on it
+    # between this check and the save.
+    invoice = _locked(invoice)
+    if invoice.status == InvoiceStatus.CANCELLED:
+        return invoice
     if invoice.amount_paid > ZERO:
         raise BillingError(
             "invoice_has_payments",
@@ -327,6 +354,16 @@ def cancel_invoice(*, invoice, user=None):
     invoice.status = InvoiceStatus.CANCELLED
     invoice.updated_by = user
     invoice.save(update_fields=["status", "updated_by", "updated_at"])
+
+    # BR-BIL-023 — take it out of the ledger as well, or the receivable control
+    # keeps an amount nobody owes.
+    from apps.finance.services import billing_posting_service
+    from apps.finance.services.posting_service import FinanceError
+
+    try:
+        billing_posting_service.reverse_invoice(invoice=invoice, user=user)
+    except FinanceError as exc:
+        raise BillingError(exc.code, f"The invoice was not cancelled: {exc.message}") from exc
     return invoice
 
 

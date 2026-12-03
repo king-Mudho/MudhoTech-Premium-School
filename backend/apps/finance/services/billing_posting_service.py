@@ -182,6 +182,30 @@ def post_invoice_charge(*, invoice, amount, income_code, note="", user=None):
     )
 
 
+@transaction.atomic
+def reverse_invoice(*, invoice, on_date=None, user=None):
+    """
+    Reverse everything an invoice put in the ledger, when it is cancelled.
+
+    The invoice, its added charges and its discounts each posted their own
+    entry under the invoice number; each is reversed with a mirror entry dated
+    the day of cancellation, so the receivable control drops by exactly what the
+    invoice still held. Nothing is deleted. Done whether or not auto-posting is
+    on now: if the entries exist, the ledger has to forget the invoice too.
+    """
+    from django.utils import timezone
+
+    from apps.finance.models import EntryStatus, JournalEntry
+
+    entries = JournalEntry.objects.select_for_update().filter(
+        reference=invoice.number,
+        source__in=(EntrySource.BILLING_INVOICE, EntrySource.BILLING_DISCOUNT),
+        status=EntryStatus.POSTED,
+    ).order_by("id")
+    on_date = on_date or timezone.localdate()
+    return [posting_service.reverse_entry(entry=e, on_date=on_date, user=user) for e in entries]
+
+
 def receivable_control_balance(*, as_of=None):
     """
     What the ledger says learners owe.

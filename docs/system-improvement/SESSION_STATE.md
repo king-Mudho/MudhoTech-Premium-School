@@ -72,3 +72,11 @@ Last updated: 2026-12-03. Branch `feat/school-pulse-shell-portal`. Tranche 1 is 
 - Fixed T-DEF-04: the backup tests took `POSTGRES_CLIENT_BIN` from the local `.env`, which points at a folder that no longer exists, so the code correctly refused with `tool_missing`. An autouse fixture in `core/tests/test_backup.py` now sets it to empty; the tests about that setting still set it themselves. The backup code is unchanged and no assertion changed.
 - For the developer: `backend/.env` still has `POSTGRES_CLIENT_BIN=C:/xampp/htdocs/MudhoTech-Premium-School/backend/.local/postgresql16`. The client tools are now in `backend/.local/postgresql16`, so real backups from this checkout will fail until that line is updated. `.env` was not edited.
 - Full backend suite: 2973 passed, 9 skipped, 0 failed.
+
+## Billing audit, 2026-12-03, not yet committed
+- Audited billing invoicing and payments (see `SYSTEM_AUDIT.md`). Fixed:
+  - D-010: cancelling an invoice now reverses its ledger entries.
+  - D-011: cancelling now locks the invoice (billing and partners).
+  - D-012: a discount can no longer take an invoice below what has been paid.
+- Rules BR-BIL-022 and BR-BIL-023. 6 new tests; full backend suite 2979 passed, 9 skipped, 0 failed.
+- Next in T-AUD-01: the PayNow modules, then the other high-risk apps (finance, payroll, accounts, learners, medical).
