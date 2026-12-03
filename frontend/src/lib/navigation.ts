@@ -136,6 +136,7 @@ export const NAVIGATION: NavSection[] = [
     items: [
       { label: "Exams", href: "/examinations/exams", module: "examinations.exam" },
       { label: "Report Cards", href: "/examinations/report-cards", module: "examinations.report_card" },
+      { label: "Publish Reports", href: "/examinations/report-cards/publish", module: "examinations.report_card" },
     ],
   },
   {

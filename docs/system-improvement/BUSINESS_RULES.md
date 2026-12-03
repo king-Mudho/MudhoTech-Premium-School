@@ -1,7 +1,8 @@
 # Business rules added or changed
 
 Rules are also documented where they are enforced, in
-`backend/apps/certificates/services/issuing_service.py`.
+`backend/apps/certificates/services/issuing_service.py` and
+`backend/apps/examinations/services/report_card_service.py`.
 
 | Rule | Statement | Enforced in | Tested in |
 |---|---|---|---|
@@ -11,6 +12,13 @@ Rules are also documented where they are enforced, in
 | BR-CRT-010 | Documents are issued only to active learners and active staff. | `_require_active` | `test_a_withdrawn_learner_cannot_be_issued_documents` |
 | BR-CRT-011 | A designed ID card never carries address, phone, date of birth, blood group or guardian details, whatever the template's field list says. | `ID_CARD_PRIVATE_FIELDS` in `issue_id_card` | `test_a_designed_card_never_prints_private_details` |
 | BR-CRT-012 | An ID-card design is made for learners or for staff; a template cannot use a design for the other audience. | `save_id_card_template` | `test_a_staff_design_cannot_be_used_for_learner_cards` |
+| BR-EXM-010 | Report cards draw only on published exams. | `report_card_service._check_exam` | `test_an_unpublished_exam_cannot_be_reported` |
+| BR-EXM-011 | Publishing freezes the computed values, the comments, the drawn pages and their SHA-256. Later mark changes cannot alter a published report. | `report_card_service.publish` | `test_publishing_freezes_values_and_pages` |
+| BR-EXM-012 | A published report is never edited. A correction is a new draft version with a reason; when it is published, the earlier version is marked superseded and kept. | `start_correction`, `publish` | `test_a_correction_supersedes_only_when_published` |
+| BR-EXM-013 | At most one draft and one published report per learner and exam (term) or per learner and year (annual). Preparing again returns the existing draft. | DB constraints `uniq_term_report_per_status`, `uniq_annual_report_per_status`; `prepare` | `test_preparing_again_returns_the_same_draft_and_refuses_after_publication` |
+| BR-EXM-014 | Absent, not-recorded and pending marks are shown as such and never counted as zero; a real zero is counted. | `build_snapshot` | `test_absent_missing_and_pending_are_shown_not_counted_as_zero`, `test_a_real_zero_is_counted` |
+| BR-EXM-015 | Term score = marks obtained / full marks, over the papers that have a mark, each paper out of its own full mark. Rounded to 0.1, half up. | `build_snapshot` | `test_term_scores_use_each_papers_own_full_mark` |
+| BR-EXM-016 | Annual reports take exactly one published exam per term of one year. Terms are weighted equally; a term without results is skipped. **The equal weighting is a working assumption awaiting the school's confirmation (B-09).** | `_ordered_annual_exams`, `build_snapshot` | `test_annual_weights_terms_equally_and_skips_terms_without_results`, `test_annual_needs_one_published_exam_per_term` |
 
 ## Unchanged by decision
 Plain (design-less) ID-card templates still print the fields the school chose, including

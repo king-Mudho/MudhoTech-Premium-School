@@ -253,6 +253,8 @@
   body:has(.print-region) .print-region img { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   .card-sheet-page { overflow: hidden; }
   .card-sheet-page + .card-sheet-page { break-before: page; }
+  .report-print-page { display: block; width: 210mm; height: 297mm; }
+  .report-print-page + .report-print-page { break-before: page; }
   body:has(.print-region) .print-region.id-card-print {
     width: 85.6mm;
     min-height: 53.98mm;

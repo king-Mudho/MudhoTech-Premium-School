@@ -100,7 +100,7 @@
     {
       "id": "T-RC-01",
       "title": "Report-card dynamic renderer (primary/secondary, term/annual) with snapshots",
-      "status": "ANALYSIS_REQUIRED",
+      "status": "VERIFIED",
       "tranche": "tranche-3"
     },
     {

@@ -217,3 +217,94 @@ class ExamResult(AuditedModel):
         if self.marks_obtained is None:
             return False
         return self.marks_obtained >= self.paper.pass_marks
+
+
+class ReportCard(AuditedModel):
+    """
+    A learner's report card for a term (one exam) or a year (one exam per term).
+
+    BR-EXM-011  A draft is computed live from the marks register; publishing
+                freezes the computed values, the comments and the drawn pages,
+                with a SHA-256 of the pages, so a later mark change or layout
+                change cannot restate a report a family has received.
+    BR-EXM-012  A published report is never edited. A correction is a new
+                version that supersedes it when that version is published.
+    BR-EXM-013  At most one draft and one published report per learner and
+                exam (term) or per learner and year (annual).
+    """
+
+    class Kind(models.TextChoices):
+        TERM = "term", "Term"
+        ANNUAL = "annual", "Annual"
+
+    class Level(models.TextChoices):
+        PRIMARY = "primary", "Primary"
+        SECONDARY = "secondary", "Secondary"
+
+    class Status(models.TextChoices):
+        DRAFT = "draft", "Draft"
+        PUBLISHED = "published", "Published"
+        SUPERSEDED = "superseded", "Superseded"
+
+    enrolment = models.ForeignKey(
+        "learners.Enrolment", on_delete=models.PROTECT, related_name="report_cards"
+    )
+    academic_year = models.ForeignKey(
+        "schoolsettings.AcademicYear", on_delete=models.PROTECT, related_name="report_cards"
+    )
+    kind = models.CharField(max_length=10, choices=Kind.choices)
+    level = models.CharField(max_length=10, choices=Level.choices)
+    #: The exam a term report is drawn from. Empty for annual reports.
+    exam = models.ForeignKey(
+        Exam, null=True, blank=True, on_delete=models.PROTECT, related_name="report_cards"
+    )
+    #: Annual reports: the exam chosen for each term, in term order.
+    annual_exams = models.ManyToManyField(Exam, blank=True, related_name="annual_report_cards")
+
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.DRAFT)
+    version = models.PositiveSmallIntegerField(default=1)
+    supersedes = models.OneToOneField(
+        "self", null=True, blank=True, on_delete=models.PROTECT, related_name="superseded_by"
+    )
+    correction_reason = models.CharField(max_length=400, blank=True)
+
+    #: Learning habits (primary) or academic guidance (secondary).
+    notes = models.TextField(blank=True)
+    class_teacher_comment = models.TextField(blank=True)
+    headteacher_comment = models.TextField(blank=True)
+    next_term_begins = models.DateField(null=True, blank=True)
+
+    #: Frozen at publication. Empty while a draft.
+    snapshot = models.JSONField(default=dict, blank=True)
+    pages = models.JSONField(default=list, blank=True)
+    artwork_sha256 = models.CharField(max_length=64, blank=True)
+    layout_revision = models.CharField(max_length=32, blank=True)
+    published_on = models.DateField(null=True, blank=True)
+    published_by = models.ForeignKey(
+        "accounts.User", null=True, blank=True, on_delete=models.PROTECT,
+        related_name="published_report_cards",
+    )
+
+    class Meta:
+        ordering = ("-academic_year__start_date", "enrolment__roll_no", "-version")
+        constraints = [
+            models.UniqueConstraint(
+                fields=("enrolment", "exam", "status"),
+                condition=models.Q(kind="term", status__in=("draft", "published")),
+                name="uniq_term_report_per_status",
+            ),
+            models.UniqueConstraint(
+                fields=("enrolment", "academic_year", "status"),
+                condition=models.Q(kind="annual", status__in=("draft", "published")),
+                name="uniq_annual_report_per_status",
+            ),
+            models.CheckConstraint(
+                condition=(models.Q(kind="term", exam__isnull=False)
+                           | models.Q(kind="annual", exam__isnull=True)),
+                name="reportcard_term_has_exam",
+            ),
+        ]
+        indexes = [models.Index(fields=("academic_year", "kind", "status"))]
+
+    def __str__(self):
+        return f"{self.enrolment.learner.full_name} · {self.get_kind_display()} report v{self.version}"

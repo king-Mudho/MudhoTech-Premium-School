@@ -43,3 +43,9 @@ No existing test was changed. One existing assertion (`test_issue_an_id_card`) e
 ## Not covered
 - Physical printing and phone QR scanning (B-02).
 - An end-to-end browser test of issuing.
+
+## Report cards (T-RC-01), 2026-12-03
+- `apps/examinations/tests/test_report_cards.py`: 18 tests, all pass. The whole examinations app: 99 passed.
+- They cover: per-paper full marks; absent, not recorded and pending never counted as zero; a real zero counted; unpublished exams refused; annual equal weighting and one exam per term; draft marking; pagination with a repeated table header; long and hostile text wrapped and escaped; all four layout samples; publishing freezes values and pages; idempotent prepare; corrections supersede only on publication; class preparation; the API flow; teachers limited to their own class without publish rights; no access without a grant.
+- Browser check, dev database (Form 1 A, "Mid-Term Test - Term 1"): prepared 8 drafts; opened a draft (one A4 page, 794 x 1123); saved a test teacher comment and saw it in the redrawn page; Print built an A4-portrait region with the draft footer. `window.print` was intercepted. Nothing was published.
+- The full backend suite was started after these changes; its result was not ready when this was committed.

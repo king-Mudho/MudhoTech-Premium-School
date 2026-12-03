@@ -33,3 +33,19 @@ returns `Cache-Control: no-store`.
 ## ADR-006: Verify URL from `PUBLIC_SITE_URL`
 QR codes encode `<PUBLIC_SITE_URL>/verify/<token>`. The default is `http://localhost:3000`.
 It **must** be set to the real public address before any real issuing; see BLOCKERS B-03.
+
+## ADR-007: Report cards are drawn, not filled from the pack's SVGs
+The pack's four report cards hold sample subject rows, marks and comments that must never
+be published, and their tables have a fixed number of rows. So
+`apps/examinations/reportcards/render.py` redraws the same layout (header band, identity
+panel, results table, summary tiles, comments, signatures, footer) from a validated
+snapshot, taking only each layout's colours and wording from the pack. Any number of
+subjects paginates with a repeated table header. All text is escaped and wrapped. Drafts
+are drawn live and marked DRAFT; published reports return their frozen pages
+(`LAYOUT_REVISION` records which revision drew them).
+
+## ADR-008: Who may do what with report cards
+Module `examinations.report_card`: `add` prepares drafts, `change` edits notes and
+comments, `approve` publishes and starts corrections. Users without exam-approve rights
+see only the classes they are class teacher of. Teachers, who hold view only, can see and
+print their class's reports but not edit them (open question B-10).
