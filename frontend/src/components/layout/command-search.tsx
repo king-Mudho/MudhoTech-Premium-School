@@ -113,7 +113,7 @@ export function CommandSearch() {
         variant="outline"
         size="sm"
         onClick={() => setOpen(true)}
-        className="h-9 gap-2 text-muted-foreground sm:w-56 sm:justify-start lg:w-72"
+        className="h-9 gap-2 text-muted-foreground min-w-0 sm:w-56 sm:shrink sm:justify-start xl:w-72"
         aria-label="Search pages"
       >
         <Search className="size-4" aria-hidden />
