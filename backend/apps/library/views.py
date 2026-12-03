@@ -1,9 +1,10 @@
 import csv
 
+from django.db import transaction
 from django.http import HttpResponse
 from django.utils.dateparse import parse_date
 from drf_spectacular.utils import OpenApiParameter, extend_schema
-from rest_framework import status, viewsets
+from rest_framework import serializers, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -66,19 +67,27 @@ class BookViewSet(viewsets.ModelViewSet):
     def perform_create(self, serializer):
         serializer.save(created_by=self.request.user, updated_by=self.request.user)
 
+    @transaction.atomic
     def perform_update(self, serializer):
+        book = Book.objects.select_for_update().get(pk=serializer.instance.pk)
+        copies = serializer.validated_data.get("total_copies")
+        if copies is not None and copies < book.copies_on_loan:
+            raise serializers.ValidationError({"total_copies": "The count cannot be less than the number of copies currently on loan."})
+        serializer.instance = book
         serializer.save(updated_by=self.request.user)
 
+    @transaction.atomic
     def destroy(self, request, *args, **kwargs):
         """A title with copies out is not removed — the loans reference it."""
-        book = self.get_object()
+        book = Book.objects.select_for_update().get(pk=self.get_object().pk)
         if book.loans.filter(returned_on__isnull=True).exists():
             return build_error(
                 "book_on_loan",
                 f"{book.title} has copies out. Take them back before removing it.",
                 status_code=status.HTTP_409_CONFLICT,
             )
-        return super().destroy(request, *args, **kwargs)
+        book.delete(deleted_by=request.user)
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class LibraryMemberViewSet(viewsets.ModelViewSet):
@@ -86,7 +95,7 @@ class LibraryMemberViewSet(viewsets.ModelViewSet):
     serializer_class = LibraryMemberSerializer
     permission_classes = [HasModulePermission]
     permission_module = "library.member"
-    search_fields = ("card_no", "learner__first_name", "learner__last_name")
+    search_fields = ("card_no", "learner__first_name", "learner__last_name", "staff__employee_id", "staff__user__first_name", "staff__user__last_name")
     filterset_fields = ("status",)
     permission_action_map = {"history": "view"}
 

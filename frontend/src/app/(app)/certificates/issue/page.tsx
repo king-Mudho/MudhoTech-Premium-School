@@ -11,8 +11,9 @@
  */
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Eye, FileCheck } from "lucide-react";
-import { useState } from "react";
+import { Eye, FileCheck, Printer } from "lucide-react";
+import { useEffect, useState } from "react";
+import { flushSync } from "react-dom";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/layout/page-header";
@@ -39,9 +40,11 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { certificatesService } from "@/services/certificates";
+import { PrintIssuedDocument } from "@/features/certificates/print-issued-document";
 import { ApiError } from "@/services/client";
 import { learnersService } from "@/services/learners";
-import { DOCUMENT_KINDS, type DocumentKind } from "@/types/certificates";
+import { staffService } from "@/services/staff";
+import { DOCUMENT_KINDS, type DocumentKind, type IssuedDocument } from "@/types/certificates";
 
 function message(error: unknown, fallback: string) {
   return error instanceof ApiError ? error.message : fallback;
@@ -52,9 +55,20 @@ export default function IssueDocumentsPage() {
 
   const [kind, setKind] = useState<DocumentKind>("certificate");
   const [templateId, setTemplateId] = useState("");
-  const [learnerId, setLearnerId] = useState("");
+  const [recipientId, setRecipientId] = useState("");
   const [issuedOn, setIssuedOn] = useState("");
   const [preview, setPreview] = useState("");
+  const [printDocument, setPrintDocument] = useState<IssuedDocument | null>(null);
+  useEffect(() => {
+    const clear = () => setPrintDocument(null);
+    window.addEventListener("afterprint", clear);
+    return () => window.removeEventListener("afterprint", clear);
+  }, []);
+
+  function printIssuedDocument(document: IssuedDocument) {
+    flushSync(() => setPrintDocument(document));
+    window.print();
+  }
 
   const designs = useQuery({
     queryKey: ["certificates", "designs"],
@@ -72,6 +86,10 @@ export default function IssueDocumentsPage() {
     queryKey: ["learners", "for-certificates"],
     queryFn: () => learnersService.list({ page_size: 200 }),
   });
+  const staff = useQuery({
+    queryKey: ["staff", "for-certificates"],
+    queryFn: () => staffService.list({ is_active: true, page_size: 200 }),
+  });
 
   const expiring = useQuery({
     queryKey: ["certificates", "expiring"],
@@ -86,12 +104,14 @@ export default function IssueDocumentsPage() {
 
   const templates =
     kind === "certificate" ? designs.data?.results : cardDesigns.data?.results;
+  const selectedTemplate = templates?.find((template) => String(template.id) === templateId);
+  const isStaff = selectedTemplate?.audience === "staff";
 
   const issue = useMutation({
     mutationFn: () => {
       const payload = {
         template: Number(templateId),
-        learner: Number(learnerId),
+        ...(isStaff ? { staff: Number(recipientId) } : { learner: Number(recipientId) }),
         issued_on: issuedOn || undefined,
       };
       return kind === "certificate"
@@ -110,7 +130,7 @@ export default function IssueDocumentsPage() {
     mutationFn: () =>
       certificatesService.preview({
         template: Number(templateId),
-        learner: Number(learnerId),
+        ...(isStaff ? { staff: Number(recipientId) } : { learner: Number(recipientId) }),
       }),
     onSuccess: (result) => setPreview(result.body),
     onError: (error) => toast.error(message(error, "Could not render that.")),
@@ -164,6 +184,7 @@ export default function IssueDocumentsPage() {
                   onValueChange={(value) => {
                     setKind(value as DocumentKind);
                     setTemplateId("");
+                    setRecipientId("");
                     setPreview("");
                   }}
                 >
@@ -181,7 +202,7 @@ export default function IssueDocumentsPage() {
               </div>
               <div className="space-y-2">
                 <Label htmlFor="is-template">Design</Label>
-                <Select value={templateId} onValueChange={setTemplateId}>
+                <Select value={templateId} onValueChange={(value) => { setTemplateId(value); setRecipientId(""); setPreview(""); }}>
                   <SelectTrigger id="is-template">
                     <SelectValue placeholder="Choose a design" />
                   </SelectTrigger>
@@ -195,13 +216,15 @@ export default function IssueDocumentsPage() {
                 </Select>
               </div>
               <div className="space-y-2">
-                <Label htmlFor="is-learner">Learner</Label>
-                <Select value={learnerId} onValueChange={setLearnerId}>
-                  <SelectTrigger id="is-learner">
-                    <SelectValue placeholder="Choose a learner" />
+                <Label htmlFor="is-recipient">{isStaff ? "Staff member" : "Learner"}</Label>
+                <Select value={recipientId} onValueChange={setRecipientId} disabled={!selectedTemplate}>
+                  <SelectTrigger id="is-recipient">
+                    <SelectValue placeholder={selectedTemplate ? `Choose ${isStaff ? "a staff member" : "a learner"}` : "Choose a design first"} />
                   </SelectTrigger>
                   <SelectContent>
-                    {learners.data?.results.map((learner) => (
+                    {isStaff ? staff.data?.results.map((member) => (
+                      <SelectItem key={member.id} value={String(member.id)}>{member.employee_id} — {member.full_name}</SelectItem>
+                    )) : learners.data?.results.map((learner) => (
                       <SelectItem key={learner.id} value={String(learner.id)}>
                         {learner.admission_no} — {learner.first_name}{" "}
                         {learner.last_name}
@@ -226,7 +249,7 @@ export default function IssueDocumentsPage() {
                     className="flex-1"
                     onClick={() => showPreview.mutate()}
                     disabled={
-                      templateId === "" || learnerId === "" || showPreview.isPending
+                      templateId === "" || recipientId === "" || showPreview.isPending
                     }
                   >
                     <Eye className="size-4" aria-hidden /> Preview
@@ -236,7 +259,7 @@ export default function IssueDocumentsPage() {
                   className="flex-1"
                   onClick={() => issue.mutate()}
                   disabled={
-                    templateId === "" || learnerId === "" || issue.isPending
+                    templateId === "" || recipientId === "" || issue.isPending
                   }
                 >
                   Issue
@@ -290,6 +313,7 @@ export default function IssueDocumentsPage() {
                         <TableHead>Recipient</TableHead>
                         <TableHead className="w-28">Issued</TableHead>
                         <TableHead className="w-24">Valid</TableHead>
+                        <TableHead><span className="sr-only">Print</span></TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -321,6 +345,11 @@ export default function IssueDocumentsPage() {
                               </Badge>
                             )}
                           </TableCell>
+                          <TableCell>
+                            {row.is_valid && row.rendered_body ? (
+                              <Button variant="outline" size="sm" onClick={() => printIssuedDocument(row)}><Printer className="size-4" aria-hidden /> Print</Button>
+                            ) : row.kind === "id_card" && !row.rendered_body ? <span className="text-xs text-muted-foreground">No saved print details</span> : null}
+                          </TableCell>
                         </TableRow>
                       ))}
                     </TableBody>
@@ -331,6 +360,7 @@ export default function IssueDocumentsPage() {
           </Card>
         </div>
       </div>
+      {printDocument ? <PrintIssuedDocument document={printDocument} /> : null}
     </>
   );
 }

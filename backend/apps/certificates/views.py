@@ -11,6 +11,9 @@ from rest_framework.views import APIView
 from apps.certificates.models import (
     CertificateTemplate,
     DocumentKind,
+    ID_CARD_FIELDS,
+    LEARNER_TOKENS,
+    STAFF_TOKENS,
     IdCardTemplate,
     IssuedDocument,
 )
@@ -99,6 +102,11 @@ class CertificateTemplateViewSet(AuditedViewSet):
     filterset_fields = ("audience", "is_active")
     ordering_fields = ("name",)
 
+    @extend_schema(responses={200: dict})
+    @action(detail=False, methods=["get"])
+    def metadata(self, request):
+        return Response({"learner": LEARNER_TOKENS, "staff": STAFF_TOKENS})
+
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -149,6 +157,11 @@ class IdCardTemplateViewSet(AuditedViewSet):
     search_fields = ("name", "title")
     filterset_fields = ("audience", "is_active")
     ordering_fields = ("name",)
+
+    @extend_schema(responses={200: dict})
+    @action(detail=False, methods=["get"])
+    def metadata(self, request):
+        return Response(ID_CARD_FIELDS)
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)

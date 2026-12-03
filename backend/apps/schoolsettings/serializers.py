@@ -56,6 +56,9 @@ class SchoolSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = School
+        # Base currency is managed by the currency service, not independently
+        # through the school-profile endpoint.
+        read_only_fields = ("base_currency",)
         fields = (
             "id",
             "name",

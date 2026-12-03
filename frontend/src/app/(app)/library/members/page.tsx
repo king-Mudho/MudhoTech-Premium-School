@@ -17,6 +17,8 @@ import { Search } from "lucide-react";
 import { useState } from "react";
 
 import { PageHeader } from "@/components/layout/page-header";
+import { PermissionGate } from "@/components/shared/permission-gate";
+import { AddMemberDialog } from "@/features/library/add-member-dialog";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/shared/states";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -74,6 +76,7 @@ export default function LibraryMembersPage() {
         title="Library Members"
         description="Who may borrow, and how much they have out."
         crumbs={[{ label: "Library" }, { label: "Members" }]}
+        actions={<PermissionGate module="library.member" action="add"><AddMemberDialog /></PermissionGate>}
       />
 
       <Card>

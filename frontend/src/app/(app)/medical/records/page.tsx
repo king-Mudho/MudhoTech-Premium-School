@@ -39,8 +39,8 @@ import {
 } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { ApiError } from "@/services/client";
-import { learnersService } from "@/services/learners";
 import { medicalService } from "@/services/medical";
+import { MedicalLearnerSearch } from "@/features/medical/learner-search";
 
 function message(error: unknown, fallback: string) {
   return error instanceof ApiError ? error.message : fallback;
@@ -58,11 +58,6 @@ export default function HealthRecordsPage() {
   const [symptoms, setSymptoms] = useState("");
   const [treatment, setTreatment] = useState("");
   const [followUpOn, setFollowUpOn] = useState("");
-
-  const learners = useQuery({
-    queryKey: ["learners", "for-medical"],
-    queryFn: () => learnersService.list({ page_size: 200 }),
-  });
 
   const practitioners = useQuery({
     queryKey: ["medical", "practitioners"],
@@ -179,22 +174,7 @@ export default function HealthRecordsPage() {
       <div className="grid gap-6 lg:grid-cols-[1fr_22rem]">
         <Card>
           <CardContent className="space-y-4 pt-6">
-            <div className="space-y-2">
-              <Label htmlFor="mr-learner">Learner</Label>
-              <Select value={learnerId} onValueChange={setLearnerId}>
-                <SelectTrigger id="mr-learner" className="w-72">
-                  <SelectValue placeholder="Choose a learner" />
-                </SelectTrigger>
-                <SelectContent>
-                  {learners.data?.results.map((learner) => (
-                    <SelectItem key={learner.id} value={String(learner.id)}>
-                      {learner.admission_no} — {learner.first_name}{" "}
-                      {learner.last_name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+            <MedicalLearnerSearch id="mr-learner" label="Learner history" onChange={setLearnerId} />
 
             {learnerId === "" ? (
               <EmptyState
@@ -273,22 +253,7 @@ export default function HealthRecordsPage() {
               <CardTitle className="text-base">Record a consultation</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="space-y-2">
-                <Label htmlFor="mr-nl">Learner</Label>
-                <Select value={newLearner} onValueChange={setNewLearner}>
-                  <SelectTrigger id="mr-nl">
-                    <SelectValue placeholder="Choose a learner" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {learners.data?.results.map((learner) => (
-                      <SelectItem key={learner.id} value={String(learner.id)}>
-                        {learner.admission_no} — {learner.first_name}{" "}
-                        {learner.last_name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
+              <MedicalLearnerSearch id="mr-nl" label="Learner for consultation" onChange={setNewLearner} />
               <div className="space-y-2">
                 <Label htmlFor="mr-condition">Condition</Label>
                 <Input

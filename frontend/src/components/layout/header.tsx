@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { CalendarDays, KeyRound, LogOut, Menu, User } from "lucide-react";
+import { CalendarDays, KeyRound, LogOut, Menu, Printer, User } from "lucide-react";
 import { useState } from "react";
+import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -16,7 +17,11 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import { CommandSearch } from "@/components/layout/command-search";
+import { NotificationsBell } from "@/components/layout/notifications-bell";
+import { QuickActions } from "@/components/layout/quick-actions";
 import { SidebarContent } from "@/components/layout/sidebar";
+import { KnowledgeAssistant } from "@/features/knowledge/knowledge-assistant";
 import { useAuth } from "@/providers/auth-provider";
 import { settingsService } from "@/services/settings";
 
@@ -51,12 +56,16 @@ export function Header() {
     (user?.last_name?.[0] ?? "").toUpperCase();
 
   async function handleLogout() {
-    await logout();
-    router.push("/login");
+    try {
+      await logout();
+      router.push("/login");
+    } catch {
+      toast.error("Could not sign out. Check your connection and try again.");
+    }
   }
 
   return (
-    <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-border bg-background/80 px-4 backdrop-blur-md sm:px-6">
+    <header className="app-header sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-border bg-background/80 px-4 backdrop-blur-md sm:px-6">
       <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
         <SheetTrigger asChild>
           <Button variant="ghost" size="icon" className="md:hidden" aria-label="Open navigation">
@@ -69,9 +78,15 @@ export function Header() {
         </SheetContent>
       </Sheet>
 
+      <CommandSearch />
+
       <div className="flex-1" />
 
       <AcademicContextBadge />
+      <KnowledgeAssistant />
+      <Button variant="ghost" size="icon" onClick={() => window.print()} aria-label="Print current page" title="Print page"><Printer className="size-4" aria-hidden /></Button>
+      <QuickActions />
+      <NotificationsBell />
 
       <DropdownMenu>
         <DropdownMenuTrigger asChild>

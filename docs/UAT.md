@@ -3,10 +3,14 @@
 What a school actually checks before signing off, in the order it makes sense to
 check it.
 
-2,391 automated tests say the code does what it was built to do. UAT answers a
-different question: **does it do what this school needs, with this school's
-data?** Only the school can answer that, so this is a script for them rather
-than for a developer.
+Automated tests cover many code paths, but UAT asks whether the system meets this
+school's needs with its own data. See `TESTING_PROGRESS.md` for the latest
+automated and browser test results and the work that remains open.
+
+The example counts and financial differences later in this document describe a
+particular historical migration assessment. They are not expected values for
+every school. Replace them with this school's verified migration and accounting
+reconciliation before using the checklist for acceptance.
 
 Run it against the migrated data, not a demo. A test on invented rows proves
 nothing about the school's own fees.

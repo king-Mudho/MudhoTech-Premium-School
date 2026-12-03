@@ -30,14 +30,7 @@ import {
 } from "@/components/ui/table";
 import { reportingService } from "@/services/reporting";
 import type { AccountLine } from "@/types/reporting";
-
-function money(value: string) {
-  const n = Number(value);
-  return n.toLocaleString(undefined, {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
-}
+import { formatDecimal as money } from "@/lib/format-decimal.mjs";
 
 function Row({
   label,

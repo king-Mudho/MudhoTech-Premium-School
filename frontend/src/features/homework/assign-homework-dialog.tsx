@@ -45,6 +45,7 @@ export function AssignHomeworkDialog() {
   const [open, setOpen] = useState(false);
   const [classSection, setClassSection] = useState("");
   const [subject, setSubject] = useState("");
+  const [attachment, setAttachment] = useState<File | null>(null);
 
   const context = useQuery({
     queryKey: ["settings", "current-context"],
@@ -76,19 +77,24 @@ export function AssignHomeworkDialog() {
   });
 
   const assign = useMutation({
-    mutationFn: (values: FormValues) =>
-      homeworkService.assign({
-        ...values,
-        academic_year: yearId,
-        class_section: Number(classSection),
-        subject: Number(subject),
-      }),
+    mutationFn: (values: FormValues) => {
+      const payload = new FormData();
+      payload.set("title", values.title);
+      payload.set("description", values.description ?? "");
+      payload.set("due_on", values.due_on);
+      payload.set("academic_year", String(yearId));
+      payload.set("class_section", classSection);
+      payload.set("subject", subject);
+      if (attachment) payload.set("attachment", attachment);
+      return homeworkService.assign(payload);
+    },
     onSuccess: (created) => {
       toast.success(`"${created.title}" set for ${created.class_section_label}.`);
       queryClient.invalidateQueries({ queryKey: ["homework"] });
       setOpen(false);
       setClassSection("");
       setSubject("");
+      setAttachment(null);
       form.reset({ title: "", description: "", due_on: "" });
     },
     onError: (error) => {
@@ -121,6 +127,10 @@ export function AssignHomeworkDialog() {
       <DialogContent>
         <form
           onSubmit={form.handleSubmit((values) => {
+            if (!yearId) {
+              toast.error("Set a current academic year before assigning homework.");
+              return;
+            }
             if (!classSection || !subject) {
               toast.error("Choose a class and subject.");
               return;
@@ -217,10 +227,15 @@ export function AssignHomeworkDialog() {
                 </p>
               ) : null}
             </div>
+            <div className="space-y-2">
+              <Label htmlFor="hw-attachment">Attachment (optional)</Label>
+              <Input id="hw-attachment" type="file" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.rtf,.odt,.ods,.jpg,.jpeg,.png,.gif,.webp,.zip,.rar,.7z" onChange={(event) => setAttachment(event.target.files?.[0] ?? null)} />
+              <p className="text-xs text-muted-foreground">Documents, images or archives up to 25 MB. One file per homework.</p>
+            </div>
           </div>
 
           <DialogFooter>
-            <Button type="submit" disabled={assign.isPending}>
+            <Button type="submit" disabled={assign.isPending || !yearId}>
               {assign.isPending ? "Setting…" : "Set homework"}
             </Button>
           </DialogFooter>

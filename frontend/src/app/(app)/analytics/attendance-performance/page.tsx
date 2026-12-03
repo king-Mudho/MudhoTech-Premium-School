@@ -40,6 +40,7 @@ import {
 } from "@/components/ui/table";
 import { academicsService } from "@/services/academics";
 import { analyticsService } from "@/services/analytics";
+import { ApiError } from "@/services/client";
 import type { InsightRow } from "@/types/analytics";
 
 function Scatter({ rows }: { rows: InsightRow[] }) {
@@ -181,11 +182,11 @@ export default function AttendancePerformancePage() {
               onChange={(event) => setDateTo(event.target.value)}
             />
           </div>
-          <Button variant="outline" asChild>
+          {analysis.isSuccess && <Button variant="outline" asChild>
             <a href={analyticsService.attendanceVsPerformanceCsvUrl(params)}>
               <Download className="size-4" aria-hidden /> Export
             </a>
-          </Button>
+          </Button>}
         </CardContent>
       </Card>
 
@@ -193,7 +194,9 @@ export default function AttendancePerformancePage() {
         <TableSkeleton rows={8} columns={4} />
       ) : analysis.isError ? (
         <ErrorState
-          message="Could not run the analysis."
+          message={analysis.error instanceof ApiError && analysis.error.isForbidden
+            ? "Select a class you are assigned to teach, or ask an administrator to review your report access."
+            : "Could not run the analysis."}
           onRetry={() => analysis.refetch()}
         />
       ) : data && data.sample === 0 ? (

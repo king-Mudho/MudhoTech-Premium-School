@@ -19,13 +19,14 @@
  */
 
 import { useQuery } from "@tanstack/react-query";
-import { Search } from "lucide-react";
+import { Printer, Search } from "lucide-react";
 import { useState } from "react";
 
 import { PageHeader } from "@/components/layout/page-header";
 import { MoneyDisplay } from "@/components/shared/money";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/shared/states";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -142,16 +143,22 @@ export default function BillingStatementsPage() {
           </CardContent>
         </Card>
       ) : data ? (
-        <Card>
+        <Card className="print-region">
           <CardHeader>
+            <div className="flex items-start justify-between gap-4">
+            <div><p className="mb-1 text-sm font-medium text-muted-foreground">Learner fee statement</p>
             <CardTitle className="text-base">
               {data.learner}
               <span className="ms-2 tabular-figures text-sm font-normal text-muted-foreground">
                 {data.admission_no}
               </span>
             </CardTitle>
+            </div>
+            <Button variant="outline" size="sm" className="print:hidden" onClick={() => window.print()}><Printer className="size-4" aria-hidden /> Print statement</Button>
+            </div>
           </CardHeader>
           <CardContent className="space-y-4">
+            <p className="text-sm text-muted-foreground">Amounts are in the school&apos;s base currency.</p>
             {data.invoices.length === 0 ? (
               <EmptyState
                 title="Nothing billed"
@@ -182,13 +189,13 @@ export default function BillingStatementsPage() {
                           {row.issued_on}
                         </TableCell>
                         <TableCell className="text-end">
-                          <MoneyDisplay amount={row.total} />
+                          <MoneyDisplay amount={row.total} currency="" />
                         </TableCell>
                         <TableCell className="text-end">
-                          <MoneyDisplay amount={row.paid} />
+                          <MoneyDisplay amount={row.paid} currency="" />
                         </TableCell>
                         <TableCell className="text-end font-medium">
-                          <MoneyDisplay amount={row.balance} />
+                          <MoneyDisplay amount={row.balance} currency="" />
                         </TableCell>
                         <TableCell>
                           <Badge variant="outline">
@@ -206,19 +213,19 @@ export default function BillingStatementsPage() {
               <div>
                 <dt className="text-sm text-muted-foreground">Billed</dt>
                 <dd className="text-lg font-medium">
-                  <MoneyDisplay amount={data.total_billed} />
+                  <MoneyDisplay amount={data.total_billed} currency="" />
                 </dd>
               </div>
               <div>
                 <dt className="text-sm text-muted-foreground">Paid</dt>
                 <dd className="text-lg font-medium">
-                  <MoneyDisplay amount={data.total_paid} />
+                  <MoneyDisplay amount={data.total_paid} currency="" />
                 </dd>
               </div>
               <div>
                 <dt className="text-sm text-muted-foreground">Balance</dt>
                 <dd className="text-lg font-medium">
-                  <MoneyDisplay amount={data.balance} />
+                  <MoneyDisplay amount={data.balance} currency="" />
                 </dd>
               </div>
               <div>
@@ -226,7 +233,7 @@ export default function BillingStatementsPage() {
                   Unallocated credit
                 </dt>
                 <dd className="text-lg font-medium">
-                  <MoneyDisplay amount={data.unallocated_credit} />
+                  <MoneyDisplay amount={data.unallocated_credit} currency="" />
                 </dd>
               </div>
             </dl>

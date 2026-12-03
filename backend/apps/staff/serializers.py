@@ -1,3 +1,4 @@
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from apps.accounts.serializers import RoleSummarySerializer
@@ -58,7 +59,7 @@ class StaffListSerializer(serializers.ModelSerializer):
             "is_active",
         )
 
-    def get_role_names(self, obj):
+    def get_role_names(self, obj) -> list[str]:
         return [role.name for role in obj.user.roles.all()] if obj.user_id else []
 
 
@@ -107,6 +108,7 @@ class StaffDetailSerializer(serializers.ModelSerializer):
         )
         read_only_fields = ("employee_id", "left_on")
 
+    @extend_schema_field(RoleSummarySerializer(many=True))
     def get_roles(self, obj):
         if not obj.user_id:
             return []

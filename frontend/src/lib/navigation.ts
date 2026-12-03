@@ -76,7 +76,7 @@ export const NAVIGATION: NavSection[] = [
   {
     label: "Dashboard",
     icon: Home,
-    items: [{ label: "Overview", href: "/dashboard" }],
+    items: [{ label: "My portal", href: "/portal" }, { label: "School overview", href: "/dashboard", module: "reporting.bi" }],
   },
   {
     label: "Help Desk",
@@ -144,6 +144,10 @@ export const NAVIGATION: NavSection[] = [
     group: "billing",
     items: [
       { label: "Invoices", href: "/billing/invoices", module: "billing.invoice" },
+      { label: "Receipts", href: "/billing/receipts", module: "billing.payment" },
+      { label: "Online Payment Review", href: "/billing/paynow-review", module: "billing.payment" },
+        { label: "Receipt Exceptions", href: "/billing/receipt-exceptions", module: "billing.report" },
+        { label: "Allocation History", href: "/billing/allocation-history", module: "billing.report" },
       { label: "Outstanding Fees", href: "/billing/outstanding", module: "billing.report" },
       { label: "Fee Structure", href: "/billing/fee-structure", module: "billing.fee_structure" },
       { label: "Statements", href: "/billing/statements", module: "billing.statement" },

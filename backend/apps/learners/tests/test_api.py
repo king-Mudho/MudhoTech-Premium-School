@@ -1,17 +1,59 @@
 """Learner API: endpoints, permissions, pagination, CSV export."""
 
 import pytest
+from datetime import timedelta
 from django.urls import reverse
+from django.utils import timezone
 
 from apps.learners.models import Enrolment, Guardian, Learner
 from apps.learners.services import enrolment_service
 
 
 @pytest.mark.django_db
+def test_admission_personal_information_round_trips(admin_client):
+    payload = {
+        "first_name": "Tariro", "middle_name": "Rudo", "last_name": "Moyo",
+        "gender": "female", "date_of_birth": "2014-05-01", "nationality": "Zimbabwean",
+        "country_of_birth": "Zimbabwe", "place_of_birth": "Harare",
+        "home_language": "Shona", "other_languages": "English",
+        "current_address": "Synthetic address", "previous_school": "Synthetic school",
+        "create_login": False,
+    }
+    response = admin_client.post(reverse("v1:learners:learner-list"), payload, format="json")
+    assert response.status_code == 201
+    assert response.data["full_name"] == "Tariro Rudo Moyo"
+    detail = admin_client.get(reverse("v1:learners:learner-detail", args=[response.data["id"]]))
+    for field in ("middle_name", "nationality", "country_of_birth", "place_of_birth", "home_language", "other_languages", "current_address", "previous_school"):
+        assert detail.data[field] == payload[field]
+    updated = admin_client.patch(reverse("v1:learners:learner-detail", args=[response.data["id"]]), {"home_language": "Ndebele"}, format="json")
+    assert updated.status_code == 200
+    assert updated.data["home_language"] == "Ndebele"
+
+
+@pytest.mark.django_db
+def test_future_birth_date_is_rejected_on_creation_and_update(admin_client, learner):
+    future = (timezone.localdate() + timedelta(days=1)).isoformat()
+    create = admin_client.post(reverse("v1:learners:learner-list"), {"first_name": "Test", "last_name": "Learner", "gender": "female", "date_of_birth": future, "nationality": "Zimbabwean", "create_login": False}, format="json")
+    assert create.status_code == 400
+    update = admin_client.patch(reverse("v1:learners:learner-detail", args=[learner.id]), {"date_of_birth": future}, format="json")
+    assert update.status_code == 400
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("omitted", ["date_of_birth", "nationality"])
+def test_admission_requires_birth_date_and_nationality(admin_client, omitted):
+    payload = {"first_name": "Test", "last_name": "Learner", "gender": "female", "date_of_birth": "2014-01-01", "nationality": "Zimbabwean", "create_login": False}
+    del payload[omitted]
+    response = admin_client.post(reverse("v1:learners:learner-list"), payload, format="json")
+    assert response.status_code == 400
+    assert not Learner.objects.filter(first_name="Test", last_name="Learner").exists()
+
+
+@pytest.mark.django_db
 def test_admit_a_learner_allocates_an_admission_number(admin_client):
     response = admin_client.post(
         reverse("v1:learners:learner-list"),
-        {"first_name": "Tanaka", "last_name": "Moyo", "gender": "female"},
+        {"first_name": "Tanaka", "last_name": "Moyo", "gender": "female", "date_of_birth": "2014-01-01", "nationality": "Zimbabwean"},
         format="json",
     )
     assert response.status_code == 201
@@ -27,6 +69,8 @@ def test_admit_without_a_login(admin_client):
             "first_name": "No",
             "last_name": "Login",
             "gender": "male",
+            "date_of_birth": "2014-01-01",
+            "nationality": "Zimbabwean",
             "create_login": False,
         },
         format="json",
@@ -44,6 +88,8 @@ def test_duplicate_admission_number_returns_409(admin_client, learner):
             "first_name": "Clash",
             "last_name": "Case",
             "gender": "male",
+            "date_of_birth": "2014-01-01",
+            "nationality": "Zimbabwean",
         },
         format="json",
     )
@@ -63,6 +109,30 @@ def test_learner_list_is_paginated_and_searchable(admin_client, learner):
 
     miss = admin_client.get(reverse("v1:learners:learner-list"), {"search": "zzzz"})
     assert miss.data["count"] == 0
+
+
+@pytest.mark.django_db
+def test_nurse_can_search_for_learner_beyond_first_page(db, seeded):
+    from apps.accounts.models import Role, User
+    from rest_framework.test import APIClient
+
+    nurse = User.objects.create_user(username="search_nurse", password="synthetic")
+    nurse.roles.add(Role.objects.get(code="school_nurse"))
+    Learner.objects.bulk_create([
+        Learner(admission_no=f"SYN-{i:04}", first_name="Synthetic", last_name=f"Pupil{i:04}", gender="female")
+        for i in range(225)
+    ])
+    target = Learner.objects.create(admission_no="ZZZ-9999", first_name="Lastpage", last_name="Testlearner", gender="female")
+    client = APIClient()
+    client.force_authenticate(user=nurse)
+
+    first_page = client.get(reverse("v1:learners:learner-list"), {"page_size": 200})
+    assert first_page.status_code == 200
+    assert target.pk not in [row["id"] for row in first_page.data["results"]]
+    for term in ("Lastpage", "ZZZ-9999"):
+        result = client.get(reverse("v1:learners:learner-list"), {"search": term, "page_size": 20})
+        assert result.status_code == 200
+        assert [row["id"] for row in result.data["results"]] == [target.pk]
 
 
 @pytest.mark.django_db

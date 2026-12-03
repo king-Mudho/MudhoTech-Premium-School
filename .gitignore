@@ -11,6 +11,7 @@
 
 # Python
 .venv/
+.local/
 __pycache__/
 *.py[cod]
 .pytest_cache/
@@ -18,6 +19,8 @@ __pycache__/
 htmlcov/
 staticfiles/
 media/
+private_homework_submissions/
+private_admission_documents/
 
 # Node / Next
 node_modules/
@@ -25,6 +28,10 @@ node_modules/
 out/
 .turbo/
 npm-debug.log*
+
+# Local scratch and generated files (logs, build output, guide PDFs)
+/tmp/
+/output/
 
 # Editors / OS
 .vscode/

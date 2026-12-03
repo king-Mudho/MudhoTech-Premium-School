@@ -240,6 +240,22 @@ def test_the_analysis_needs_both_source_modules(bi_only_client, year):
     assert response.json()["error"]["code"] == "source_not_permitted"
 
 
+def test_learner_level_analysis_is_scoped_to_assigned_classes(teacher_client, year, grade4, grade5):
+    from apps.academics.models import ClassTeacher
+    from apps.accounts.models import PermissionModule, Role, RolePermission
+
+    user = teacher_client.handler._force_user
+    role = Role.objects.create(code="synthetic_bi_teacher", name="Synthetic BI teacher")
+    RolePermission.objects.create(role=role, module=PermissionModule.objects.get(code="reporting.bi"), can_view=True)
+    user.roles.add(role)
+    ClassTeacher.objects.create(teacher=user, academic_year=year, class_section=grade4)
+    url = f"{BASE}/attendance-vs-performance/?{WINDOW}"
+    assert teacher_client.get(url).status_code == 403
+    assert teacher_client.get(f"{url}&class_section={grade5.pk}").status_code == 403
+    assert teacher_client.get(f"{url}&class_section={grade5.pk}&export=csv").status_code == 403
+    assert teacher_client.get(f"{url}&class_section={grade4.pk}").status_code == 200
+
+
 def test_a_teacher_cannot_open_the_analysis(teacher_client, year):
     assert (
         teacher_client.get(

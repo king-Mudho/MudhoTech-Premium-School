@@ -9,6 +9,94 @@ from django.urls import reverse
 pytestmark = pytest.mark.django_db
 
 
+def test_leave_type_rejects_negative_default_entitlement(hr_client):
+    response = hr_client.post(reverse("v1:payroll:leave-type-list"), {
+        "code": "BAD", "name": "Invalid leave", "is_paid": True,
+        "default_days_per_year": "-1.00",
+    }, format="json")
+    assert response.status_code == 400
+
+
+def test_leave_allocation_rejects_negative_entitlement(hr_client, teacher, annual_leave):
+    response = hr_client.post(reverse("v1:payroll:leave-allocation-list"), {
+        "staff": teacher.pk, "leave_type": annual_leave.pk, "year": 2026, "days": "-2.00",
+    }, format="json")
+    assert response.status_code == 400
+
+
+def test_teacher_cannot_change_individual_leave_entitlements(teacher_client, teacher, annual_leave):
+    response = teacher_client.post(reverse("v1:payroll:leave-allocation-list"), {
+        "staff": teacher.pk, "leave_type": annual_leave.pk, "year": 2026, "days": "20.00",
+    }, format="json")
+    assert response.status_code == 403
+
+
+@pytest.mark.parametrize("year", [0, 10000, "not-a-year"])
+def test_leave_allocation_rejects_invalid_year(hr_client, teacher, annual_leave, year):
+    response = hr_client.post(reverse("v1:payroll:leave-allocation-list"), {
+        "staff": teacher.pk, "leave_type": annual_leave.pk, "year": year, "days": "2.00",
+    }, format="json")
+    assert response.status_code == 400
+
+
+def test_allocation_cannot_be_created_or_reduced_below_approved_leave(hr_client, teacher, annual_leave):
+    from apps.payroll.models import LeaveAllocation
+    from apps.payroll.services import leave_service
+
+    request = leave_service.request_leave(staff=teacher, leave_type=annual_leave,
+        start_date=date(2026, 3, 9), end_date=date(2026, 3, 13))
+    leave_service.decide(leave_request=request, approve=True)
+    url = reverse("v1:payroll:leave-allocation-list")
+    payload = {"staff": teacher.pk, "leave_type": annual_leave.pk, "year": 2026, "days": "4.00"}
+    assert hr_client.post(url, payload, format="json").status_code == 400
+    assert not LeaveAllocation.objects.filter(staff=teacher).exists()
+    payload["days"] = "8.00"
+    created = hr_client.post(url, payload, format="json")
+    assert created.status_code == 201
+    detail = reverse("v1:payroll:leave-allocation-detail", args=[created.data["id"]])
+    assert hr_client.patch(detail, {"days": "4.00"}, format="json").status_code == 400
+    assert hr_client.patch(detail, {"year": 2027}, format="json").status_code == 400
+    assert hr_client.patch(detail, {"days": "6.00"}, format="json").status_code == 200
+
+
+def test_allocation_cannot_be_removed_if_default_is_below_approved_leave(hr_client, teacher, annual_leave):
+    from apps.payroll.models import LeaveAllocation
+    from apps.payroll.services import leave_service
+
+    allocation = LeaveAllocation.objects.create(staff=teacher, leave_type=annual_leave, year=2026, days=Decimal("10"))
+    request = leave_service.request_leave(staff=teacher, leave_type=annual_leave,
+        start_date=date(2026, 3, 9), end_date=date(2026, 3, 13))
+    leave_service.decide(leave_request=request, approve=True)
+    annual_leave.default_days_per_year = Decimal("3")
+    annual_leave.save(update_fields=["default_days_per_year"])
+    detail = reverse("v1:payroll:leave-allocation-detail", args=[allocation.pk])
+    assert hr_client.delete(detail).status_code == 400
+    assert LeaveAllocation.objects.filter(pk=allocation.pk).exists()
+
+
+def test_default_entitlement_cannot_be_reduced_below_unallocated_approved_leave(hr_client, teacher, annual_leave):
+    from apps.payroll.models import LeaveAllocation
+    from apps.payroll.services import leave_service
+
+    request = leave_service.request_leave(staff=teacher, leave_type=annual_leave,
+        start_date=date(2026, 3, 9), end_date=date(2026, 3, 13))
+    leave_service.decide(leave_request=request, approve=True)
+    detail = reverse("v1:payroll:leave-type-detail", args=[annual_leave.pk])
+    assert hr_client.patch(detail, {"default_days_per_year": "4.00"}, format="json").status_code == 400
+    LeaveAllocation.objects.create(staff=teacher, leave_type=annual_leave, year=2026, days=Decimal("8"))
+    assert hr_client.patch(detail, {"default_days_per_year": "4.00"}, format="json").status_code == 200
+
+
+def test_leave_search_finds_employee_by_name_and_number(hr_client, teacher, annual_leave):
+    from apps.payroll.services import leave_service
+
+    request = leave_service.request_leave(staff=teacher, leave_type=annual_leave, start_date=date(2026, 3, 9), end_date=date(2026, 3, 10))
+    for term in (teacher.user.first_name, teacher.employee_id):
+        response = hr_client.get(reverse("v1:payroll:leave-request-list"), {"search": term})
+        assert response.status_code == 200
+        assert [row["id"] for row in response.data["results"]] == [request.pk]
+
+
 # ---------------------------------------------------------------- ★ payslips
 
 
@@ -239,6 +327,17 @@ def test_balances_require_a_staff_member(hr_client, chart, period):
     r = hr_client.get(reverse("v1:payroll:leave-request-balances"))
     assert r.status_code == 400
     assert r.data["error"]["code"] == "staff_required"
+
+
+@pytest.mark.parametrize("params", [
+    {"staff": "bad", "year": "2026"}, {"staff": "99999999999999999999999999"},
+    {"staff": "1", "year": "not-a-year"}, {"staff": "1", "year": "10000"},
+])
+def test_leave_balance_invalid_parameters_do_not_crash(hr_client, teacher, params):
+    params = dict(params)
+    if params["staff"] == "1":
+        params["staff"] = str(teacher.pk)
+    assert hr_client.get(reverse("v1:payroll:leave-request-balances"), params).status_code == 400
 
 
 # --------------------------------------------------------------- permissions

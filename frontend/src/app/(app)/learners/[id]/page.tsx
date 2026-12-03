@@ -19,7 +19,10 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { EnrolLearnerDialog } from "@/features/learners/enrol-learner-dialog";
+import { AdmissionApplications } from "@/features/learners/admission-applications";
+import { EditLearnerDetails } from "@/features/learners/edit-learner-details";
 import { LinkGuardianDialog } from "@/features/learners/link-guardian-dialog";
+import { ProvisionPortalLogin } from "@/features/learners/provision-portal-login";
 import { useAuth } from "@/providers/auth-provider";
 import { ApiError } from "@/services/client";
 import { learnersService } from "@/services/learners";
@@ -73,6 +76,13 @@ export default function LearnerDetailPage() {
     ["Admission no.", data.admission_no],
     ["Date of birth", data.date_of_birth ?? "—"],
     ["Gender", data.gender],
+    ["Nationality", data.nationality || "—"],
+    ["Country of birth", data.country_of_birth || "—"],
+    ["Place of birth", data.place_of_birth || "—"],
+    ["Home language", data.home_language || "—"],
+    ["Other languages", data.other_languages || "—"],
+    ["Residential address", data.current_address || "—"],
+    ["Previous school", data.previous_school || "—"],
     ["Admitted on", data.admitted_on],
     ["Phone", data.phone || "—"],
     ["Email", data.email || "—"],
@@ -115,6 +125,7 @@ export default function LearnerDetailPage() {
       ) : null}
 
       <div className="grid gap-4 lg:grid-cols-2">
+        <AdmissionApplications learner={data} />
         <Card>
           <CardHeader>
             <CardTitle>Details</CardTitle>
@@ -124,10 +135,12 @@ export default function LearnerDetailPage() {
               {details.map(([label, value]) => (
                 <div key={label} className="flex justify-between gap-4 text-sm">
                   <dt className="text-muted-foreground">{label}</dt>
-                  <dd className="font-medium capitalize">{value}</dd>
+                  <dd className="font-medium">{value}</dd>
                 </div>
               ))}
             </dl>
+            {can("learners.learner", "change") ? <div className="mt-4"><EditLearnerDetails learner={data} /></div> : null}
+            {data.is_active && !data.username && can("learners.learner", "change") && can("administration.user", "approve") ? <div className="mt-4"><ProvisionPortalLogin kind="learners" id={id} name={data.full_name} /></div> : null}
           </CardContent>
         </Card>
 
@@ -154,8 +167,9 @@ export default function LearnerDetailPage() {
                         {link.relationship}
                         {link.guardian_phone ? ` · ${link.guardian_phone}` : ""}
                       </p>
+                      <p className="text-xs text-muted-foreground">Portal login: {link.guardian_username ?? "Not created"}</p>
                     </div>
-                    {link.is_primary ? <Badge>Primary</Badge> : null}
+                    <div className="flex flex-wrap items-center gap-2">{link.is_primary ? <Badge>Primary</Badge> : null}{!link.guardian_username && can("learners.guardian", "change") && can("administration.user", "approve") ? <ProvisionPortalLogin kind="guardians" id={link.guardian} name={link.guardian_name} /> : null}</div>
                   </li>
                 ))}
               </ul>

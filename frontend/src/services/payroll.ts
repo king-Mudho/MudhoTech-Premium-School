@@ -3,6 +3,7 @@ import type { Paginated } from "@/types/api";
 import type {
   GenerateResult,
   LeaveBalance,
+  LeaveAllocation,
   LeaveRequest,
   LeaveType,
   PayrollRegister,
@@ -70,6 +71,14 @@ export const payrollService = {
 
   listLeaveTypes: (params?: ListParams) =>
     api.get<Paginated<LeaveType>>("/payroll/leave-types/", { params }),
+  createLeaveType: (payload: { code: string; name: string; is_paid: boolean; default_days_per_year: string }) =>
+    api.post<LeaveType>("/payroll/leave-types/", payload),
+  listLeaveAllocations: (params?: ListParams) =>
+    api.get<Paginated<LeaveAllocation>>("/payroll/leave-allocations/", { params }),
+  createLeaveAllocation: (payload: { staff: number; leave_type: number; year: number; days: string }) =>
+    api.post<LeaveAllocation>("/payroll/leave-allocations/", payload),
+  updateLeaveAllocation: (id: number, days: string) =>
+    api.patch<LeaveAllocation>(`/payroll/leave-allocations/${id}/`, { days }),
   listLeaveRequests: (params?: ListParams) =>
     api.get<Paginated<LeaveRequest>>("/payroll/leave-requests/", { params }),
   requestLeave: (payload: {

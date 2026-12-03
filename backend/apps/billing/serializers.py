@@ -186,10 +186,18 @@ class InvoiceSerializer(serializers.ModelSerializer):
 class PaymentAllocationSerializer(serializers.ModelSerializer):
     invoice_number = serializers.CharField(source="invoice.number", read_only=True)
     term_name = serializers.CharField(source="invoice.term.name", read_only=True)
+    reason = serializers.CharField(write_only=True, required=False, max_length=500, allow_blank=False)
+    expected_revision = serializers.IntegerField(write_only=True, required=False, min_value=1)
 
     class Meta:
         model = PaymentAllocation
-        fields = ("id", "payment", "invoice", "invoice_number", "term_name", "amount")
+        fields = ("id", "payment", "invoice", "invoice_number", "term_name", "amount", "revision", "reason", "expected_revision")
+        read_only_fields = ("revision",)
+
+
+class ReverseAllocationSerializer(serializers.Serializer):
+    reason = serializers.CharField(max_length=500, allow_blank=False)
+    expected_revision = serializers.IntegerField(min_value=1)
 
 
 class PaymentSerializer(serializers.ModelSerializer):
@@ -243,6 +251,11 @@ class PaymentSerializer(serializers.ModelSerializer):
         )
         read_only_fields = (
             "number",
+            "learner",
+            "received_on",
+            "amount",
+            "method",
+            "reference",
             "received_by",
             "tender_currency",
             "tender_amount",
@@ -309,6 +322,12 @@ class RaiseInvoicesSerializer(serializers.Serializer):
     structure = serializers.IntegerField()
     class_section = serializers.IntegerField()
     issued_on = serializers.DateField(required=False)
+    due_on = serializers.DateField(required=False, allow_null=True)
+
+
+class RaiseLearnerInvoiceSerializer(serializers.Serializer):
+    structure = serializers.IntegerField(min_value=1)
+    enrolment = serializers.IntegerField(min_value=1)
     due_on = serializers.DateField(required=False, allow_null=True)
 
 

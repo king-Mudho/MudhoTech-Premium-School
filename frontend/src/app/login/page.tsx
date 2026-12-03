@@ -3,9 +3,10 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
+import Image from "next/image";
 import { Suspense, useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
-import { GraduationCap, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { z } from "zod";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -14,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ApiError } from "@/services/client";
 import { useAuth } from "@/providers/auth-provider";
+import { safeReturnPath } from "@/lib/safe-return-path.mjs";
 
 const schema = z.object({
   username: z.string().min(1, "Enter your username"),
@@ -26,7 +28,7 @@ function LoginForm() {
   const { login, user, isLoading } = useAuth();
   const router = useRouter();
   const params = useSearchParams();
-  const next = params.get("next") ?? "/dashboard";
+  const next = params.get("next") ? safeReturnPath(params.get("next")) : "/portal";
   const [formError, setFormError] = useState<string | null>(null);
 
   const {
@@ -75,9 +77,7 @@ function LoginForm() {
       />
       <div className="w-full max-w-[26rem]">
         <div className="mb-7 flex flex-col items-center gap-3 text-center">
-          <div className="grid size-12 place-items-center rounded-xl bg-primary shadow-md shadow-primary/25 ring-1 ring-inset ring-white/15">
-            <GraduationCap className="size-6 text-primary-foreground" aria-hidden />
-          </div>
+          <Image src="/mudhotech-logo.png" alt="MudhoTech Solutions" width={144} height={144} className="rounded-xl" priority />
           <div className="space-y-1">
             <h1 className="font-heading text-xl font-semibold tracking-tight">
               MudhoTech Premium School
@@ -90,6 +90,7 @@ function LoginForm() {
 
         <div className="rounded-2xl border border-border bg-card p-6 shadow-lg sm:p-7">
           <form
+            method="post"
             onSubmit={handleSubmit(onSubmit)}
             noValidate
             className="space-y-4"

@@ -70,6 +70,7 @@ export interface IssuedDocument {
   issued_by_name: string | null;
   /** Frozen at issue — a later template edit cannot restate it. */
   rendered_body: string;
+  rendered_design: { header_colour?: string; template_name?: string; center_header?: string; center_footer?: string };
   valid_until: string | null;
   revoked_on: string | null;
   revoked_reason: string;

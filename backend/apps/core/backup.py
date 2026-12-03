@@ -30,9 +30,10 @@ import tarfile
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
+from uuid import uuid4
 
 from django.conf import settings
-from django.db import connections
+from django.db import DatabaseError, connections
 
 #: Tables whose row counts go in the manifest. Not every table — the ones a
 #: school would notice the loss of, so a short restore check is meaningful
@@ -88,6 +89,12 @@ def _pg_env(db: dict) -> dict:
     is a credential disclosure whether or not anybody is looking.
     """
     env = os.environ.copy()
+    client_bin = getattr(settings, "POSTGRES_CLIENT_BIN", "")
+    if client_bin:
+        path = Path(client_bin)
+        if not path.is_dir():
+            raise BackupError("tool_missing", "The configured PostgreSQL client directory does not exist.")
+        env["PATH"] = str(path) + os.pathsep + env.get("PATH", "")
     if db.get("PASSWORD"):
         env["PGPASSWORD"] = str(db["PASSWORD"])
     return env
@@ -104,10 +111,32 @@ def _pg_args(db: dict) -> list[str]:
     return args
 
 
+def _failure_category(stderr: str) -> str:
+    """Classify common client failures without exposing database output."""
+    output = stderr.lower()
+    if "password authentication failed" in output or "authentication failed" in output:
+        return "database authentication failed"
+    if "server closed the connection unexpectedly" in output or "connection to server was lost" in output:
+        return "database connection was interrupted"
+    if "connection refused" in output or "could not connect to server" in output:
+        return "database connection could not be established"
+    if "no space left on device" in output:
+        return "storage is full"
+    if "permission denied" in output:
+        return "a required database or file permission was denied"
+    return "unclassified client error"
+
+
 def _run(command: list[str], env: dict, *, what: str) -> str:
+    executable = command[0]
+    client_bin = getattr(settings, "POSTGRES_CLIENT_BIN", "")
+    if client_bin and executable in {"pg_dump", "pg_restore", "createdb", "dropdb"}:
+        name = executable + (".exe" if os.name == "nt" else "")
+        executable = str(Path(client_bin) / name)
+    effective_command = [executable, *command[1:]]
     try:
         completed = subprocess.run(
-            command, env=env, capture_output=True, text=True, check=False
+            effective_command, env=env, capture_output=True, text=True, check=False
         )
     except FileNotFoundError as exc:
         raise BackupError(
@@ -116,12 +145,12 @@ def _run(command: list[str], env: dict, *, what: str) -> str:
             f"installed wherever backups run.",
         ) from exc
     if completed.returncode != 0:
-        # stderr can echo a connection string; the password is not in it because
-        # it went through the environment, but trim anyway.
-        detail = (completed.stderr or "").strip().splitlines()
+        # PostgreSQL tools can include connection details, queries or record
+        # contents in any stderr line. Never surface raw output to operators.
+        category = _failure_category(completed.stderr or "")
         raise BackupError(
             "command_failed",
-            f"{what} failed: {detail[-1] if detail else 'no output'}",
+            f"{what} failed (exit {completed.returncode}): {category}.",
         )
     return completed.stdout
 
@@ -192,11 +221,15 @@ def _restrict(path: Path) -> None:
 
 
 def _control_counts(alias: str = "default") -> dict[str, int]:
-    counts = {}
     with connections[alias].cursor() as cursor:
-        for table in CONTROL_TABLES:
-            cursor.execute(f'SELECT COUNT(*) FROM "{table}"')
-            counts[table] = cursor.fetchone()[0]
+        return _control_counts_from_cursor(cursor)
+
+
+def _control_counts_from_cursor(cursor) -> dict[str, int]:
+    counts = {}
+    for table in CONTROL_TABLES:
+        cursor.execute(f'SELECT COUNT(*) FROM "{table}"')
+        counts[table] = cursor.fetchone()[0]
     return counts
 
 
@@ -209,15 +242,19 @@ def _money_totals(alias: str = "default") -> dict[str, str]:
     has corrupted the ledger even if every row is present.
     """
     with connections[alias].cursor() as cursor:
-        cursor.execute("SELECT COALESCE(SUM(amount), 0) FROM billing_payment")
-        received = cursor.fetchone()[0]
-        cursor.execute("SELECT COALESCE(SUM(total), 0) FROM billing_invoice")
-        invoiced = cursor.fetchone()[0]
-        cursor.execute(
-            "SELECT COALESCE(SUM(debit), 0), COALESCE(SUM(credit), 0) "
-            "FROM finance_journalline"
-        )
-        debit, credit = cursor.fetchone()
+        return _money_totals_from_cursor(cursor)
+
+
+def _money_totals_from_cursor(cursor) -> dict[str, str]:
+    cursor.execute("SELECT COALESCE(SUM(amount), 0) FROM billing_payment")
+    received = cursor.fetchone()[0]
+    cursor.execute("SELECT COALESCE(SUM(total), 0) FROM billing_invoice")
+    invoiced = cursor.fetchone()[0]
+    cursor.execute(
+        "SELECT COALESCE(SUM(debit), 0), COALESCE(SUM(credit), 0) "
+        "FROM finance_journalline"
+    )
+    debit, credit = cursor.fetchone()
     return {
         "payments": str(received),
         "invoices": str(invoiced),
@@ -248,15 +285,46 @@ def dump(
         check_versions()
 
     db = _db_settings()
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    # A timestamp alone collides when two backups start in the same second.
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid4().hex
     archive = destination / f"{db['NAME']}-{stamp}.dump"
-
-    _run(
-        ["pg_dump", *_pg_args(db), "--format", "custom", "--file", str(archive),
-         str(db["NAME"])],
-        _pg_env(db),
-        what="pg_dump",
-    )
+    # Reserve the path exclusively before passing it to pg_dump, which would
+    # otherwise truncate an existing file. The restrictive mode applies from
+    # the moment it is created on platforms that support it.
+    try:
+        descriptor = os.open(archive, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    except FileExistsError as exc:
+        raise BackupError("archive_exists", "The backup archive name already exists; retry the backup.") from exc
+    os.close(descriptor)
+    try:
+        # A separate read-only transaction exports the exact snapshot used by
+        # pg_dump. The manifest's counts and migration head come from the same
+        # transaction, so concurrent commits cannot create false mismatches.
+        source = connections["default"].copy(alias="default")
+        try:
+            source.set_autocommit(False)
+            with source.cursor() as cursor:
+                cursor.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+                cursor.execute("SELECT pg_export_snapshot()")
+                snapshot = cursor.fetchone()[0]
+                _run(
+                    ["pg_dump", *_pg_args(db), "--format", "custom", "--snapshot", snapshot,
+                     "--file", str(archive), str(db["NAME"])],
+                    _pg_env(db),
+                    what="pg_dump",
+                )
+                control_counts = _control_counts_from_cursor(cursor)
+                money = _money_totals_from_cursor(cursor)
+                cursor.execute("SELECT app, name FROM django_migrations ORDER BY app, id")
+                migration_head = {app: name for app, name in cursor.fetchall()}
+            source.rollback()
+        except DatabaseError as exc:
+            raise BackupError("snapshot_failed", "Could not create or read the database backup snapshot.") from exc
+        finally:
+            source.close()
+    except Exception:
+        archive.unlink(missing_ok=True)
+        raise
     _restrict(archive)
 
     media_archive = None
@@ -271,11 +339,12 @@ def dump(
         "archive_bytes": archive.stat().st_size,
         "media_archive": media_archive.name if media_archive else None,
         "media_sha256": _sha256(media_archive) if media_archive else None,
-        "control_counts": _control_counts(),
-        "money": _money_totals(),
+        "control_counts": control_counts,
+        "money": money,
+        "database_snapshot_consistent": True,
         # Restoring into a schema built by different migrations is how a
         # "successful" restore produces a database nothing can read.
-        "migration_head": _migration_head(),
+        "migration_head": migration_head,
         "verified": False,
     }
     manifest_path = archive.with_suffix(".manifest.json")
@@ -293,23 +362,23 @@ def _dump_media(destination: Path, stamp: str) -> Path | None:
     database-only backup restores a school whose files are all broken links.
     """
     media_root = Path(settings.MEDIA_ROOT)
-    if not media_root.exists() or not any(media_root.iterdir()):
+    private_root = Path(settings.PRIVATE_HOMEWORK_ROOT)
+    admission_root = Path(settings.PRIVATE_ADMISSION_ROOT)
+    has_media = media_root.exists() and any(media_root.iterdir())
+    has_private = private_root.exists() and any(private_root.iterdir())
+    has_admission = admission_root.exists() and any(admission_root.iterdir())
+    if not has_media and not has_private and not has_admission:
         return None
     archive = destination / f"media-{stamp}.tar.gz"
     with tarfile.open(archive, "w:gz") as tar:
-        tar.add(media_root, arcname="media")
+        if has_media:
+            tar.add(media_root, arcname="media")
+        if has_private:
+            tar.add(private_root, arcname="private_homework_submissions")
+        if has_admission:
+            tar.add(admission_root, arcname="private_admission_documents")
     _restrict(archive)
     return archive
-
-
-def _migration_head() -> dict[str, str]:
-    """The latest applied migration per app — the schema the archive expects."""
-    from django.db.migrations.recorder import MigrationRecorder
-
-    head: dict[str, str] = {}
-    for row in MigrationRecorder.Migration.objects.order_by("app", "id"):
-        head[row.app] = row.name
-    return head
 
 
 def prune(destination: Path, *, keep: int) -> list[Path]:
@@ -374,6 +443,29 @@ def verify(archive: Path, *, scratch_database: str, drop_after: bool = True) -> 
             "or been truncated since it was written.",
         )
 
+    media_name = manifest.get("media_archive")
+    media_hash = manifest.get("media_sha256")
+    if media_name is not None and media_name != "":
+        if (not isinstance(media_name, str) or len(media_name) > 255 or any(ord(ch) < 32 for ch in media_name) or media_name in (".", "..")
+                or "/" in media_name or "\\" in media_name
+                or Path(media_name).name != media_name):
+            raise BackupError("invalid_media_archive", "The manifest contains an invalid media archive name.")
+        media_path = archive.parent / media_name
+        try:
+            media_is_local = media_path.resolve().parent == archive.parent.resolve()
+        except (OSError, ValueError) as exc:
+            raise BackupError("invalid_media_archive", "The manifest contains an invalid media archive name.") from exc
+        if not media_is_local or not media_path.is_file():
+            raise BackupError("media_missing", "The media archive named in the manifest is missing.")
+        try:
+            actual_media_hash = _sha256(media_path)
+        except OSError as exc:
+            raise BackupError("media_unreadable", "The media archive could not be read.") from exc
+        if not isinstance(media_hash, str) or actual_media_hash != media_hash:
+            raise BackupError("media_corrupt", "The media archive does not match its manifest checksum.")
+    elif media_hash:
+        raise BackupError("invalid_media_archive", "The manifest names a media checksum without an archive.")
+
     db = _db_settings()
     if scratch_database == db["NAME"]:
         raise BackupError(
@@ -382,10 +474,15 @@ def verify(archive: Path, *, scratch_database: str, drop_after: bool = True) -> 
             f"creates and drops its target; it must never be the real one.",
         )
 
+    if not isinstance(scratch_database, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,62}", scratch_database):
+        raise BackupError("invalid_scratch_name", "Use a scratch database name containing only letters, digits and underscores.")
+
     env = _pg_env(db)
     args = _pg_args(db)
 
-    _run(["dropdb", *args, "--if-exists", scratch_database], env, what="dropdb")
+    # Never drop an existing database to make room for a drill. If the chosen
+    # name already exists, createdb fails and the existing data is untouched.
+    # Cleanup below is reached only after this invocation created the database.
     _run(["createdb", *args, scratch_database], env, what="createdb")
 
     try:
@@ -438,6 +535,7 @@ def _check_restored(scratch_database: str, manifest: dict) -> list[str]:
             )
     finally:
         connections[alias].close()
+        del connections[alias]
         del connections.settings[alias]
 
     return findings
@@ -445,7 +543,7 @@ def _check_restored(scratch_database: str, manifest: dict) -> list[str]:
 
 def _register_scratch(name: str) -> str:
     """Add the scratch database to Django's connections for the length of a check."""
-    alias = "_restore_drill"
+    alias = f"_restore_drill_{uuid4().hex}"
     scratch = dict(_db_settings())
     scratch["NAME"] = name
     connections.settings[alias] = scratch

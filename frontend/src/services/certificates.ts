@@ -25,6 +25,8 @@ function csvUrl(path: string, params?: ListParams) {
 }
 
 export const certificatesService = {
+  designMetadata: () => api.get<Record<"learner" | "staff", Record<string, string>>>("/certificates/designs/metadata/"),
+  idCardMetadata: () => api.get<Record<string, string>>("/certificates/id-card-designs/metadata/"),
   listDesigns: (params?: ListParams) =>
     api.get<Paginated<CertificateTemplate>>("/certificates/designs/", { params }),
   /** Placeholders are validated against the registry for the audience. */
@@ -42,6 +44,7 @@ export const certificatesService = {
 
   listIssued: (params?: ListParams) =>
     api.get<Paginated<IssuedDocument>>("/certificates/issued/", { params }),
+  getIssued: (id: number) => api.get<IssuedDocument>(`/certificates/issued/${id}/`),
 
   /** A POST behind a permission — legacy's was a GET taking ids off the URL. */
   issueCertificate: (payload: {

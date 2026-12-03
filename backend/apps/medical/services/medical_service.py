@@ -137,7 +137,7 @@ def withdraw_alert(*, alert, ended_on=None, user=None) -> MedicalAlert:
     return alert
 
 
-def staff_alerts(*, class_section=None, class_ids=None, as_of=None):
+def staff_alerts(*, class_section=None, class_ids=None, as_of=None, learner_ids=None):
     """
     ★ BR-MED-002. What a class teacher is shown.
 
@@ -149,6 +149,8 @@ def staff_alerts(*, class_section=None, class_ids=None, as_of=None):
     teacher either saw everything or nothing.
     """
     alerts = active_alerts(as_of=as_of, staff_visible_only=True)
+    if learner_ids is not None:
+        alerts = alerts.filter(learner_id__in=learner_ids)
     if class_ids is not None:
         alerts = alerts.filter(
             learner__enrolments__class_section_id__in=class_ids

@@ -2,6 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation } from "@tanstack/react-query";
+import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -13,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { authService } from "@/services/auth";
 import { ApiError } from "@/services/client";
+import { useAuth } from "@/providers/auth-provider";
 
 const schema = z
   .object({
@@ -28,6 +30,8 @@ const schema = z
 type FormValues = z.infer<typeof schema>;
 
 export default function ChangePasswordPage() {
+  const { refresh, user } = useAuth();
+  const router = useRouter();
   const { register, handleSubmit, reset, setError, formState } = useForm<FormValues>({
     resolver: zodResolver(schema),
   });
@@ -35,9 +39,11 @@ export default function ChangePasswordPage() {
   const change = useMutation({
     mutationFn: (values: FormValues) =>
       authService.changePassword(values.current_password, values.new_password),
-    onSuccess: () => {
+    onSuccess: async () => {
+      await refresh();
       toast.success("Password changed.");
       reset();
+      if (user?.must_change_password) router.replace("/portal");
     },
     onError: (error) => {
       if (error instanceof ApiError) {
@@ -73,6 +79,7 @@ export default function ChangePasswordPage() {
       <Card className="max-w-md">
         <CardContent className="pt-6">
           <form
+            method="post"
             onSubmit={handleSubmit((values) => change.mutate(values))}
             noValidate
             className="space-y-4"

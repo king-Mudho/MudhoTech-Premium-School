@@ -20,13 +20,6 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
   Table,
   TableBody,
   TableCell,
@@ -34,21 +27,16 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { learnersService } from "@/services/learners";
 import { medicalService } from "@/services/medical";
+import { MedicalLearnerSearch } from "@/features/medical/learner-search";
 
 export default function MedicalAccessLogPage() {
-  const [learnerId, setLearnerId] = useState("all");
+  const [learnerId, setLearnerId] = useState("");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
 
-  const learners = useQuery({
-    queryKey: ["learners", "for-medical"],
-    queryFn: () => learnersService.list({ page_size: 200 }),
-  });
-
   const filters = {
-    learner: learnerId === "all" ? undefined : learnerId,
+    learner: learnerId || undefined,
     date_from: dateFrom || undefined,
     date_to: dateTo || undefined,
   };
@@ -71,23 +59,7 @@ export default function MedicalAccessLogPage() {
       <Card>
         <CardContent className="space-y-4 pt-6">
           <div className="flex flex-wrap items-end gap-3">
-            <div className="space-y-2">
-              <Label htmlFor="al-learner">Learner</Label>
-              <Select value={learnerId} onValueChange={setLearnerId}>
-                <SelectTrigger id="al-learner" className="w-72">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All learners</SelectItem>
-                  {learners.data?.results.map((learner) => (
-                    <SelectItem key={learner.id} value={String(learner.id)}>
-                      {learner.admission_no} — {learner.first_name}{" "}
-                      {learner.last_name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+            <div className="w-72"><MedicalLearnerSearch id="al-learner" label="Learner (leave blank for all)" onChange={setLearnerId} /></div>
             <div className="space-y-2">
               <Label htmlFor="al-from">From</Label>
               <Input

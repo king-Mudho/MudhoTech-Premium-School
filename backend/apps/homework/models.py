@@ -19,6 +19,7 @@ from django.db import models
 from django.utils import timezone
 
 from apps.core.models import AuditedModel
+from apps.homework.storage import PrivateHomeworkStorage
 
 
 class EvaluationStatus(models.TextChoices):
@@ -140,3 +141,14 @@ class HomeworkEvaluation(AuditedModel):
 
     def __str__(self):
         return f"{self.enrolment.learner.full_name} · {self.get_status_display()}"
+
+
+class HomeworkSubmission(AuditedModel):
+    homework = models.ForeignKey(Homework, on_delete=models.PROTECT, related_name="submissions")
+    enrolment = models.ForeignKey("learners.Enrolment", on_delete=models.PROTECT, related_name="homework_submissions")
+    answer = models.TextField(blank=True)
+    attachment = models.FileField(upload_to="homework_submissions/", storage=PrivateHomeworkStorage(), null=True, blank=True)
+
+    class Meta:
+        ordering = ("-created_at", "-id")
+        constraints = [models.UniqueConstraint(fields=("homework", "enrolment"), name="uniq_homework_submission_per_enrolment")]

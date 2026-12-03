@@ -4,6 +4,8 @@ from datetime import date, timedelta
 
 import pytest
 from django.urls import reverse
+from django.core.files.uploadedfile import SimpleUploadedFile
+from rest_framework.test import APIClient
 
 from apps.homework.models import HomeworkEvaluation
 
@@ -25,6 +27,33 @@ def test_assign_homework(admin_client, year, grade4, maths, allocation):
     assert response.status_code == 201
     assert response.data["subject_name"] == "MATHEMATICS"
     assert response.data["is_overdue"] is False
+
+
+@pytest.mark.django_db
+def test_homework_attachment_upload_and_authorized_download(admin_client, year, grade4, maths, allocation):
+    response = admin_client.post(reverse("v1:homework:homework-list"), {
+        "academic_year": year.pk, "class_section": grade4.pk, "subject": maths.pk,
+        "title": "Worksheet", "due_on": str(date.today() + timedelta(days=3)),
+        "attachment": SimpleUploadedFile("worksheet.pdf", b"test worksheet", content_type="application/pdf"),
+    }, format="multipart")
+    assert response.status_code == 201, response.data
+    url = reverse("v1:homework:homework-download-attachment", args=[response.data["id"]])
+    assert APIClient().get(url).status_code in (401, 403)
+    downloaded = admin_client.get(url)
+    assert downloaded.status_code == 200
+    assert b"".join(downloaded.streaming_content) == b"test worksheet"
+    assert "attachment" in downloaded["Content-Disposition"]
+
+
+@pytest.mark.django_db
+def test_homework_rejects_disallowed_attachment(admin_client, year, grade4, maths, allocation):
+    response = admin_client.post(reverse("v1:homework:homework-list"), {
+        "academic_year": year.pk, "class_section": grade4.pk, "subject": maths.pk,
+        "title": "Bad file", "due_on": str(date.today() + timedelta(days=3)),
+        "attachment": SimpleUploadedFile("program.exe", b"not executable"),
+    }, format="multipart")
+    assert response.status_code == 400
+    assert "attachment" in response.data["error"]["details"]
 
 
 @pytest.mark.django_db

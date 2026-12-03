@@ -1,9 +1,13 @@
 import csv
 from decimal import Decimal
 
+from django.db import transaction
+from django.db.models import Sum
+from django.db.models.functions import ExtractYear
 from django.http import HttpResponse
+from django.shortcuts import get_object_or_404
 from drf_spectacular.utils import OpenApiParameter, extend_schema
-from rest_framework import status, viewsets
+from rest_framework import serializers, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -223,12 +227,67 @@ class LeaveTypeViewSet(AuditedViewSet):
     search_fields = ("code", "name")
     filterset_fields = ("is_paid", "is_active")
 
+    def perform_update(self, serializer):
+        if "default_days_per_year" not in serializer.validated_data:
+            return super().perform_update(serializer)
+        new_default = serializer.validated_data["default_days_per_year"]
+        with transaction.atomic():
+            # Decisions and allocation edits lock staff before the leave type.
+            # Use the same order to keep balances stable while validating.
+            list(StaffProfile.all_objects.select_for_update().order_by("id").values_list("id", flat=True))
+            leave_type = LeaveType.objects.select_for_update().get(pk=serializer.instance.pk)
+            approved = (LeaveRequest.objects.filter(leave_type=leave_type, status="approved")
+                        .annotate(year=ExtractYear("start_date")).values("staff_id", "year")
+                        .annotate(total=Sum("days")))
+            overrides = set(LeaveAllocation.objects.filter(leave_type=leave_type).values_list("staff_id", "year"))
+            if any(row["total"] > new_default and (row["staff_id"], row["year"]) not in overrides for row in approved):
+                raise serializers.ValidationError({"default_days_per_year": "The default cannot be lower than approved leave for an employee without an individual allocation."})
+            serializer.instance = leave_type
+            serializer.save(updated_by=self.request.user)
+
 
 class LeaveAllocationViewSet(AuditedViewSet):
-    queryset = LeaveAllocation.objects.select_related("staff", "leave_type")
+    queryset = LeaveAllocation.objects.select_related("staff__user", "leave_type")
     serializer_class = LeaveAllocationSerializer
     permission_module = "payroll.leave_type"
     filterset_fields = ("staff", "leave_type", "year")
+
+    def perform_create(self, serializer):
+        data = serializer.validated_data
+        with transaction.atomic():
+            staff = StaffProfile.objects.select_for_update().get(pk=data["staff"].pk)
+            leave_type = LeaveType.objects.select_for_update().get(pk=data["leave_type"].pk)
+            if not staff.is_active or not leave_type.is_active:
+                raise serializers.ValidationError("Allocations require an active employee and leave type.")
+            if LeaveAllocation.objects.filter(staff=staff, leave_type=leave_type, year=data["year"]).exists():
+                raise serializers.ValidationError("An allocation already exists for this employee, leave type and year.")
+            if data.get("days", Decimal("0")) < leave_service.taken(staff, leave_type, data["year"]):
+                raise serializers.ValidationError({"days": "Entitlement cannot be below approved leave."})
+            serializer.save(staff=staff, leave_type=leave_type, created_by=self.request.user, updated_by=self.request.user)
+
+    def perform_update(self, serializer):
+        existing = serializer.instance
+        data = serializer.validated_data
+        if any(key in data and data[key] != getattr(existing, key) for key in ("staff", "leave_type", "year")):
+            raise serializers.ValidationError("Employee, leave type and year cannot be changed. Create a separate allocation.")
+        with transaction.atomic():
+            staff = StaffProfile.all_objects.select_for_update().get(pk=existing.staff_id)
+            leave_type = LeaveType.objects.select_for_update().get(pk=existing.leave_type_id)
+            current = get_object_or_404(LeaveAllocation.objects.select_for_update(), pk=existing.pk)
+            days = data.get("days", current.days)
+            if days < leave_service.taken(staff, leave_type, current.year):
+                raise serializers.ValidationError({"days": "Entitlement cannot be below approved leave."})
+            serializer.instance = current
+            serializer.save(updated_by=self.request.user)
+
+    def perform_destroy(self, instance):
+        with transaction.atomic():
+            staff = StaffProfile.all_objects.select_for_update().get(pk=instance.staff_id)
+            leave_type = LeaveType.objects.select_for_update().get(pk=instance.leave_type_id)
+            current = get_object_or_404(LeaveAllocation.objects.select_for_update(), pk=instance.pk)
+            if leave_type.default_days_per_year < leave_service.taken(staff, leave_type, current.year):
+                raise serializers.ValidationError("Removing this allocation would put approved leave above the default entitlement.")
+            current.delete()
 
 
 class LeaveRequestViewSet(viewsets.ModelViewSet):
@@ -236,6 +295,7 @@ class LeaveRequestViewSet(viewsets.ModelViewSet):
     serializer_class = LeaveRequestSerializer
     permission_classes = [HasModulePermission]
     permission_module = "payroll.leave"
+    search_fields = ("staff__employee_id", "staff__user__first_name", "staff__user__last_name", "leave_type__name")
     filterset_fields = ("staff", "leave_type", "status")
     ordering_fields = ("start_date",)
     http_method_names = ["get", "post", "head", "options"]
@@ -309,14 +369,25 @@ class LeaveRequestViewSet(viewsets.ModelViewSet):
     def balances(self, request):
         from django.utils import timezone
 
-        staff = StaffProfile.objects.filter(pk=request.query_params.get("staff")).first()
+        try:
+            staff_id = int(request.query_params.get("staff", ""))
+            if not 0 < staff_id <= 9223372036854775807:
+                raise ValueError
+        except (ValueError, TypeError):
+            return build_error("staff_required", "Pass ?staff=<id>.", status_code=status.HTTP_400_BAD_REQUEST)
+        staff = StaffProfile.objects.filter(pk=staff_id).first()
         if staff is None:
             return build_error(
                 "staff_required",
                 "Pass ?staff=<id>.",
                 status_code=status.HTTP_400_BAD_REQUEST,
             )
-        year = int(request.query_params.get("year") or timezone.localdate().year)
+        try:
+            year = int(request.query_params.get("year") or timezone.localdate().year)
+            if not 1 <= year <= 9999:
+                raise ValueError
+        except (ValueError, TypeError):
+            return build_error("invalid_year", "Pass a valid calendar year.", status_code=status.HTTP_400_BAD_REQUEST)
         return Response(
             stringify_decimals({"staff": staff.pk, "year": year,
                                 "results": leave_service.balances(staff, year)})

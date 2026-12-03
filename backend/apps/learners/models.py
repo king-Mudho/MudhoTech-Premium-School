@@ -27,6 +27,7 @@ from django.utils import timezone
 from apps.academics.models import ClassSection
 from apps.core.models import AuditedModel, SoftDeleteModel
 from apps.schoolsettings.models import AcademicYear
+from apps.learners.storage import PrivateAdmissionStorage
 
 
 class Gender(models.TextChoices):
@@ -136,10 +137,16 @@ class Learner(SoftDeleteModel):
 
     admission_no = models.CharField(max_length=64, unique=True, db_index=True)
     first_name = models.CharField(max_length=100)
+    middle_name = models.CharField(max_length=100, blank=True)
     last_name = models.CharField(max_length=100)
     #: BR-LRN-008: legacy stored dob and admission_date as varchar(100).
     date_of_birth = models.DateField(null=True, blank=True)
     gender = models.CharField(max_length=10, choices=Gender.choices)
+    nationality = models.CharField(max_length=100, blank=True)
+    country_of_birth = models.CharField(max_length=100, blank=True)
+    place_of_birth = models.CharField(max_length=150, blank=True)
+    home_language = models.CharField(max_length=100, blank=True)
+    other_languages = models.CharField(max_length=250, blank=True)
     admitted_on = models.DateField(default=timezone.localdate)
 
     category = models.ForeignKey(
@@ -180,7 +187,7 @@ class Learner(SoftDeleteModel):
 
     @property
     def full_name(self):
-        return f"{self.first_name} {self.last_name}".strip()
+        return " ".join(part for part in (self.first_name, self.middle_name, self.last_name) if part)
 
     @property
     def primary_guardian(self):
@@ -298,3 +305,105 @@ class LearnerDocument(AuditedModel):
 
     def __str__(self):
         return f"{self.title} ({self.learner.admission_no})"
+
+
+class AdmissionApplication(AuditedModel):
+    """A decision for one placement; it never replaces the learner identity."""
+
+    class Status(models.TextChoices):
+        DRAFT = "draft", "Draft"
+        REVIEW = "review", "Under review"
+        APPROVED = "approved", "Approved"
+        REJECTED = "rejected", "Rejected"
+
+    class AdmissionType(models.TextChoices):
+        NEW = "new", "New"
+        TRANSFER = "transfer", "Transfer"
+        RETURNING = "returning", "Returning"
+
+    revision = models.PositiveBigIntegerField(default=1, editable=False)
+    learner = models.ForeignKey(Learner, on_delete=models.PROTECT, related_name="admission_applications")
+    academic_year = models.ForeignKey(AcademicYear, on_delete=models.PROTECT, related_name="admission_applications")
+    term = models.ForeignKey("schoolsettings.AcademicTerm", on_delete=models.PROTECT, related_name="admission_applications")
+    class_section = models.ForeignKey(ClassSection, on_delete=models.PROTECT, related_name="admission_applications")
+    admission_type = models.CharField(max_length=12, choices=AdmissionType.choices)
+    school_level = models.CharField(max_length=12, choices=(("primary", "Primary"), ("secondary", "Secondary")))
+    boarding = models.BooleanField(default=False)
+    transport_required = models.BooleanField(default=False)
+    fee_responsible_guardian = models.ForeignKey(Guardian, null=True, blank=True, on_delete=models.PROTECT, related_name="fee_responsible_applications")
+    previous_school_name = models.CharField(max_length=200, blank=True)
+    previous_grade = models.CharField(max_length=100, blank=True)
+    transfer_reason = models.TextField(blank=True)
+    academic_summary = models.TextField(blank=True)
+    transport_requirements = models.TextField(blank=True)
+    boarding_requirements = models.TextField(blank=True)
+    remarks = models.TextField(blank=True)
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.DRAFT, db_index=True)
+    decision_at = models.DateTimeField(null=True, blank=True)
+    decided_by = models.ForeignKey("accounts.User", null=True, blank=True, on_delete=models.SET_NULL, related_name="admission_decisions")
+    rejection_reason = models.TextField(blank=True)
+    enrolment = models.OneToOneField(Enrolment, null=True, blank=True, on_delete=models.PROTECT, related_name="admission_application")
+
+    class Meta:
+        ordering = ("-created_at", "-id")
+
+
+class AdmissionEmergencyContact(AuditedModel):
+    application = models.ForeignKey(AdmissionApplication, on_delete=models.PROTECT, related_name="emergency_contacts")
+    full_name = models.CharField(max_length=200)
+    relationship = models.CharField(max_length=100)
+    phone = models.CharField(max_length=30)
+    alternative_phone = models.CharField(max_length=30, blank=True)
+    address = models.TextField(blank=True)
+    priority = models.PositiveSmallIntegerField(default=1)
+    authorised_to_collect = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ("priority", "id")
+        constraints = [models.UniqueConstraint(fields=("application", "priority"), name="uniq_admission_contact_priority")]
+
+
+class AdmissionApplicationEvent(models.Model):
+    application = models.ForeignKey(AdmissionApplication, on_delete=models.PROTECT, related_name="events")
+    action = models.CharField(max_length=24)
+    note = models.TextField(blank=True)
+    details = models.JSONField(default=dict, blank=True)
+    actor = models.ForeignKey("accounts.User", null=True, on_delete=models.SET_NULL, related_name="admission_application_events")
+    occurred_at = models.DateTimeField(default=timezone.now, db_index=True)
+
+    class Meta:
+        ordering = ("occurred_at", "id")
+
+
+class AdmissionConsentKind(models.TextChoices):
+    ENROLMENT = "enrolment", "Enrolment"
+    RULES = "rules", "School rules"
+    PRIVACY = "privacy", "Privacy notice"
+    MEDICAL = "medical", "Emergency medical treatment"
+    MEDIA = "media", "Media publication"
+    TRIP = "trip", "Educational trips"
+
+
+class AdmissionConsent(AuditedModel):
+    revision = models.PositiveBigIntegerField(default=1, editable=False)
+    application = models.ForeignKey(AdmissionApplication, on_delete=models.PROTECT, related_name="consents")
+    guardian = models.ForeignKey(Guardian, on_delete=models.PROTECT, related_name="admission_consents")
+    kind = models.CharField(max_length=30, choices=AdmissionConsentKind.choices)
+    granted = models.BooleanField()
+    version = models.CharField(max_length=100)
+    recorded_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=("application", "kind"), name="uniq_admission_consent_kind")]
+
+
+class AdmissionDocument(AuditedModel):
+    application = models.ForeignKey(AdmissionApplication, on_delete=models.PROTECT, related_name="admission_documents")
+    document_type = models.CharField(max_length=40, choices=(("birth_certificate", "Birth certificate"), ("photo", "Photograph"), ("guardian_id", "Guardian identification"), ("school_report", "Previous school report"), ("transfer_letter", "Transfer letter"), ("exam_results", "Examination results"), ("residence", "Proof of residence"), ("guardianship", "Guardianship document"), ("application_form", "Application form"), ("consent", "Consent form"), ("other", "Other")))
+    title = models.CharField(max_length=200)
+    file = models.FileField(storage=PrivateAdmissionStorage(), upload_to="documents/")
+    verified_by = models.ForeignKey("accounts.User", null=True, blank=True, on_delete=models.SET_NULL, related_name="verified_admission_documents")
+    verified_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ("-created_at", "-id")

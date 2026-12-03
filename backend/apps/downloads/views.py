@@ -1,5 +1,6 @@
 import csv
 
+from django.core.exceptions import SuspiciousFileOperation
 from django.http import FileResponse, HttpResponse
 from django.utils.dateparse import parse_date
 from drf_spectacular.utils import OpenApiParameter, extend_schema
@@ -187,9 +188,25 @@ class DownloadViewSet(viewsets.ModelViewSet):
                 status_code=status.HTTP_403_FORBIDDEN,
             )
 
-        download_service.record_fetch(download=download, user=request.user)
+        try:
+            opened_file = download.file.open("rb")
+        except FileNotFoundError:
+            return build_error(
+                "file_missing", "This file is unavailable. Please contact the school.",
+                status_code=status.HTTP_404_NOT_FOUND,
+            )
+        except (OSError, ValueError, SuspiciousFileOperation):
+            return build_error(
+                "storage_unavailable", "The file service is unavailable. Please try again later.",
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        try:
+            download_service.record_fetch(download=download, user=request.user)
+        except Exception:
+            opened_file.close()
+            raise
         return FileResponse(
-            download.file.open("rb"),
+            opened_file,
             as_attachment=True,
             filename=download.original_name or download.file.name.rsplit("/", 1)[-1],
         )

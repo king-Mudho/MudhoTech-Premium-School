@@ -38,8 +38,8 @@ class Command(BaseCommand):
             required=True,
             metavar="DATABASE",
             help=(
-                "Scratch database. Created and dropped by the drill — passing "
-                "the live database name is refused."
+                "New scratch database name. It must not already exist; the drill "
+                "creates and normally drops it. The live database is refused."
             ),
         )
         parser.add_argument(

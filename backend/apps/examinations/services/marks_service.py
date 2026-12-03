@@ -14,6 +14,7 @@ from decimal import Decimal
 
 from django.db import transaction
 
+from apps.academics.models import ClassTeacher, SubjectAllocation
 from apps.examinations.models import ExamPaper, ExamResult
 from apps.learners.models import Enrolment
 from apps.schoolsettings.models import GradeBand, GradeScale
@@ -24,6 +25,29 @@ class ExaminationError(Exception):
         self.code = code
         self.message = message
         super().__init__(message)
+
+
+def may_access_paper_marks(user, paper):
+    """Restrict marks to a current allocation, unless exam approval is granted."""
+    if not user or not user.is_authenticated or not user.is_active:
+        return False
+    if user.is_superuser or user.has_module_action("examinations.exam", "approve"):
+        return True
+    return SubjectAllocation.objects.filter(
+        teacher=user, academic_year_id=paper.exam.academic_year_id,
+        class_section_id=paper.class_section_id, subject_id=paper.subject_id,
+        is_active=True,
+    ).exists()
+
+
+def may_access_class_results(user, *, academic_year_id, class_section_id):
+    """Full reports contain every subject, so require class or exam authority."""
+    if not user or not user.is_authenticated or not user.is_active:
+        return False
+    if user.is_superuser or user.has_module_action("examinations.exam", "approve"):
+        return True
+    return ClassTeacher.objects.filter(teacher=user, academic_year_id=academic_year_id,
+                                       class_section_id=class_section_id).exists()
 
 
 def grade_for(percentage, scale=None):
@@ -74,6 +98,12 @@ def record_marks(*, paper, entries, user=None):
 
     `entries` is [{enrolment, marks_obtained (nullable), was_present, note}, ...].
     """
+    if user is not None and (
+        not user.is_authenticated or not user.has_module_action("examinations.mark", "change")
+        or not may_access_paper_marks(user, paper)
+    ):
+        raise ExaminationError("paper_not_allocated", "You are not authorized to enter marks for this paper.")
+
     valid_ids = set(
         Enrolment.objects.filter(
             academic_year=paper.exam.academic_year,
@@ -138,6 +168,8 @@ def report_card(*, enrolment, exam, scale=None):
     does not silently depress the average as a zero would. Legacy could not make
     this distinction at all, because absence was stored as a zero mark.
     """
+    if enrolment.academic_year_id != exam.academic_year_id:
+        raise ExaminationError("exam_year_mismatch", "The enrolment and exam must belong to the same academic year.")
     if not exam.is_published:
         raise ExaminationError(
             "exam_not_published",

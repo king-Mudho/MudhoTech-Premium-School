@@ -1,0 +1,18 @@
+# Build with the container's own npm install and explicit build arguments.
+# Never include local environment files, build output or credentials.
+.env
+.env.*
+**/.env
+**/.env.*
+node_modules/
+**/node_modules/
+.next/
+**/.next/
+.turbo/
+*.tsbuildinfo
+**/*.tsbuildinfo
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/*.log

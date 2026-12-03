@@ -52,21 +52,21 @@ export function StatCard({
   className?: string;
 }) {
   return (
-    <Card className={className}>
-      <CardContent className="space-y-2 pt-4">
+    <Card className={cn("h-full border-border/80 shadow-sm transition-shadow hover:shadow-md", className)}>
+      <CardContent className="space-y-4 pt-5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
             {Icon ? (
               <span
                 className={cn(
-                  "grid size-7 shrink-0 place-items-center rounded-md",
+                  "grid size-10 shrink-0 place-items-center rounded-xl",
                   toneChip[tone]
                 )}
               >
                 <Icon className="size-4" aria-hidden />
               </span>
             ) : null}
-            <p className="truncate text-sm font-medium text-muted-foreground">
+            <p className="text-sm font-medium leading-snug text-muted-foreground">
               {label}
             </p>
           </div>
@@ -86,7 +86,7 @@ export function StatCard({
           ) : null}
         </div>
 
-        <p className="font-heading text-[1.6rem] font-semibold leading-none tracking-tight tabular-figures">
+        <p className="font-heading text-[1.8rem] font-semibold leading-none tracking-tight tabular-figures">
           {value}
         </p>
         {sub ? (

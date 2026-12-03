@@ -6,11 +6,15 @@ import { toast } from "sonner";
 
 import { PageHeader } from "@/components/layout/page-header";
 import { PermissionGate } from "@/components/shared/permission-gate";
+import { RequestLeaveDialog } from "@/features/payroll/request-leave-dialog";
+import { LeaveTypesDialog } from "@/features/payroll/leave-types-dialog";
+import { LeaveAllocationDialog } from "@/features/payroll/leave-allocation-dialog";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/shared/states";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
+import { Input } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
@@ -40,8 +44,10 @@ const STATUS_VARIANT: Record<LeaveStatus, "default" | "secondary" | "outline"> =
 export default function LeavePage() {
   const queryClient = useQueryClient();
   const [status, setStatus] = useState("pending");
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
 
-  const filters = { status: status === "all" ? undefined : status, page_size: 50 };
+  const filters = { status: status === "all" ? undefined : status, search: search.trim() || undefined, page, page_size: 50 };
 
   const requests = useQuery({
     queryKey: ["payroll", "leave-requests", filters],
@@ -56,6 +62,7 @@ export default function LeavePage() {
         `${request.staff_name}'s leave ${LEAVE_STATUS_LABEL[request.status].toLowerCase()}.`
       );
       void queryClient.invalidateQueries({ queryKey: ["payroll"] });
+      setPage(1);
     },
     onError: (error) =>
       toast.error(
@@ -71,6 +78,7 @@ export default function LeavePage() {
         title="Leave"
         description="Half-days work, requests cannot overlap, and unpaid leave actually reaches the payslip."
         crumbs={[{ label: "Payroll" }, { label: "Leave" }]}
+        actions={<><PermissionGate module="payroll.leave_type" action="view"><LeaveAllocationDialog /></PermissionGate><PermissionGate module="payroll.leave_type" action="add"><LeaveTypesDialog /></PermissionGate><PermissionGate module="payroll.leave" action="add"><RequestLeaveDialog onCreated={() => { setStatus("pending"); setSearch(""); setPage(1); }} /></PermissionGate></>}
       />
 
       <Card>
@@ -78,7 +86,7 @@ export default function LeavePage() {
           <div className="flex flex-wrap items-end gap-3">
             <div className="space-y-2">
               <Label htmlFor="lv-status">Status</Label>
-              <Select value={status} onValueChange={setStatus}>
+              <Select value={status} onValueChange={(value) => { setStatus(value); setPage(1); }}>
                 <SelectTrigger id="lv-status" className="w-44">
                   <SelectValue />
                 </SelectTrigger>
@@ -92,6 +100,7 @@ export default function LeavePage() {
                 </SelectContent>
               </Select>
             </div>
+            <div className="space-y-2"><Label htmlFor="leave-search">Search</Label><Input id="leave-search" className="w-72" placeholder="Employee name or number" value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} /></div>
           </div>
 
           {requests.isLoading ? (
@@ -172,6 +181,7 @@ export default function LeavePage() {
               </Table>
             </div>
           )}
+          {requests.data && <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground"><span>{requests.data.count} requests</span><div className="flex items-center gap-2"><Button variant="outline" size="sm" disabled={page <= 1 || requests.isFetching} onClick={() => setPage((value) => value - 1)}>Previous</Button><span>Page {requests.data.page} of {requests.data.total_pages}</span><Button variant="outline" size="sm" disabled={page >= requests.data.total_pages || requests.isFetching} onClick={() => setPage((value) => value + 1)}>Next</Button></div></div>}
         </CardContent>
       </Card>
     </>

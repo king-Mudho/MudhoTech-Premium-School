@@ -31,6 +31,24 @@ def test_a_book_with_copies_out_cannot_be_deleted(librarian_client, atlas, membe
     assert r.data["error"]["code"] == "book_on_loan"
 
 
+def test_copy_count_cannot_be_set_below_outstanding_loans(librarian_client, atlas, member):
+    library_service.issue_book(book=atlas, member=member)
+    response = librarian_client.patch(reverse("v1:library:book-detail", args=[atlas.pk]), {"total_copies": 0}, format="json")
+    assert response.status_code == 400
+    atlas.refresh_from_db()
+    assert atlas.total_copies == 2
+
+
+def test_book_without_loans_is_soft_deleted_with_actor(librarian_client, atlas):
+    from apps.library.models import Book
+
+    response = librarian_client.delete(reverse("v1:library:book-detail", args=[atlas.pk]))
+    assert response.status_code == 204
+    removed = Book.all_objects.get(pk=atlas.pk)
+    assert removed.deleted_at is not None
+    assert removed.deleted_by_id is not None
+
+
 def test_create_a_book(librarian_client, settings_14_days):
     r = librarian_client.post(
         reverse("v1:library:book-list"),
@@ -81,6 +99,14 @@ def test_member_history(librarian_client, atlas, member):
     assert r.status_code == 200
     assert r.data["rows"][0]["days_overdue"] == 5
     assert r.data["total_fines"] == "2.5000"
+
+
+def test_member_search_finds_staff_by_name_and_employee_number(librarian_client, staff_member):
+    url = reverse("v1:library:member-list")
+    for term in (staff_member.staff.user.first_name, staff_member.staff.employee_id):
+        response = librarian_client.get(url, {"search": term})
+        assert response.status_code == 200
+        assert [row["id"] for row in response.data["results"]] == [staff_member.pk]
 
 
 # -------------------------------------------------------------------- loans

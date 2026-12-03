@@ -5,6 +5,8 @@ import { Download } from "lucide-react";
 import { useState } from "react";
 
 import { PageHeader } from "@/components/layout/page-header";
+import { PermissionGate } from "@/components/shared/permission-gate";
+import { AddBookDialog } from "@/features/library/add-book-dialog";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/shared/states";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -48,6 +50,7 @@ export default function CataloguePage() {
         title="Catalogue"
         description="Availability is counted from loans outstanding, not read from a stored flag."
         crumbs={[{ label: "Library" }, { label: "Catalogue" }]}
+        actions={<PermissionGate module="library.book" action="add"><AddBookDialog /></PermissionGate>}
       />
 
       <Card>
@@ -127,7 +130,7 @@ export default function CataloguePage() {
                       </TableCell>
                       <TableCell className="text-end">
                         {row.available === 0 ? (
-                          <Badge variant="outline">All out</Badge>
+                          <Badge variant="outline">None available</Badge>
                         ) : (
                           <span className="tabular-figures font-medium">
                             {row.available}

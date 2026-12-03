@@ -1,5 +1,7 @@
 import csv
 
+from django.db import transaction
+from django.db.models import Exists, OuterRef
 from django.http import HttpResponse
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import status, viewsets
@@ -7,7 +9,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.academics.models import ClassSection
+from apps.academics.models import ClassSection, SubjectAllocation
 from apps.core.exceptions import build_error
 from apps.core.permissions import HasModulePermission
 from apps.core.serialization import stringify_decimals
@@ -15,6 +17,7 @@ from apps.learners.models import Enrolment
 
 from .models import Exam, ExamPaper, ExamResult
 from .serializers import (
+    ExamPublicationSerializer,
     ExamPaperSerializer,
     ExamResultSerializer,
     ExamSerializer,
@@ -44,9 +47,17 @@ class ExamViewSet(AuditedViewSet):
     search_fields = ("name",)
     permission_action_map = {"publish": "approve", "results": "view"}
 
+    def perform_update(self, serializer):
+        # ModelSerializer.save() writes every model field. Re-read under a lock
+        # so an ordinary edit cannot overwrite a publication made after its
+        # initial read with a stale is_published value.
+        with transaction.atomic():
+            serializer.instance = Exam.objects.select_for_update().get(pk=serializer.instance.pk)
+            serializer.save(updated_by=self.request.user)
+
     @extend_schema(
         summary="Publish or unpublish an exam",
-        request=None,
+        request=ExamPublicationSerializer,
         responses={200: ExamSerializer},
     )
     @action(detail=True, methods=["post"])
@@ -55,8 +66,12 @@ class ExamViewSet(AuditedViewSet):
         BR-EXM-010. Publishing is an approval-grade action: it makes results
         visible on report cards.
         """
+        publish_value = request.data.get("is_published", True)
+        if not isinstance(publish_value, bool):
+            return build_error("validation_error", "Publication status must be true or false.",
+                               {"is_published": ["Provide a JSON boolean."]})
         exam = self.get_object()
-        exam.is_published = bool(request.data.get("is_published", True))
+        exam.is_published = publish_value
         exam.updated_by = request.user
         exam.save(update_fields=["is_published", "updated_by", "updated_at"])
         return Response(self.get_serializer(exam).data)
@@ -74,6 +89,10 @@ class ExamViewSet(AuditedViewSet):
         ).first()
         if class_section is None:
             return build_error("missing_parameter", "A valid class_section is required.")
+
+        if not marks_service.may_access_class_results(request.user, academic_year_id=exam.academic_year_id,
+                                                      class_section_id=class_section.pk):
+            return build_error("forbidden", "You are not assigned to this class.", status_code=status.HTTP_403_FORBIDDEN)
 
         rows = marks_service.class_results(exam=exam, class_section=class_section)
 
@@ -126,6 +145,8 @@ class ExamPaperViewSet(AuditedViewSet):
     @action(detail=True, methods=["get"], url_path="marks")
     def marks_sheet(self, request, pk=None):
         paper = self.get_object()
+        if not marks_service.may_access_paper_marks(request.user, paper):
+            return build_error("forbidden", "You are not allocated to this paper.", status_code=status.HTTP_403_FORBIDDEN)
         rows = marks_service.marks_sheet(paper)
         return Response(
             [
@@ -155,6 +176,8 @@ class ExamPaperViewSet(AuditedViewSet):
     @action(detail=True, methods=["post"], url_path="marks/record")
     def record_marks(self, request, pk=None):
         paper = self.get_object()
+        if not marks_service.may_access_paper_marks(request.user, paper):
+            return build_error("forbidden", "You are not allocated to this paper.", status_code=status.HTTP_403_FORBIDDEN)
         serializer = RecordMarksSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         try:
@@ -176,6 +199,21 @@ class ExamResultViewSet(viewsets.ReadOnlyModelViewSet):
     permission_classes = [HasModulePermission]
     permission_module = "examinations.mark"
     filterset_fields = ("paper", "enrolment", "paper__exam", "was_present")
+
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        user = self.request.user
+        if not user.is_authenticated:
+            return queryset.none()
+        if user.is_superuser or user.has_module_action("examinations.exam", "approve"):
+            return queryset
+        allocations = SubjectAllocation.objects.filter(
+            teacher=user, is_active=True,
+            academic_year_id=OuterRef("paper__exam__academic_year_id"),
+            class_section_id=OuterRef("paper__class_section_id"),
+            subject_id=OuterRef("paper__subject_id"),
+        )
+        return queryset.filter(Exists(allocations))
 
 
 class ReportCardView(APIView):
@@ -204,12 +242,16 @@ class ReportCardView(APIView):
         exam = Exam.objects.select_related("academic_year", "term").filter(
             pk=exam_id
         ).first()
-        if enrolment is None or exam is None:
+        if enrolment is None or exam is None or enrolment.academic_year_id != exam.academic_year_id:
             return build_error(
                 "not_found",
                 "Learner enrolment or exam not found.",
                 status_code=status.HTTP_404_NOT_FOUND,
             )
+
+        if not marks_service.may_access_class_results(request.user, academic_year_id=exam.academic_year_id,
+                                                      class_section_id=enrolment.class_section_id):
+            return build_error("forbidden", "You are not assigned to this class.", status_code=status.HTTP_403_FORBIDDEN)
 
         try:
             card = marks_service.report_card(enrolment=enrolment, exam=exam)

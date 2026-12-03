@@ -2,12 +2,17 @@ import { API_BASE_URL, api } from "./client";
 import type { Paginated } from "@/types/api";
 import type {
   Discount,
+  AllocationHistoryItem,
   FeeStructure,
   FeeStructureLine,
   FeeType,
   Invoice,
   OutstandingRow,
+  PaynowReviewItem,
   Payment,
+  PaymentAllocation,
+  Receipt,
+  ReceiptException,
   Statement,
 } from "@/types/billing";
 
@@ -20,6 +25,12 @@ interface FeeCategory {
 type ListParams = Record<string, string | number | boolean | undefined | null>;
 
 export const billingService = {
+  listAllocationHistory: (params?: ListParams) =>
+    api.get<Paginated<AllocationHistoryItem>>("/billing/reconciliation/allocation-history/", { params }),
+  listReceiptExceptions: (params?: ListParams) =>
+    api.get<Paginated<ReceiptException>>("/billing/reconciliation/receipt-exceptions/", { params }),
+  listPaynowReview: (params?: ListParams) =>
+    api.get<Paginated<PaynowReviewItem>>("/billing/paynow/review/", { params }),
   listFeeCategories: (params?: ListParams) =>
     api.get<Paginated<FeeCategory>>("/billing/fee-categories/", { params }),
   createFeeCategory: (payload: { name: string }) =>
@@ -72,6 +83,8 @@ export const billingService = {
   listInvoices: (params?: ListParams) =>
     api.get<Paginated<Invoice>>("/billing/invoices/", { params }),
   getInvoice: (id: number) => api.get<Invoice>(`/billing/invoices/${id}/`),
+  raiseForLearner: (payload: { enrolment: number; structure: number; due_on?: string | null }) =>
+    api.post<Invoice>("/billing/invoices/raise-for-learner/", payload),
   raiseForClass: (payload: {
     structure: number;
     class_section: number;
@@ -95,7 +108,11 @@ export const billingService = {
   receivePayment: (payload: Record<string, unknown>) =>
     api.post<Payment>("/billing/payments/", payload),
   receipt: (id: number) =>
-    api.get<Record<string, unknown>>(`/billing/payments/${id}/receipt/`),
+    api.get<Receipt>(`/billing/payments/${id}/receipt/`),
+  changeAllocation: (id: number, payload: { amount: string; reason: string; expected_revision: number }) =>
+    api.patch<PaymentAllocation>(`/billing/allocations/${id}/`, payload),
+  reverseAllocation: (id: number, payload: { reason: string; expected_revision: number }) =>
+    api.delete<void>(`/billing/allocations/${id}/`, { body: payload }),
 
   statement: (learner: number, params?: ListParams) =>
     api.get<Statement>("/billing/statement/", { params: { learner, ...params } }),

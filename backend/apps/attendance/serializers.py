@@ -104,6 +104,9 @@ class MarkEntrySerializer(serializers.Serializer):
     attendance_type = serializers.IntegerField()
     remark = serializers.CharField(required=False, allow_blank=True, default="")
 
+    class Meta:
+        ref_name = "AttendanceMarkEntry"
+
 
 class MarkRegisterSerializer(serializers.Serializer):
     academic_year = serializers.IntegerField()

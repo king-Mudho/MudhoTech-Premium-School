@@ -38,6 +38,39 @@ def test_half_days_work(teacher, annual_leave):
     assert request.days == Decimal("0.50")
 
 
+def test_leave_requires_an_active_employee_and_type_and_at_least_half_a_day(teacher, annual_leave):
+    kwargs = {"staff": teacher, "leave_type": annual_leave, "start_date": date(2026, 3, 9), "end_date": date(2026, 3, 9)}
+    with pytest.raises(PayrollError) as exc:
+        leave_service.request_leave(**kwargs, days=Decimal("0.25"))
+    assert exc.value.code == "invalid_days"
+    teacher.is_active = False
+    teacher.save(update_fields=["is_active"])
+    with pytest.raises(PayrollError) as exc:
+        leave_service.request_leave(**kwargs)
+    assert exc.value.code == "staff_inactive"
+    teacher.is_active = True
+    teacher.save(update_fields=["is_active"])
+    annual_leave.is_active = False
+    annual_leave.save(update_fields=["is_active"])
+    with pytest.raises(PayrollError) as exc:
+        leave_service.request_leave(**kwargs)
+    assert exc.value.code == "leave_type_inactive"
+
+
+def test_archived_employee_leave_is_not_approved_and_can_be_rejected(teacher, annual_leave):
+    request = leave_service.request_leave(staff=teacher, leave_type=annual_leave,
+        start_date=date(2030, 1, 7), end_date=date(2030, 1, 8))
+    teacher.delete()
+    with pytest.raises(PayrollError) as exc:
+        leave_service.request_leave(staff=teacher, leave_type=annual_leave,
+            start_date=date(2030, 1, 14), end_date=date(2030, 1, 15))
+    assert exc.value.code == "staff_inactive"
+    with pytest.raises(PayrollError) as exc:
+        leave_service.decide(leave_request=request, approve=True)
+    assert exc.value.code == "staff_inactive"
+    assert leave_service.decide(leave_request=request, approve=False).status == LeaveStatus.REJECTED
+
+
 def test_a_request_cannot_exceed_the_entitlement(teacher, annual_leave):
     """BR-LVE-002."""
     with pytest.raises(PayrollError) as exc:
@@ -94,6 +127,12 @@ def test_reversed_dates_are_refused(teacher, annual_leave):
             end_date=date(2026, 3, 9),
         )
     assert exc.value.code == "dates_reversed"
+
+
+def test_leave_crossing_year_end_requires_separate_requests(teacher, annual_leave):
+    with pytest.raises(PayrollError) as exc:
+        leave_service.request_leave(staff=teacher, leave_type=annual_leave, start_date=date(2026, 12, 31), end_date=date(2027, 1, 1))
+    assert exc.value.code == "leave_crosses_year"
 
 
 def test_a_weekend_only_request_is_refused(teacher, annual_leave):

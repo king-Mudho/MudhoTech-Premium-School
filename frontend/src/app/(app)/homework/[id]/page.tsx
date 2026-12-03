@@ -30,6 +30,7 @@ import {
 import { useAuth } from "@/providers/auth-provider";
 import { ApiError } from "@/services/client";
 import { homeworkService } from "@/services/homework";
+import { SubmissionReview } from "@/features/homework/submission-review";
 import {
   EVALUATION_STATUSES,
   type EvaluationStatus,
@@ -151,6 +152,11 @@ export default function HomeworkDetailPage() {
                 {data.description}
               </p>
             ) : null}
+            {data.attachment ? (
+              <a className="mt-4 inline-block text-sm font-medium text-primary underline" href={homeworkService.attachmentUrl(data.id)}>
+                Download attachment
+              </a>
+            ) : null}
           </CardContent>
         </Card>
 
@@ -258,6 +264,7 @@ export default function HomeworkDetailPage() {
             )}
           </CardContent>
         </Card>
+        <SubmissionReview homeworkId={id} />
       </div>
     </>
   );

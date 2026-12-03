@@ -8,6 +8,7 @@
  */
 
 import { cn } from "@/lib/utils";
+import { formatDecimal } from "@/lib/format-decimal.mjs";
 
 export function MoneyDisplay({
   amount,
@@ -25,19 +26,15 @@ export function MoneyDisplay({
     return <span className={cn("tabular-figures text-muted-foreground", className)}>—</span>;
   }
 
-  // Formatting only — the value itself is never recomputed here.
-  const [wholeRaw, fractionRaw = ""] = amount.split(".");
-  const negative = wholeRaw.startsWith("-");
-  const whole = negative ? wholeRaw.slice(1) : wholeRaw;
-  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-  const fraction = fractionRaw.padEnd(decimals, "0").slice(0, decimals);
+  const formatted = formatDecimal(amount, decimals);
+  if (formatted === "—") return <span className={className}>—</span>;
+  const negative = formatted.startsWith("-");
 
   return (
     <span className={cn("tabular-figures whitespace-nowrap", className)}>
       {negative ? "-" : ""}
       {currency}
-      {grouped}
-      {decimals > 0 ? `.${fraction}` : ""}
+      {negative ? formatted.slice(1) : formatted}
     </span>
   );
 }

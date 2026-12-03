@@ -9,7 +9,7 @@
  */
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { createContext, useCallback, useContext, useMemo } from "react";
+import { createContext, useCallback, useContext, useMemo, useState } from "react";
 
 import { authService } from "@/services/auth";
 import { ApiError, ensureCsrfToken } from "@/services/client";
@@ -19,6 +19,8 @@ import type { CurrentUser, PermissionAction } from "@/types/api";
 interface AuthContextValue {
   user: CurrentUser | null;
   isLoading: boolean;
+  sessionError: boolean;
+  explicitlyLoggedOut: boolean;
   login: (username: string, password: string) => Promise<CurrentUser>;
   logout: () => Promise<void>;
   refresh: () => Promise<unknown>;
@@ -32,8 +34,9 @@ export const CURRENT_USER_KEY = ["auth", "me"] as const;
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const queryClient = useQueryClient();
+  const [explicitlyLoggedOut, setExplicitlyLoggedOut] = useState(false);
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError } = useQuery({
     queryKey: CURRENT_USER_KEY,
     queryFn: async () => {
       try {
@@ -55,6 +58,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     async (username: string, password: string) => {
       await ensureCsrfToken();
       const nextUser = await authService.login(username, password);
+      setExplicitlyLoggedOut(false);
       queryClient.setQueryData(CURRENT_USER_KEY, nextUser);
       return nextUser;
     },
@@ -64,10 +68,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const logout = useCallback(async () => {
     try {
       await authService.logout();
-    } finally {
-      queryClient.setQueryData(CURRENT_USER_KEY, null);
-      queryClient.clear();
+    } catch (error) {
+      // An already-expired session has been signed out by the server. Other
+      // failures must remain visible, because the session may still be valid.
+      if (!(error instanceof ApiError && error.isUnauthenticated)) throw error;
     }
+    setExplicitlyLoggedOut(true);
+    queryClient.setQueryData(CURRENT_USER_KEY, null);
+    queryClient.clear();
   }, [queryClient]);
 
   const refresh = useCallback(
@@ -79,6 +87,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     () => ({
       user,
       isLoading,
+      sessionError: isError,
+      explicitlyLoggedOut,
       login,
       logout,
       refresh,
@@ -87,7 +97,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       canAnyInGroup: (groupCode, action = "view") =>
         canAnyInGroupFn(user?.permissions, groupCode, action),
     }),
-    [user, isLoading, login, logout, refresh]
+    [user, isLoading, isError, explicitlyLoggedOut, login, logout, refresh]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

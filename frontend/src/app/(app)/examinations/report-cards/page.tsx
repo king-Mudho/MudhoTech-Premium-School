@@ -17,12 +17,13 @@
  */
 
 import { useQuery } from "@tanstack/react-query";
-import { Search } from "lucide-react";
+import { Printer, Search } from "lucide-react";
 import { useState } from "react";
 
 import { PageHeader } from "@/components/layout/page-header";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/shared/states";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -42,14 +43,18 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { ApiError } from "@/services/client";
+import { reportResult } from "@/lib/report-result.mjs";
 import { examinationsService } from "@/services/examinations";
 import { learnersService } from "@/services/learners";
+import { settingsService } from "@/services/settings";
 
 export default function ReportCardsPage() {
   const [examId, setExamId] = useState<string>("");
   const [search, setSearch] = useState("");
   const [enrolmentId, setEnrolmentId] = useState<number | null>(null);
   const [learnerLabel, setLearnerLabel] = useState("");
+
+  const context = useQuery({ queryKey: ["settings", "current-context"], queryFn: settingsService.currentContext, staleTime: 5 * 60_000 });
 
   const exams = useQuery({
     queryKey: ["examinations", "exams", "for-cards"],
@@ -79,6 +84,7 @@ export default function ReportCardsPage() {
         title="Report Cards"
         description="One learner, one exam. Released exams only."
         crumbs={[{ label: "Examinations" }, { label: "Report Cards" }]}
+        actions={data ? <Button variant="outline" onClick={() => window.print()}><Printer aria-hidden className="size-4" /> Print report card</Button> : null}
       />
 
       <Card>
@@ -201,8 +207,13 @@ export default function ReportCardsPage() {
           </CardContent>
         </Card>
       ) : data ? (
-        <Card>
+        <Card className="print-region">
           <CardHeader>
+            <div className="hidden border-b-2 border-[#0466c1] pb-4 print:block">
+              {context.data?.school_name ? <p className="mb-2 text-sm font-bold">{context.data.school_name}</p> : null}
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#0466c1]">Academic record</p>
+              <h1 className="mt-1 text-2xl font-bold">Report card</h1>
+            </div>
             <CardTitle className="text-base">
               {data.learner}
               <span className="ms-2 tabular-figures text-sm font-normal text-muted-foreground">
@@ -232,7 +243,7 @@ export default function ReportCardsPage() {
                     <TableRow key={subject.subject}>
                       <TableCell>{subject.subject}</TableCell>
                       <TableCell className="text-end tabular-figures">
-                        {subject.was_present ? subject.marks_obtained : "—"}
+                        {subject.was_present ? subject.marks_obtained ?? "—" : "—"}
                       </TableCell>
                       <TableCell className="text-end tabular-figures">
                         {subject.full_marks}
@@ -242,13 +253,7 @@ export default function ReportCardsPage() {
                       </TableCell>
                       <TableCell>{subject.grade ?? "—"}</TableCell>
                       <TableCell>
-                        {!subject.was_present ? (
-                          <Badge variant="secondary">Absent</Badge>
-                        ) : subject.passed ? (
-                          <Badge>Pass</Badge>
-                        ) : (
-                          <Badge variant="outline">Fail</Badge>
-                        )}
+                        <Badge variant={reportResult(subject) === "Pass" ? "default" : "secondary"}>{reportResult(subject)}</Badge>
                       </TableCell>
                     </TableRow>
                   ))}
@@ -284,9 +289,8 @@ export default function ReportCardsPage() {
             </dl>
 
             <p className="text-xs text-muted-foreground">
-              An absent learner is not scored out of the full mark, so absence
-              does not read as nought per cent. `total_possible` counts only the
-              papers actually sat.
+              Totals and percentages include papers with recorded marks only.
+              Absent and unmarked papers are excluded.
             </p>
           </CardContent>
         </Card>

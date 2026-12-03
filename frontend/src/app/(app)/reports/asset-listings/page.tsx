@@ -35,13 +35,7 @@ import {
 } from "@/components/ui/table";
 import { reportingService } from "@/services/reporting";
 import { ASSET_GROUPINGS, type AssetGrouping } from "@/types/reporting";
-
-function money(value: string) {
-  return Number(value).toLocaleString(undefined, {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
-}
+import { formatDecimal as money } from "@/lib/format-decimal.mjs";
 
 export default function AssetListingsPage() {
   const [groupBy, setGroupBy] = useState<AssetGrouping>("category");

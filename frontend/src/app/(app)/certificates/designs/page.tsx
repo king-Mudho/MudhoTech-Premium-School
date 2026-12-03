@@ -54,11 +54,14 @@ export default function DesignsPage() {
   const [name, setName] = useState("");
   const [audience, setAudience] = useState<Audience>("learner");
   const [body, setBody] = useState("");
+  const [certificateHeader, setCertificateHeader] = useState("");
+  const [certificateFooter, setCertificateFooter] = useState("");
 
   const [cardName, setCardName] = useState("");
   const [cardTitle, setCardTitle] = useState("");
   const [cardAudience, setCardAudience] = useState<Audience>("learner");
   const [validMonths, setValidMonths] = useState("12");
+  const [cardColour, setCardColour] = useState("#0466c1");
   const [fields, setFields] = useState<string[]>(["name", "admission_no"]);
 
   const designs = useQuery({
@@ -71,13 +74,18 @@ export default function DesignsPage() {
     queryFn: () => certificatesService.listIdCardDesigns({ page_size: 100 }),
   });
 
+  const designMetadata = useQuery({ queryKey: ["certificates", "design-metadata"], queryFn: certificatesService.designMetadata });
+  const cardMetadata = useQuery({ queryKey: ["certificates", "card-metadata"], queryFn: certificatesService.idCardMetadata });
+
   const createDesign = useMutation({
     mutationFn: () =>
-      certificatesService.createDesign({ name, audience, body }),
+      certificatesService.createDesign({ name, audience, body, center_header: certificateHeader, center_footer: certificateFooter }),
     onSuccess: (design) => {
       toast.success(`${design.name} added.`);
       setName("");
       setBody("");
+      setCertificateHeader("");
+      setCertificateFooter("");
       void queryClient.invalidateQueries({ queryKey: ["certificates"] });
     },
     onError: (error) => toast.error(message(error, "Could not save that design.")),
@@ -90,7 +98,8 @@ export default function DesignsPage() {
         title: cardTitle,
         audience: cardAudience,
         visible_fields: fields,
-        valid_months: Number(validMonths) || 12,
+        header_colour: cardColour,
+        valid_months: Number(validMonths),
       }),
     onSuccess: (design) => {
       toast.success(`${design.name} added.`);
@@ -103,8 +112,8 @@ export default function DesignsPage() {
 
   const rows = designs.data?.results ?? [];
   const cardRows = cardDesigns.data?.results ?? [];
-  const tokens = rows[0]?.available_tokens ?? {};
-  const availableFields = cardRows[0]?.available_fields ?? {};
+  const tokens = designMetadata.data?.[audience] ?? {};
+  const availableFields = cardMetadata.data ?? {};
 
   function toggleField(key: string) {
     setFields((current) =>
@@ -183,7 +192,11 @@ export default function DesignsPage() {
               <CardTitle className="text-base">ID card designs</CardTitle>
             </CardHeader>
             <CardContent>
-              {cardRows.length === 0 ? (
+              {cardDesigns.isLoading ? (
+                <TableSkeleton rows={3} columns={4} />
+              ) : cardDesigns.isError ? (
+                <ErrorState message="Could not load ID card designs." onRetry={() => cardDesigns.refetch()} />
+              ) : cardRows.length === 0 ? (
                 <EmptyState
                   title="No ID card designs"
                   description="Add one to start issuing cards."
@@ -222,6 +235,7 @@ export default function DesignsPage() {
           </Card>
         </div>
 
+        <div className="space-y-6">
         <PermissionGate
           module="certificates.template"
           action="add"
@@ -233,7 +247,6 @@ export default function DesignsPage() {
             </Card>
           }
         >
-          <div className="space-y-6">
             <Card>
               <CardHeader>
                 <CardTitle className="text-base">Add a certificate design</CardTitle>
@@ -284,6 +297,18 @@ export default function DesignsPage() {
                     </p>
                   ) : null}
                 </div>
+                <div className="space-y-2"><Label htmlFor="dg-header">Heading (optional)</Label><Input id="dg-header" maxLength={150} value={certificateHeader} onChange={(event) => setCertificateHeader(event.target.value)} placeholder="School or programme name" /></div>
+                <div className="space-y-2"><Label htmlFor="dg-footer">Footer (optional)</Label><Input id="dg-footer" maxLength={150} value={certificateFooter} onChange={(event) => setCertificateFooter(event.target.value)} placeholder="Presented by the school" /></div>
+                <div className="border-2 border-[#0466c1] bg-white p-2 text-center text-slate-900" aria-label="Certificate layout preview">
+                  <div className="border border-slate-300 px-3 py-5">
+                    {certificateHeader ? <p className="mb-2 break-words text-xs font-semibold">{certificateHeader}</p> : null}
+                    <p className="text-[10px] font-bold uppercase tracking-widest text-[#0466c1]">Certificate</p>
+                    <p className="mt-2 font-semibold">{name || "Certificate title"}</p>
+                    <p className="mt-4 whitespace-pre-wrap break-words text-xs leading-relaxed">{body || "Certificate wording will appear here."}</p>
+                    {certificateFooter ? <p className="mt-4 break-words text-xs">{certificateFooter}</p> : null}
+                  </div>
+                </div>
+                <p className="text-xs text-muted-foreground">Placeholders in the wording are filled with the recipient&apos;s details when issued. Heading and footer are printed as entered.</p>
                 <Button
                   className="w-full"
                   onClick={() => createDesign.mutate()}
@@ -296,6 +321,7 @@ export default function DesignsPage() {
               </CardContent>
             </Card>
 
+        </PermissionGate>
             <PermissionGate module="certificates.id_card_template" action="add">
               <Card>
                 <CardHeader>
@@ -324,7 +350,7 @@ export default function DesignsPage() {
                     <Label htmlFor="cd-aud">For</Label>
                     <Select
                       value={cardAudience}
-                      onValueChange={(value) => setCardAudience(value as Audience)}
+                      onValueChange={(value) => { setCardAudience(value as Audience); setFields(value === "staff" ? ["name", "employee_id"] : ["name", "admission_no"]); }}
                     >
                       <SelectTrigger id="cd-aud">
                         <SelectValue />
@@ -338,6 +364,18 @@ export default function DesignsPage() {
                       </SelectContent>
                     </Select>
                   </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="cd-colour">Header colour</Label>
+                    <Input id="cd-colour" type="color" value={cardColour} onChange={(event) => setCardColour(event.target.value)} className="h-10 w-20 p-1" />
+                  </div>
+                  <div className="overflow-hidden rounded-lg border bg-white text-slate-900" aria-label="ID card layout preview">
+                    <div className="px-3 py-2 text-sm font-semibold text-white" style={{ backgroundColor: cardColour }}>{cardTitle || "Identity card"}</div>
+                    <div className="space-y-1 p-3 text-xs">
+                      {fields.map((field) => <p key={field}>{availableFields[field] ?? field}: <span className="text-slate-500">Example</span></p>)}
+                      <div className="mt-2 flex flex-wrap justify-between gap-1 border-t pt-1 text-[9px] text-slate-500"><span>Issued: YYYY-MM-DD</span><span>Valid until: YYYY-MM-DD</span><span>Serial</span></div>
+                    </div>
+                  </div>
+                  <p className="text-xs text-muted-foreground">Check the print preview when using many fields or long values; the card is sized for 85.6 × 53.98 mm.</p>
                   <div className="space-y-2">
                     <Label>Print on the card</Label>
                     <div className="space-y-1.5">
@@ -355,8 +393,7 @@ export default function DesignsPage() {
                       ))}
                     </div>
                     <p className="text-xs text-muted-foreground">
-                      A set, not nine boolean columns — adding a field needs no
-                      migration.
+                      Select the information to include on the card.
                     </p>
                   </div>
                   <div className="space-y-2">
@@ -373,15 +410,14 @@ export default function DesignsPage() {
                     className="w-full"
                     variant="outline"
                     onClick={() => createCard.mutate()}
-                    disabled={cardName.trim() === "" || createCard.isPending}
+                    disabled={cardName.trim() === "" || !Number.isInteger(Number(validMonths)) || Number(validMonths) < 1 || Number(validMonths) > 32767 || createCard.isPending}
                   >
                     <Plus className="size-4" aria-hidden /> Add ID card design
                   </Button>
                 </CardContent>
               </Card>
             </PermissionGate>
-          </div>
-        </PermissionGate>
+        </div>
       </div>
     </>
   );
