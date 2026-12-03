@@ -301,6 +301,7 @@ export const NAVIGATION: NavSection[] = [
       { label: "Issue Documents", href: "/certificates/issue", module: "certificates.issue" },
       { label: "Issue Register", href: "/certificates/register", module: "certificates.register" },
       { label: "Designs", href: "/certificates/designs", module: "certificates.template" },
+      { label: "Template Editor", href: "/certificates/layouts", module: "certificates.template" },
     ],
   },
   {

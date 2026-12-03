@@ -66,6 +66,7 @@ The rest:
 
 import secrets
 
+from django.conf import settings
 from django.db import models
 
 from apps.certificates.designs import CERTIFICATE_DESIGN_CHOICES, ID_CARD_DESIGN_CHOICES
@@ -125,6 +126,73 @@ STAFF_TOKENS = {
 }
 
 
+class CertificateLayout(AuditedModel):
+    """
+    A certificate layout made in the template editor.
+
+    The layout itself only names the work; every save is a new, unchangeable
+    `CertificateLayoutVersion`. Templates point at one exact version, so
+    editing a layout never restyles a template (or what it issues) until
+    someone chooses the newer version for that template.
+    """
+
+    name = models.CharField(max_length=150, unique=True)
+    description = models.CharField(max_length=300, blank=True)
+    is_archived = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ("name",)
+
+    def __str__(self):
+        return self.name
+
+    @property
+    def latest_version(self):
+        return self.versions.order_by("-number").first()
+
+
+class CertificateLayoutVersion(models.Model):
+    """One saved state of a layout. Never edited after it is written."""
+
+    layout = models.ForeignKey(CertificateLayout, on_delete=models.CASCADE, related_name="versions")
+    number = models.PositiveIntegerField()
+    page = models.CharField(max_length=20)
+    #: "none", "frame" or "design:<pack key>".
+    background = models.CharField(max_length=60)
+    primary = models.CharField(max_length=7)
+    accent = models.CharField(max_length=7)
+    #: Validated by `layouts.validate_layout`; never raw markup.
+    elements = models.JSONField(default=list)
+    note = models.CharField(max_length=200, blank=True)
+    engine_revision = models.CharField(max_length=40)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="+",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("layout", "-number")
+        constraints = [
+            models.UniqueConstraint(fields=("layout", "number"), name="uniq_layout_version_number"),
+        ]
+
+    def __str__(self):
+        return f"{self.layout.name} v{self.number}"
+
+    def save(self, *args, **kwargs):
+        if self.pk is not None:
+            raise ValueError("A layout version cannot be changed; save a new version instead.")
+        super().save(*args, **kwargs)
+
+    def as_layout(self) -> dict:
+        """A copy: editing it can never change this (immutable) version in memory."""
+        import copy
+
+        return {"page": self.page, "background": self.background, "primary": self.primary,
+                "accent": self.accent, "elements": copy.deepcopy(self.elements)}
+
+
 class CertificateTemplate(AuditedModel):
     """
     The wording and layout of a certificate.
@@ -169,6 +237,12 @@ class CertificateTemplate(AuditedModel):
     )
     #: Heading printed on the design. Blank uses the design's own title.
     design_title = models.CharField(max_length=120, blank=True)
+    #: A layout from the template editor, pinned to one version. Exclusive
+    #: with `design`.
+    layout_version = models.ForeignKey(
+        CertificateLayoutVersion, null=True, blank=True, on_delete=models.PROTECT,
+        related_name="templates",
+    )
 
     is_active = models.BooleanField(default=True)
 

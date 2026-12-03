@@ -2,6 +2,7 @@ from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
 from .views import (
+    CertificateLayoutViewSet,
     CertificateTemplateViewSet,
     DesignCatalogueView,
     ExpiringCardsView,
@@ -18,6 +19,7 @@ router = DefaultRouter()
 router.register("designs", CertificateTemplateViewSet, basename="design")
 router.register("id-card-designs", IdCardTemplateViewSet, basename="id-card-design")
 router.register("issued", IssuedDocumentViewSet, basename="issued")
+router.register("layouts", CertificateLayoutViewSet, basename="layout")
 
 urlpatterns = [
     path("register/", IssueRegisterView.as_view(), name="register"),

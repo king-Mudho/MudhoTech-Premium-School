@@ -2,6 +2,7 @@ import { API_BASE_URL, api } from "./client";
 import type { Paginated } from "@/types/api";
 import type {
   CatalogueDesign,
+  CertificateLayout,
   CertificateTemplate,
   DocumentArtwork,
   DocumentVerification,
@@ -10,6 +11,11 @@ import type {
   IssueBatchResult,
   IssueRegister,
   IssuedDocument,
+  LayoutData,
+  LayoutEditorOptions,
+  LayoutPreview,
+  LayoutVersion,
+  LayoutVersionSummary,
   LearnerDocuments,
 } from "@/types/certificates";
 
@@ -100,6 +106,34 @@ export const certificatesService = {
   expiring: (params?: ListParams) =>
     api.get<ExpiringCards>("/certificates/expiring/", { params }),
   expiringCsvUrl: (params?: ListParams) => csvUrl("/certificates/expiring/", params),
+
+  /* ---------------------------------------------------------- template editor */
+  listLayouts: (params?: ListParams) =>
+    api.get<Paginated<CertificateLayout>>("/certificates/layouts/", { params }),
+  getLayout: (id: number) => api.get<CertificateLayout>(`/certificates/layouts/${id}/`),
+  /** `start`: "design:<key>", "frame-landscape", "frame-portrait", "blank-landscape" or "blank-portrait". */
+  createLayout: (payload: { name: string; description?: string; start: string }) =>
+    api.post<CertificateLayout>("/certificates/layouts/", payload),
+  renameLayout: (id: number, payload: { name?: string; description?: string }) =>
+    api.patch<CertificateLayout>(`/certificates/layouts/${id}/`, payload),
+  deleteLayout: (id: number) => api.delete<void>(`/certificates/layouts/${id}/`),
+  layoutOptions: () => api.get<LayoutEditorOptions>("/certificates/layouts/editor-options/"),
+  /** Draws unsaved work with sample values; nothing is stored. */
+  previewLayout: (payload: LayoutData & { stress?: boolean; title?: string; wording?: string }) =>
+    api.post<LayoutPreview>("/certificates/layouts/preview/", payload),
+  /** Every save is a new version; an unchanged save returns the latest with `created: false`. */
+  saveLayout: (id: number, payload: LayoutData & { note?: string }) =>
+    api.post<{ created: boolean; version: LayoutVersion }>(`/certificates/layouts/${id}/save/`, payload),
+  layoutVersions: (id: number) =>
+    api.get<LayoutVersionSummary[]>(`/certificates/layouts/${id}/versions/`),
+  layoutVersion: (id: number, number: number) =>
+    api.get<LayoutVersion>(`/certificates/layouts/${id}/versions/${number}/`),
+  restoreLayoutVersion: (id: number, number: number) =>
+    api.post<LayoutVersion>(`/certificates/layouts/${id}/restore/`, { number }),
+  duplicateLayout: (id: number, name: string) =>
+    api.post<CertificateLayout>(`/certificates/layouts/${id}/duplicate/`, { name }),
+  archiveLayout: (id: number, archived: boolean) =>
+    api.post<CertificateLayout>(`/certificates/layouts/${id}/${archived ? "archive" : "unarchive"}/`, {}),
 
   learnerDocuments: (learner: number) =>
     api.get<LearnerDocuments>("/certificates/learner/", { params: { learner } }),

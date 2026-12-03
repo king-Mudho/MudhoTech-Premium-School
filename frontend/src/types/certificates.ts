@@ -37,6 +37,16 @@ export interface CertificateTemplate {
   design: string;
   /** Heading printed on the design; empty uses the design's own title. */
   design_title: string;
+  /** An editor layout version this template is pinned to (exclusive with `design`). */
+  layout_version: number | null;
+  layout: {
+    id: number;
+    name: string;
+    version: number;
+    latest_version_id: number;
+    latest_version: number;
+    page: LayoutPage;
+  } | null;
 }
 
 export interface IdCardTemplate {
@@ -210,3 +220,128 @@ export const DOCUMENT_KINDS: { value: DocumentKind; label: string }[] = [
   { value: "certificate", label: "Certificate" },
   { value: "id_card", label: "ID card" },
 ];
+
+
+/* ------------------------------------------------------------------ editor layouts */
+
+export type LayoutPage = "a4-landscape" | "a4-portrait";
+export type LayoutElementType = "text" | "image" | "qr" | "line" | "rect";
+
+interface LayoutElementBase {
+  id: string;
+  type: LayoutElementType;
+  name: string;
+  /** Millimetres from the page's top-left corner. */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  locked: boolean;
+  /** Must stay inside the safe area. */
+  essential: boolean;
+}
+
+export interface TextElement extends LayoutElementBase {
+  type: "text";
+  /** Plain text with `{{field}}` placeholders. */
+  text: string;
+  font: "serif" | "sans";
+  size_pt: number;
+  min_size_pt: number;
+  bold: boolean;
+  italic: boolean;
+  align: "left" | "center" | "right";
+  valign: "top" | "middle" | "bottom";
+  color: string;
+  uppercase: boolean;
+  letter_spacing_pt: number;
+  line_height: number;
+}
+
+export interface ImageElement extends LayoutElementBase {
+  type: "image";
+  source: "school_logo";
+}
+
+export interface QrElement extends LayoutElementBase {
+  type: "qr";
+  color: string;
+}
+
+export interface LineElement extends LayoutElementBase {
+  type: "line";
+  color: string;
+  stroke_mm: number;
+}
+
+export interface RectElement extends LayoutElementBase {
+  type: "rect";
+  fill: string;
+  stroke: string;
+  stroke_mm: number;
+  radius_mm: number;
+}
+
+export type LayoutElement = TextElement | ImageElement | QrElement | LineElement | RectElement;
+
+export interface LayoutData {
+  page: LayoutPage;
+  /** "none", "frame" or "design:<pack key>". */
+  background: string;
+  primary: string;
+  accent: string;
+  elements: LayoutElement[];
+}
+
+export interface LayoutVersion extends LayoutData {
+  id: number;
+  number: number;
+  note: string;
+  engine_revision: string;
+  created_by_name: string;
+  created_at: string;
+  template_count: number;
+}
+
+export type LayoutVersionSummary = Pick<
+  LayoutVersion,
+  "id" | "number" | "page" | "note" | "created_by_name" | "created_at" | "template_count"
+>;
+
+export interface CertificateLayout {
+  id: number;
+  name: string;
+  description: string;
+  is_archived: boolean;
+  latest: LayoutVersion | null;
+  version_count: number;
+  template_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface LayoutFinding {
+  code: string;
+  message: string;
+  element: string | null;
+  severity: "error" | "warning";
+}
+
+export interface LayoutPreview {
+  svg: string;
+  findings: LayoutFinding[];
+  /** Font size actually used per text element, in pt. */
+  fitted: Record<string, number>;
+  width_mm: number;
+  height_mm: number;
+}
+
+export interface LayoutEditorOptions {
+  pages: { key: LayoutPage; label: string; width_mm: number; height_mm: number }[];
+  fields: Record<string, string>;
+  designs: { key: string; title: string; primary: string; accent: string }[];
+  safe_margin_mm: number;
+  min_qr_mm: number;
+  max_elements: number;
+  has_logo: boolean;
+}

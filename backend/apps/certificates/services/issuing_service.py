@@ -85,6 +85,20 @@ def save_certificate_template(*, template=None, audience=None, body=None, **fiel
             f"{', '.join('[' + t + ']' for t in bad)}. Available: {known}.",
         )
 
+    design = fields.get("design", template.design if template else "")
+    layout_version = fields.get("layout_version", template.layout_version if template else None)
+    if design and layout_version is not None:
+        raise CertificateError(
+            "design_or_layout",
+            "Use either a pack design or an editor layout for a template, not both.",
+        )
+    if layout_version is not None and (template is None or layout_version.pk != template.layout_version_id):
+        from apps.certificates.services import layout_service
+
+        if layout_version.layout.is_archived:
+            raise CertificateError("layout_archived", "That layout is archived.")
+        layout_service.require_usable(layout_version)  # BR-CRT-015
+
     if template is None:
         return CertificateTemplate.objects.create(
             audience=audience, body=body, **fields
@@ -236,7 +250,15 @@ def _design_error(exc) -> CertificateError:
 
 def render_certificate_artwork(*, template, recipient_name, wording, issued_on,
                                serial="", token="", sample=True):
-    """Finished certificate SVG for a template with a pack design."""
+    """Finished certificate SVG for a template with a pack design or an editor layout."""
+    if template.layout_version_id:
+        from apps.certificates.services import layout_service
+
+        return layout_service.render_for_template(
+            template=template, recipient_name=recipient_name, wording=(wording or "").strip(),
+            issued_on=issued_on, serial=serial, verify_url=verify_url(token) if token else "",
+            sample=sample,
+        )
     from apps.certificates.designs import CERTIFICATE_DESIGNS
     from apps.certificates.designs.render import DesignError, render_certificate
 
@@ -371,7 +393,7 @@ def issue_certificate(
         from apps.certificates.designs import CERTIFICATE_DESIGNS
 
         body = CERTIFICATE_DESIGNS[template.design].default_wording
-    if template.design:
+    if template.design or template.layout_version_id:
         recipient = learner.full_name if learner is not None else staff.full_name
         front = render_certificate_artwork(
             template=template, recipient_name=recipient, wording=body,
@@ -497,7 +519,18 @@ def issue_id_card(
 
 
 def _design_record(template) -> dict:
-    """Which pack design and artwork revision a document was drawn from."""
+    """Which pack design (or editor layout version) a document was drawn from."""
+    version = getattr(template, "layout_version", None)
+    if version is not None:
+        from apps.certificates.layouts import PAGES
+
+        page = PAGES[version.page]
+        record = {"layout": version.layout.name, "layout_id": version.layout_id,
+                  "layout_version": version.number, "engine_revision": version.engine_revision,
+                  "page": version.page, "width_mm": page.width_mm, "height_mm": page.height_mm}
+        if template.design_title:
+            record["design_title"] = template.design_title
+        return record
     if not template.design:
         return {}
     from apps.certificates.designs import ARTWORK_REVISION

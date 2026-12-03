@@ -45,7 +45,14 @@ No existing test was changed. One existing assertion (`test_issue_an_id_card`) e
 - An end-to-end browser test of issuing.
 
 ## Report cards (T-RC-01), 2026-12-03
-- `apps/examinations/tests/test_report_cards.py`: 18 tests, all pass. The whole examinations app: 99 passed.
+- `apps/examinations/tests/test_report_cards.py`: 21 tests, all pass. The whole examinations app: 99 passed.
 - They cover: per-paper full marks; absent, not recorded and pending never counted as zero; a real zero counted; unpublished exams refused; annual equal weighting and one exam per term; draft marking; pagination with a repeated table header; long and hostile text wrapped and escaped; all four layout samples; publishing freezes values and pages; idempotent prepare; corrections supersede only on publication; class preparation; the API flow; teachers limited to their own class without publish rights; no access without a grant.
 - Browser check, dev database (Form 1 A, "Mid-Term Test - Term 1"): prepared 8 drafts; opened a draft (one A4 page, 794 x 1123); saved a test teacher comment and saw it in the redrawn page; Print built an A4-portrait region with the draft footer. `window.print` was intercepted. Nothing was published.
-- The full backend suite was started after these changes; its result was not ready when this was committed.
+- Full backend suite after report cards: the same 6 known failures (5 `core/test_backup`, 1 `helpdesk::test_log_a_complaint`), nothing new. The passed count was not captured.
+
+## Template editor (T-ED-01), 2026-12-03
+- `apps/certificates/tests/test_layouts.py`: 46 tests pass; the certificates app 167 (121 existing + 46).
+- They cover: rejection of unknown types, properties, fields, unsafe colours, off-page and out-of-range values, QR size and count, duplicate ids, element limit; clean starters for all 12 pack designs and the frame/plain pages (sample and long multilingual names); millimetre output; long names shrinking and wrapping without loss; over-long words broken; overflow reported; Unicode kept and markup escaped; safe-area problems; overlap warnings; logo re-encoding and low-resolution warning; SAMPLE marking and a real QR only when issued; numbered immutable versions, restore and duplicate; templates pinned to a version; issuing from a layout (QR decodes, hash, page size recorded); issuing refused when a real name cannot fit; unusable or archived versions refused; layouts in use cannot be deleted; the API flow and the permission check.
+- Full backend suite with the editor: the same 6 known failures, nothing new.
+- Browser check (dev database, test layout "TEST editor check" from the Sports design): created and opened; dragged with snapping; arrow nudges; undo and redo back to the saved state; overlap warning; overflow problem with the long-name test (red frame, "Checks (1)"); saved version 2 with a note; version list and reopening version 1; add, duplicate and delete; gallery thumbnail; Designs page layout choice; 375 px width without sideways scroll; leaving through an in-app link with unsaved changes asks first.
+- Frontend: `tsc --noEmit` and eslint clean on the changed files.

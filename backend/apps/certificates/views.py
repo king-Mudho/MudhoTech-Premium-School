@@ -11,6 +11,7 @@ from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from apps.certificates.models import (
+    CertificateLayout,
     CertificateTemplate,
     DocumentKind,
     ID_CARD_FIELDS,
@@ -372,7 +373,7 @@ class IssuedDocumentViewSet(viewsets.ReadOnlyModelViewSet):
                 serial="(not yet issued)",
             )
             result = {"body": body}
-            if template.design:
+            if template.design or template.layout_version_id:
                 person = learner or staff
                 rendered = issuing_service.render_certificate_artwork(
                     template=template,
@@ -404,11 +405,12 @@ class IssuedDocumentViewSet(viewsets.ReadOnlyModelViewSet):
         design = (CERTIFICATE_DESIGNS if document.certificate_template_id else ID_CARD_DESIGNS).get(
             (document.rendered_design or {}).get("design") or (template.design if template else "")
         )
+        record = document.rendered_design or {}
         return Response({
             "front": document.rendered_svg,
             "back": document.rendered_svg_back,
-            "width_mm": design.width_mm if design else 0,
-            "height_mm": design.height_mm if design else 0,
+            "width_mm": record.get("width_mm") or (design.width_mm if design else 0),
+            "height_mm": record.get("height_mm") or (design.height_mm if design else 0),
             "sha256": document.artwork_sha256,
         })
 
@@ -621,3 +623,183 @@ class VerifyDocumentView(APIView):
         response = Response(result)
         response["Cache-Control"] = "no-store"
         return response
+
+
+class CertificateLayoutViewSet(viewsets.ModelViewSet):
+    """
+    Template-editor layouts (BR-CRT-013..016). Behind `certificates.template`,
+    the same right as designing templates: `add` creates and copies layouts,
+    `change` saves new versions, restores and archives, `delete` deletes an
+    unused layout. Previewing unsaved work needs only `view`.
+    """
+
+    queryset = CertificateLayout.objects.all()
+    permission_classes = [HasModulePermission]
+    permission_module = "certificates.template"
+    permission_action_map = {
+        "preview": "view", "editor_options": "view", "versions": "view", "version": "view",
+        "save": "change", "restore": "change", "archive": "change", "unarchive": "change",
+        "duplicate": "add",
+    }
+    search_fields = ("name", "description")
+    filterset_fields = ("is_archived",)
+    ordering_fields = ("name", "updated_at")
+    http_method_names = ["get", "post", "patch", "delete", "head", "options"]
+
+    def get_serializer_class(self):
+        from apps.certificates.serializers import CertificateLayoutSerializer
+
+        return CertificateLayoutSerializer
+
+    def create(self, request, *args, **kwargs):
+        from apps.certificates.serializers import CertificateLayoutSerializer, CreateLayoutSerializer
+        from apps.certificates.services import layout_service
+
+        serializer = CreateLayoutSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            layout = layout_service.create_layout(user=request.user, **serializer.validated_data)
+        except CertificateError as exc:
+            return _error(exc)
+        return Response(CertificateLayoutSerializer(layout).data, status=status.HTTP_201_CREATED)
+
+    def perform_update(self, serializer):
+        # Only the name and description change here; the drawing changes only
+        # through `save`, which writes a new version.
+        serializer.save(updated_by=self.request.user)
+
+    def update(self, request, *args, **kwargs):
+        name = request.data.get("name")
+        layout = self.get_object()
+        if name and type(layout).objects.filter(name__iexact=name.strip()).exclude(pk=layout.pk).exists():
+            return build_error("name_taken", "A layout with that name already exists.",
+                               status_code=status.HTTP_409_CONFLICT)
+        kwargs["partial"] = True
+        return super().update(request, *args, **kwargs)
+
+    def destroy(self, request, *args, **kwargs):
+        from apps.certificates.services import layout_service
+
+        try:
+            layout_service.delete_layout(layout=self.get_object())
+        except CertificateError as exc:
+            return _error(exc)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+    @action(detail=False, methods=["get"], url_path="editor-options")
+    def editor_options(self, request):
+        """What the editor may offer: pages, fields, starting points, limits."""
+        from apps.certificates.designs import CERTIFICATE_DESIGNS
+        from apps.certificates.layouts import FIELDS, MAX_ELEMENTS, MIN_QR_MM, PAGES, SAFE_MARGIN_MM
+        from apps.schoolsettings.models import School
+
+        return Response({
+            "pages": [{"key": p.key, "label": p.label, "width_mm": p.width_mm, "height_mm": p.height_mm}
+                      for p in PAGES.values()],
+            "fields": FIELDS,
+            "designs": [{"key": d.key, "title": d.title, "primary": d.primary, "accent": d.accent}
+                        for d in CERTIFICATE_DESIGNS.values()],
+            "safe_margin_mm": SAFE_MARGIN_MM,
+            "min_qr_mm": MIN_QR_MM,
+            "max_elements": MAX_ELEMENTS,
+            "has_logo": bool(School.load().logo),
+        })
+
+    @action(detail=False, methods=["post"])
+    def preview(self, request):
+        """Draw unsaved editor work with sample values (marked SAMPLE)."""
+        from apps.certificates.serializers import LayoutPreviewSerializer
+        from apps.certificates.services import layout_service
+
+        serializer = LayoutPreviewSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = dict(serializer.validated_data)
+        options = {k: data.pop(k) for k in ("stress", "title", "wording")}
+        try:
+            result = layout_service.preview(data, **options)
+        except CertificateError as exc:
+            return build_error(exc.code, exc.message, status_code=status.HTTP_400_BAD_REQUEST,
+                               details={"element": getattr(exc, "element", None)})
+        return Response({"svg": result.svg, "findings": result.findings, "fitted": result.fitted,
+                         "width_mm": result.width_mm, "height_mm": result.height_mm})
+
+    @action(detail=True, methods=["get"])
+    def versions(self, request, pk=None):
+        from apps.certificates.serializers import LayoutVersionSummarySerializer
+
+        layout = self.get_object()
+        return Response(LayoutVersionSummarySerializer(layout.versions.order_by("-number"), many=True).data)
+
+    @action(detail=True, methods=["get"], url_path=r"versions/(?P<number>\d+)")
+    def version(self, request, pk=None, number=None):
+        from apps.certificates.serializers import LayoutVersionSerializer
+
+        version = self.get_object().versions.filter(number=number).first()
+        if version is None:
+            return build_error("not_found", "That version does not exist.",
+                               status_code=status.HTTP_404_NOT_FOUND)
+        return Response(LayoutVersionSerializer(version).data)
+
+    @action(detail=True, methods=["post"])
+    def save(self, request, pk=None):
+        from apps.certificates.serializers import LayoutVersionSerializer, SaveLayoutVersionSerializer
+        from apps.certificates.services import layout_service
+
+        serializer = SaveLayoutVersionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = dict(serializer.validated_data)
+        note = data.pop("note")
+        try:
+            version, created = layout_service.save_version(layout=self.get_object(), data=data, note=note,
+                                                           user=request.user)
+        except CertificateError as exc:
+            return build_error(exc.code, exc.message, status_code=status.HTTP_400_BAD_REQUEST
+                               if exc.code not in ("layout_archived",) else status.HTTP_409_CONFLICT,
+                               details={"element": getattr(exc, "element", None)})
+        return Response({"created": created, "version": LayoutVersionSerializer(version).data},
+                        status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
+
+    @action(detail=True, methods=["post"])
+    def restore(self, request, pk=None):
+        from apps.certificates.serializers import LayoutVersionSerializer, RestoreLayoutVersionSerializer
+        from apps.certificates.services import layout_service
+
+        serializer = RestoreLayoutVersionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            version = layout_service.restore_version(layout=self.get_object(),
+                                                     number=serializer.validated_data["number"],
+                                                     user=request.user)
+        except CertificateError as exc:
+            return _error(exc)
+        return Response(LayoutVersionSerializer(version).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["post"])
+    def duplicate(self, request, pk=None):
+        from apps.certificates.serializers import CertificateLayoutSerializer, DuplicateLayoutSerializer
+        from apps.certificates.services import layout_service
+
+        serializer = DuplicateLayoutSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            copy = layout_service.duplicate_layout(layout=self.get_object(),
+                                                   name=serializer.validated_data["name"], user=request.user)
+        except CertificateError as exc:
+            return _error(exc)
+        return Response(CertificateLayoutSerializer(copy).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["post"])
+    def archive(self, request, pk=None):
+        from apps.certificates.serializers import CertificateLayoutSerializer
+        from apps.certificates.services import layout_service
+
+        layout = layout_service.set_archived(layout=self.get_object(), archived=True, user=request.user)
+        return Response(CertificateLayoutSerializer(layout).data)
+
+    @action(detail=True, methods=["post"])
+    def unarchive(self, request, pk=None):
+        from apps.certificates.serializers import CertificateLayoutSerializer
+        from apps.certificates.services import layout_service
+
+        layout = layout_service.set_archived(layout=self.get_object(), archived=False, user=request.user)
+        return Response(CertificateLayoutSerializer(layout).data)

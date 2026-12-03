@@ -12,3 +12,6 @@ Pack location: `School Certificate Design Standards Pack/` (untracked in git).
 Fictional names, marks, signatures and placeholder QR codes from the samples are **not**
 used anywhere in records. The catalogue endpoint renders samples with "Sample Recipient"
 and a SAMPLE marking.
+
+Template editor: the 12 certificate designs are also available as editable starting points
+(their ornaments as backgrounds, their text as movable elements). See ADR-010.

@@ -20,3 +20,11 @@ Last updated: 2026-12-03. Branch `feat/school-pulse-shell-portal`. Tranche 1 is 
 - Backend tests: `backend/.venv/Scripts/python.exe -m pytest` (no xdist installed). Do not run two suites at once: they share the `test_mudhotech_school` database.
 - If `next dev` serves 404 for every route, stop it and delete `frontend/.next/dev` (a generated cache).
 - `zxing-cpp` is needed only by the QR decoding tests (development requirements).
+
+## Template editor (T-ED-01), 2026-12-03, uncommitted
+- Backend: `apps/certificates/layouts/` (schema, renderer), `services/layout_service.py` (BR-CRT-013..016), models `CertificateLayout`/`CertificateLayoutVersion`, `CertificateTemplate.layout_version`, migration `certificates.0004_layouts` (applied to dev DB), API `/certificates/layouts/`, tests `test_layouts.py` (46 pass; certificates app 167 pass).
+- Frontend: `/certificates/layouts` gallery, `/certificates/layouts/[id]` editor (`features/certificates/layout-editor/`), Designs page can pin a template to a layout version and move it to the latest. tsc and eslint clean.
+- Browser-checked: create from pack design, drag, snap, nudge, undo/redo, overlap warning, overflow problem, save version with note, version history, open old version, add/duplicate/delete, gallery thumbnail, 375px width.
+- Dev DB holds a test layout "TEST editor check" (2 versions, no templates). Delete or keep as the user prefers.
+- Done since: rules BR-CRT-013..016, ADR-009/010, test results, in-app link guard for unsaved changes.
+- Still to do: ID-card front/back editor; template lifecycle (T-CRT-14); logo/signature uploads (T-CRT-13).

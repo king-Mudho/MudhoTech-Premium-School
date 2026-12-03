@@ -106,7 +106,7 @@
     {
       "id": "T-ED-01",
       "title": "Template editor (gallery, live preview, safe-area, structured elements)",
-      "status": "ANALYSIS_REQUIRED",
+      "status": "IMPLEMENTED",
       "tranche": "tranche-4"
     },
     {

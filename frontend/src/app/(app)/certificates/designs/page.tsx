@@ -11,7 +11,8 @@
  */
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus } from "lucide-react";
+import { ArrowUpCircle, PencilRuler, Plus } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -41,6 +42,7 @@ import {
 } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { DesignPicker } from "@/features/certificates/design-picker";
+import { useAuth } from "@/providers/auth-provider";
 import { certificatesService } from "@/services/certificates";
 import { ApiError } from "@/services/client";
 import { AUDIENCES, type Audience } from "@/types/certificates";
@@ -55,8 +57,10 @@ function message(error: unknown, fallback: string) {
 
 export default function DesignsPage() {
   const queryClient = useQueryClient();
+  const { can } = useAuth();
 
   const [name, setName] = useState("");
+  const [layoutVersion, setLayoutVersion] = useState("");
   const [audience, setAudience] = useState<Audience>("learner");
   const [body, setBody] = useState("");
   const [certificateHeader, setCertificateHeader] = useState("");
@@ -84,12 +88,31 @@ export default function DesignsPage() {
     queryFn: () => certificatesService.listIdCardDesigns({ page_size: 100 }),
   });
 
+  const layouts = useQuery({
+    queryKey: ["certificates", "layouts", false],
+    queryFn: () => certificatesService.listLayouts({ page_size: 100, is_archived: false }),
+  });
+
+  const moveToLatest = useMutation({
+    mutationFn: ({ id, version }: { id: number; version: number }) => certificatesService.updateDesign(id, { layout_version: version }),
+    onSuccess: (design) => {
+      toast.success(`${design.name} now uses version ${design.layout?.version}.`);
+      void queryClient.invalidateQueries({ queryKey: ["certificates"] });
+    },
+    onError: (error) => toast.error(message(error, "Could not move that template to the newer version.")),
+  });
+
   const designMetadata = useQuery({ queryKey: ["certificates", "design-metadata"], queryFn: certificatesService.designMetadata });
   const cardMetadata = useQuery({ queryKey: ["certificates", "card-metadata"], queryFn: certificatesService.idCardMetadata });
 
   const createDesign = useMutation({
     mutationFn: () =>
-      certificatesService.createDesign({ name, audience, body, center_header: certificateHeader, center_footer: certificateFooter, design, design_title: design ? designTitle : "" }),
+      certificatesService.createDesign({
+        name, audience, body, center_header: certificateHeader, center_footer: certificateFooter,
+        design: layoutVersion ? "" : design,
+        design_title: design || layoutVersion ? designTitle : "",
+        layout_version: layoutVersion ? Number(layoutVersion) : null,
+      }),
     onSuccess: (design) => {
       toast.success(`${design.name} added.`);
       setName("");
@@ -97,6 +120,7 @@ export default function DesignsPage() {
       setCertificateHeader("");
       setCertificateFooter("");
       setDesign("");
+      setLayoutVersion("");
       setDesignTitle("");
       setDefaultTitle("");
       void queryClient.invalidateQueries({ queryKey: ["certificates"] });
@@ -182,6 +206,23 @@ export default function DesignsPage() {
                           <TableCell className="font-medium">
                             {row.name}
                             {row.design ? <span className="ms-2 text-xs font-normal text-muted-foreground">· {designLabel(row.design)} design</span> : null}
+                            {row.layout ? (
+                              <span className="ms-2 text-xs font-normal text-muted-foreground">
+                                · <Link className="hover:underline" href={`/certificates/layouts/${row.layout.id}`}>{row.layout.name}</Link> v{row.layout.version}
+                                {row.layout.latest_version > row.layout.version && can("certificates.template", "change") ? (
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    className="ms-1 h-6 px-1.5 text-xs"
+                                    disabled={moveToLatest.isPending}
+                                    onClick={() => moveToLatest.mutate({ id: row.id, version: row.layout!.latest_version_id })}
+                                    title="Documents already issued keep their artwork"
+                                  >
+                                    <ArrowUpCircle className="size-3.5" aria-hidden /> Use v{row.layout.latest_version}
+                                  </Button>
+                                ) : null}
+                              </span>
+                            ) : null}
                           </TableCell>
                           <TableCell className="text-muted-foreground">
                             {row.audience_display}
@@ -301,6 +342,32 @@ export default function DesignsPage() {
                   </Select>
                 </div>
                 <div className="space-y-2">
+                  <Label htmlFor="dg-layout">Layout from the template editor</Label>
+                  <Select value={layoutVersion || "none"} onValueChange={(value) => {
+                    const v = value === "none" ? "" : value;
+                    setLayoutVersion(v);
+                    if (v) setDesign("");
+                  }}>
+                    <SelectTrigger id="dg-layout">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">None: use a pack design or the plain layout</SelectItem>
+                      {(layouts.data?.results ?? []).filter((l) => l.latest).map((l) => (
+                        <SelectItem key={l.id} value={String(l.latest!.id)}>
+                          {l.name} (version {l.latest!.number})
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <p className="text-xs text-muted-foreground">
+                    <Link href="/certificates/layouts" className="inline-flex items-center gap-1 text-primary hover:underline">
+                      <PencilRuler className="size-3" aria-hidden /> Open the template editor
+                    </Link>
+                  </p>
+                </div>
+                {!layoutVersion ? (
+                <div className="space-y-2">
                   <Label>Print design</Label>
                   <DesignPicker
                     kind="certificate"
@@ -315,14 +382,15 @@ export default function DesignsPage() {
                     }}
                   />
                 </div>
-                {design ? (
+                ) : null}
+                {design || layoutVersion ? (
                   <div className="space-y-2">
                     <Label htmlFor="dg-design-title">Title printed on the certificate</Label>
                     <Input id="dg-design-title" maxLength={60} value={designTitle} onChange={(event) => setDesignTitle(event.target.value)} />
                   </div>
                 ) : null}
                 <div className="space-y-2">
-                  <Label htmlFor="dg-body">Wording{design ? " (optional)" : ""}</Label>
+                  <Label htmlFor="dg-body">Wording{design || layoutVersion ? " (optional)" : ""}</Label>
                   <Textarea
                     id="dg-body"
                     rows={5}
@@ -339,7 +407,9 @@ export default function DesignsPage() {
                     </p>
                   ) : null}
                 </div>
-                {design ? (
+                {layoutVersion ? (
+                  <p className="text-xs text-muted-foreground">The layout decides where the recipient&apos;s name, the title, this wording, the school details, the date, the serial and the verification code print. The title defaults to the template&apos;s name.</p>
+                ) : design ? (
                   <p className="text-xs text-muted-foreground">The recipient&apos;s name, the school name and motto, the award date, a serial and a verification QR code are added when issued. Leave the wording empty to use the design&apos;s own.</p>
                 ) : <>
                 <div className="space-y-2"><Label htmlFor="dg-header">Heading (optional)</Label><Input id="dg-header" maxLength={150} value={certificateHeader} onChange={(event) => setCertificateHeader(event.target.value)} placeholder="School or programme name" /></div>
@@ -359,7 +429,7 @@ export default function DesignsPage() {
                   className="w-full"
                   onClick={() => createDesign.mutate()}
                   disabled={
-                    name.trim() === "" || (!design && body.trim() === "") || createDesign.isPending
+                    name.trim() === "" || (!design && !layoutVersion && body.trim() === "") || createDesign.isPending
                   }
                 >
                   <Plus className="size-4" aria-hidden /> Add design

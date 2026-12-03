@@ -49,3 +49,18 @@ Module `examinations.report_card`: `add` prepares drafts, `change` edits notes a
 comments, `approve` publishes and starts corrections. Users without exam-approve rights
 see only the classes they are class teacher of. Teachers, who hold view only, can see and
 print their class's reports but not edit them (open question B-10).
+
+## ADR-009: The template editor previews with the issuing renderer
+The editor canvas shows the server's own SVG of the unsaved layout (debounced POST to
+`/certificates/layouts/preview/`), with interactive frames laid over it. Text fitting,
+wrapping, the safe-area and overlap checks therefore come from the same code that draws
+issued certificates (`layouts/render.py`), in a millimetre viewBox, so preview and print
+cannot drift. The cost is a short delay before the drawing follows a drag; the frames
+move immediately. Text measurement is the conservative estimate already used by the pack
+renderer; the printed check (B-02) remains the final word.
+
+## ADR-010: Pack designs become editable starting points, not templates to fill
+Starting a layout from a pack design converts that design's text positions into
+editable elements (`starter_from_design`) and uses the design's ornaments, with all of
+its text removed, as the background. The 12 designs share one text arrangement, so the
+elements line up with their rules, medals and signature lines.

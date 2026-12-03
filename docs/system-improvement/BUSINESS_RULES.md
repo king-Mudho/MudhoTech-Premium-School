@@ -1,7 +1,8 @@
 # Business rules added or changed
 
 Rules are also documented where they are enforced, in
-`backend/apps/certificates/services/issuing_service.py` and
+`backend/apps/certificates/services/issuing_service.py`,
+`backend/apps/certificates/services/layout_service.py` and
 `backend/apps/examinations/services/report_card_service.py`.
 
 | Rule | Statement | Enforced in | Tested in |
@@ -12,6 +13,10 @@ Rules are also documented where they are enforced, in
 | BR-CRT-010 | Documents are issued only to active learners and active staff. | `_require_active` | `test_a_withdrawn_learner_cannot_be_issued_documents` |
 | BR-CRT-011 | A designed ID card never carries address, phone, date of birth, blood group or guardian details, whatever the template's field list says. | `ID_CARD_PRIVATE_FIELDS` in `issue_id_card` | `test_a_designed_card_never_prints_private_details` |
 | BR-CRT-012 | An ID-card design is made for learners or for staff; a template cannot use a design for the other audience. | `save_id_card_template` | `test_a_staff_design_cannot_be_used_for_learner_cards` |
+| BR-CRT-013 | A template-editor layout is stored only as validated, bounded element data (text, logo, verification code, line, box) in millimetres, never as markup. Every save is a new numbered version; versions are never edited, and restoring an old one writes a new version. | `layouts.validate_layout`, `layout_service.save_version`, `CertificateLayoutVersion.save` | `test_validation_*`, `test_saving_writes_numbered_versions_and_never_edits_one` |
+| BR-CRT-014 | A template uses one exact layout version. Editing the layout does not restyle the template until it is moved to the newer version. | `CertificateTemplate.layout_version` | `test_a_template_stays_on_its_version_until_moved` |
+| BR-CRT-015 | A template may only use a layout version whose sample draws without problems (text that cannot fit at its smallest size, essential items outside the 10 mm safe area). Issuing refuses a certificate whose real values cause a problem. | `layout_service.require_usable`, `render_for_template` | `test_a_template_cannot_use_a_version_with_problems_or_both_kinds`, `test_a_real_name_that_cannot_fit_refuses_to_issue` |
+| BR-CRT-016 | A layout cannot be deleted while a template uses any of its versions; archive it instead. | `layout_service.delete_layout` | `test_a_layout_in_use_cannot_be_deleted` |
 | BR-EXM-010 | Report cards draw only on published exams. | `report_card_service._check_exam` | `test_an_unpublished_exam_cannot_be_reported` |
 | BR-EXM-011 | Publishing freezes the computed values, the comments, the drawn pages and their SHA-256. Later mark changes cannot alter a published report. | `report_card_service.publish` | `test_publishing_freezes_values_and_pages` |
 | BR-EXM-012 | A published report is never edited. A correction is a new draft version with a reason; when it is published, the earlier version is marked superseded and kept. | `start_correction`, `publish` | `test_a_correction_supersedes_only_when_published` |

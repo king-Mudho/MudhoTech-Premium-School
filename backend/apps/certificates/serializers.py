@@ -1,6 +1,8 @@
 from rest_framework import serializers
 
 from apps.certificates.models import (
+    CertificateLayout,
+    CertificateLayoutVersion,
     CertificateTemplate,
     IdCardTemplate,
     IssuedDocument,
@@ -13,6 +15,11 @@ class CertificateTemplateSerializer(serializers.ModelSerializer):
     )
     issue_count = serializers.IntegerField(source="issues.count", read_only=True)
     available_tokens = serializers.SerializerMethodField()
+    layout_version = serializers.PrimaryKeyRelatedField(
+        queryset=CertificateLayoutVersion.objects.select_related("layout"), allow_null=True,
+        required=False,
+    )
+    layout = serializers.SerializerMethodField()
 
     class Meta:
         model = CertificateTemplate
@@ -22,8 +29,18 @@ class CertificateTemplateSerializer(serializers.ModelSerializer):
             "right_footer", "background_image", "header_height_mm",
             "content_height_mm", "footer_height_mm", "content_width_mm",
             "include_photo", "photo_height_mm", "is_active", "issue_count",
-            "available_tokens", "design", "design_title",
+            "available_tokens", "design", "design_title", "layout_version", "layout",
         )
+
+    def get_layout(self, obj) -> dict | None:
+        """The pinned layout version, and whether the layout has moved on since."""
+        version = obj.layout_version
+        if version is None:
+            return None
+        latest = version.layout.versions.order_by("-number").values_list("id", "number").first()
+        return {"id": version.layout_id, "name": version.layout.name, "version": version.number,
+                "latest_version_id": latest[0], "latest_version": latest[1],
+                "page": version.page}
 
     def get_available_tokens(self, obj) -> dict:
         """So the designer can see what it may use, rather than guessing."""
@@ -201,3 +218,74 @@ class LearnerDocumentRowSerializer(serializers.Serializer):
     is_valid = serializers.BooleanField()
     revoked_on = serializers.DateField(allow_null=True)
     revoked_reason = serializers.CharField()
+
+
+class LayoutVersionSerializer(serializers.ModelSerializer):
+    created_by_name = serializers.CharField(source="created_by.username", read_only=True, default="")
+    template_count = serializers.IntegerField(source="templates.count", read_only=True)
+
+    class Meta:
+        model = CertificateLayoutVersion
+        fields = ("id", "number", "page", "background", "primary", "accent", "elements", "note",
+                  "engine_revision", "created_by_name", "created_at", "template_count")
+        read_only_fields = fields
+
+
+class LayoutVersionSummarySerializer(LayoutVersionSerializer):
+    class Meta(LayoutVersionSerializer.Meta):
+        fields = ("id", "number", "page", "note", "created_by_name", "created_at", "template_count")
+        read_only_fields = fields
+
+
+class CertificateLayoutSerializer(serializers.ModelSerializer):
+    latest = serializers.SerializerMethodField()
+    version_count = serializers.IntegerField(source="versions.count", read_only=True)
+    template_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = CertificateLayout
+        fields = ("id", "name", "description", "is_archived", "latest", "version_count",
+                  "template_count", "created_at", "updated_at")
+        read_only_fields = ("is_archived", "created_at", "updated_at")
+
+    def get_latest(self, obj) -> dict | None:
+        version = obj.latest_version
+        return LayoutVersionSerializer(version).data if version else None
+
+    def get_template_count(self, obj) -> int:
+        return CertificateTemplate.objects.filter(layout_version__layout=obj).count()
+
+
+class CreateLayoutSerializer(serializers.Serializer):
+    name = serializers.CharField(max_length=150)
+    description = serializers.CharField(max_length=300, required=False, allow_blank=True, default="")
+    #: "design:<pack key>", "frame-landscape", "frame-portrait", "blank-landscape" or "blank-portrait".
+    start = serializers.CharField(max_length=60)
+
+
+class LayoutDataSerializer(serializers.Serializer):
+    """Shape only; `layouts.validate_layout` does the real checking."""
+
+    page = serializers.CharField(max_length=20)
+    background = serializers.CharField(max_length=60)
+    primary = serializers.CharField(max_length=7)
+    accent = serializers.CharField(max_length=7)
+    elements = serializers.ListField(child=serializers.DictField(), max_length=60)
+
+
+class SaveLayoutVersionSerializer(LayoutDataSerializer):
+    note = serializers.CharField(max_length=200, required=False, allow_blank=True, default="")
+
+
+class LayoutPreviewSerializer(LayoutDataSerializer):
+    stress = serializers.BooleanField(required=False, default=False)
+    title = serializers.CharField(max_length=120, required=False, allow_blank=True, default="")
+    wording = serializers.CharField(max_length=600, required=False, allow_blank=True, default="")
+
+
+class DuplicateLayoutSerializer(serializers.Serializer):
+    name = serializers.CharField(max_length=150)
+
+
+class RestoreLayoutVersionSerializer(serializers.Serializer):
+    number = serializers.IntegerField(min_value=1)
