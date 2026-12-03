@@ -6,7 +6,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { Suspense, useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
-import { Loader2 } from "lucide-react";
+import { Eye, EyeOff, Loader2 } from "lucide-react";
 import { z } from "zod";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -30,6 +30,7 @@ function LoginForm() {
   const params = useSearchParams();
   const next = params.get("next") ? safeReturnPath(params.get("next")) : "/portal";
   const [formError, setFormError] = useState<string | null>(null);
+  const [showPassword, setShowPassword] = useState(false);
 
   const {
     register,
@@ -69,98 +70,122 @@ function LoginForm() {
   }
 
   return (
-    <div className="relative grid min-h-dvh place-items-center overflow-hidden px-4 py-10">
-      {/* Ambient brand wash */}
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(60rem_40rem_at_50%_-10%,color-mix(in_oklch,var(--primary)_14%,transparent),transparent)]"
-      />
-      <div className="w-full max-w-[26rem]">
-        <div className="mb-7 flex flex-col items-center gap-3 text-center">
-          <Image src="/mudhotech-logo.png" alt="MudhoTech Solutions" width={144} height={144} className="rounded-xl" priority />
-          <div className="space-y-1">
-            <h1 className="font-heading text-xl font-semibold tracking-tight">
-              MudhoTech Premium School
-            </h1>
-            <p className="text-sm text-muted-foreground">
-              Sign in to your account
-            </p>
+    <div className="grid min-h-dvh lg:grid-cols-[minmax(0,43%)_1fr]">
+      {/* ------------------------------------------------ brand panel */}
+      <aside className="relative hidden overflow-hidden bg-[#0b2344] px-14 py-12 text-white lg:flex lg:flex-col">
+        <div aria-hidden className="pointer-events-none absolute -right-40 -top-56 size-[38rem] rounded-full border-[80px] border-white/[0.06]" />
+        <div className="relative flex items-center gap-3">
+          <Image src="/mudhotech-logo.png" alt="" width={44} height={44} className="rounded-xl bg-white" priority />
+          <div className="leading-tight">
+            <p className="font-semibold">MudhoTech</p>
+            <p className="text-sm text-white/60">Premium School</p>
           </div>
         </div>
+        <div className="relative my-auto max-w-md">
+          <h2 className="text-4xl font-semibold leading-tight tracking-tight">Everything your school runs on, in one place.</h2>
+          <p className="mt-4 text-white/70">Registers, fees, results and messages for staff, parents and learners.</p>
+          <ul className="mt-7 space-y-3 text-sm">
+            {["Take the register in under a minute", "Parents see homework and results the same day", "Every action checked against your role"].map((line) => (
+              <li key={line} className="flex items-center gap-3">
+                <span aria-hidden className="size-2 rounded-full bg-sky-300" />
+                {line}
+              </li>
+            ))}
+          </ul>
+        </div>
+        <p className="relative text-xs text-white/50">© {new Date().getFullYear()} MudhoTech Solutions</p>
+      </aside>
 
-        <div className="rounded-2xl border border-border bg-card p-6 shadow-lg sm:p-7">
-          <form
-            method="post"
-            onSubmit={handleSubmit(onSubmit)}
-            noValidate
-            className="space-y-4"
-          >
+      {/* ------------------------------------------------ form */}
+      <main className="grid place-items-center bg-muted/40 px-4 py-10 sm:px-8">
+        <div className="w-full max-w-[24rem]">
+          <div className="mb-8 flex items-center gap-3 lg:hidden">
+            <Image src="/mudhotech-logo.png" alt="" width={44} height={44} className="rounded-xl" priority />
+            <div className="leading-tight">
+              <p className="font-semibold">MudhoTech</p>
+              <p className="text-sm text-muted-foreground">Premium School</p>
+            </div>
+          </div>
+
+          <h1 className="text-[28px] font-semibold tracking-tight">Welcome back</h1>
+          <p className="mt-2 text-sm text-muted-foreground">Sign in with the username your school gave you.</p>
+
+          <form method="post" onSubmit={handleSubmit(onSubmit)} noValidate className="mt-7 space-y-4">
             {formError ? (
               <Alert variant="destructive">
                 <AlertDescription>{formError}</AlertDescription>
               </Alert>
             ) : null}
 
-          <div className="space-y-2">
-            <Label htmlFor="username">Username</Label>
-            <Input
-              id="username"
-              autoComplete="username"
-              autoFocus
-              aria-invalid={!!errors.username}
-              aria-describedby={errors.username ? "username-error" : undefined}
-              {...register("username")}
-            />
-            {errors.username ? (
-              <p id="username-error" className="text-sm text-destructive">
-                {errors.username.message}
-              </p>
-            ) : null}
-          </div>
+            <div className="space-y-2">
+              <Label htmlFor="username">Username</Label>
+              <Input
+                id="username"
+                autoComplete="username"
+                autoFocus
+                placeholder="e.g. tmoyo or LADM00045"
+                className="h-11 bg-card"
+                aria-invalid={!!errors.username}
+                aria-describedby={errors.username ? "username-error" : undefined}
+                {...register("username")}
+              />
+              {errors.username ? (
+                <p id="username-error" className="text-sm text-destructive">
+                  {errors.username.message}
+                </p>
+              ) : null}
+            </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="password">Password</Label>
-            <Input
-              id="password"
-              type="password"
-              autoComplete="current-password"
-              aria-invalid={!!errors.password}
-              aria-describedby={errors.password ? "password-error" : undefined}
-              {...register("password")}
-            />
-            {errors.password ? (
-              <p id="password-error" className="text-sm text-destructive">
-                {errors.password.message}
-              </p>
-            ) : null}
-          </div>
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-3">
+                <Label htmlFor="password">Password</Label>
+                <Link href="/forgot-password" className="text-sm font-medium text-primary underline-offset-4 hover:underline">
+                  Forgot password?
+                </Link>
+              </div>
+              <div className="relative">
+                <Input
+                  id="password"
+                  type={showPassword ? "text" : "password"}
+                  autoComplete="current-password"
+                  className="h-11 bg-card pe-11"
+                  aria-invalid={!!errors.password}
+                  aria-describedby={errors.password ? "password-error" : undefined}
+                  {...register("password")}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  aria-pressed={showPassword}
+                  className="absolute inset-y-0 end-0 grid w-11 place-items-center rounded-e-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {showPassword ? <EyeOff className="size-4" aria-hidden /> : <Eye className="size-4" aria-hidden />}
+                </button>
+              </div>
+              {errors.password ? (
+                <p id="password-error" className="text-sm text-destructive">
+                  {errors.password.message}
+                </p>
+              ) : null}
+            </div>
 
-            <Button
-              type="submit"
-              className="mt-1 h-9 w-full"
-              disabled={isSubmitting}
-            >
+            <Button type="submit" className="mt-2 h-11 w-full" disabled={isSubmitting}>
               {isSubmitting ? (
                 <>
-                  <Loader2 className="size-4 animate-spin" aria-hidden /> Signing
-                  in…
+                  <Loader2 className="size-4 animate-spin" aria-hidden /> Signing in…
                 </>
               ) : (
                 "Sign in"
               )}
             </Button>
           </form>
-        </div>
 
-        <p className="mt-5 text-center text-sm text-muted-foreground">
-          <Link
-            href="/forgot-password"
-            className="font-medium text-foreground/70 underline-offset-4 transition-colors hover:text-primary hover:underline"
-          >
-            Forgot your password?
-          </Link>
-        </p>
-      </div>
+          <p className="mt-5 rounded-xl bg-primary/10 px-4 py-3 text-sm text-foreground/80">
+            Parent or learner? Your login is printed on the admission letter. Ask the school office if you can’t find it.
+          </p>
+        </div>
+      </main>
     </div>
   );
 }
