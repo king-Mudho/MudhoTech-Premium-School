@@ -28,8 +28,10 @@ from apps.payroll.models import (
     LeaveAllocation,
     LeaveRequest,
     LeaveStatus,
+    LeaveType,
 )
 from apps.payroll.services.payroll_service import PayrollError
+from apps.staff.models import StaffProfile
 
 
 def working_days_between(start_date, end_date) -> Decimal:
@@ -107,12 +109,25 @@ def request_leave(
 ) -> LeaveRequest:
     if end_date < start_date:
         raise PayrollError("dates_reversed", "Leave ends before it starts.")
+    if end_date.year != start_date.year:
+        raise PayrollError("leave_crosses_year", "Submit separate requests for each calendar year so entitlement is charged to the correct year.")
 
     days = Decimal(days) if days is not None else working_days_between(start_date, end_date)
     if days <= ZERO:
         raise PayrollError(
             "no_working_days", "That range contains no working days."
         )
+    if days < Decimal("0.5"):
+        raise PayrollError("invalid_days", "A leave request must be for at least half a day.")
+
+    # Serialize requests and decisions for this employee, including requests
+    # of different leave types whose dates may overlap.
+    staff = StaffProfile.all_objects.select_for_update().get(pk=staff.pk)
+    leave_type = LeaveType.objects.select_for_update().get(pk=leave_type.pk)
+    if not staff.is_active or staff.deleted_at is not None:
+        raise PayrollError("staff_inactive", "Leave cannot be requested for inactive staff.")
+    if not leave_type.is_active:
+        raise PayrollError("leave_type_inactive", "This leave type is not active.")
 
     # BR-LVE-003. Legacy allowed a person to be on two kinds of leave at once,
     # which made any balance meaningless.
@@ -156,6 +171,9 @@ def decide(*, leave_request, approve, note="", user=None) -> LeaveRequest:
     BR-LVE-004/005. The decision and the decider are both recorded — legacy kept
     `applied_by varchar(200)` and nothing at all about who approved.
     """
+    staff = StaffProfile.all_objects.select_for_update().get(pk=leave_request.staff_id)
+    leave_request = LeaveRequest.objects.select_for_update().select_related("staff", "leave_type").get(pk=leave_request.pk)
+    LeaveType.objects.select_for_update().get(pk=leave_request.leave_type_id)
     if leave_request.status != LeaveStatus.PENDING:
         raise PayrollError(
             "already_decided",
@@ -163,6 +181,8 @@ def decide(*, leave_request, approve, note="", user=None) -> LeaveRequest:
         )
 
     if approve:
+        if not staff.is_active or staff.deleted_at is not None:
+            raise PayrollError("staff_inactive", "Leave cannot be approved for inactive staff.")
         remaining = balance(
             leave_request.staff, leave_request.leave_type, leave_request.start_date.year
         )["remaining"]
@@ -193,6 +213,8 @@ def cancel(*, leave_request, user=None) -> LeaveRequest:
     Cancel a request. Refused once the leave has started — cancelling leave
     somebody has already taken would silently restore entitlement they used.
     """
+    StaffProfile.all_objects.select_for_update().get(pk=leave_request.staff_id)
+    leave_request = LeaveRequest.objects.select_for_update().get(pk=leave_request.pk)
     if leave_request.status == LeaveStatus.CANCELLED:
         return leave_request
     if leave_request.status == LeaveStatus.REJECTED:

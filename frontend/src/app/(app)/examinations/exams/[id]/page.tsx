@@ -30,6 +30,7 @@ import { CreatePaperDialog } from "@/features/examinations/create-paper-dialog";
 import { MarksEntry } from "@/features/examinations/marks-entry";
 import { useAuth } from "@/providers/auth-provider";
 import { academicsService } from "@/services/academics";
+import { ApiError } from "@/services/client";
 import { examinationsService } from "@/services/examinations";
 
 export default function ExamDetailPage() {
@@ -149,7 +150,7 @@ export default function ExamDetailPage() {
                   </SelectContent>
                 </Select>
               </div>
-              {classSection ? (
+              {classSection && results.isSuccess ? (
                 <Button variant="outline" asChild>
                   <a
                     href={examinationsService.classResultsCsvUrl(
@@ -172,7 +173,9 @@ export default function ExamDetailPage() {
               <TableSkeleton rows={5} columns={6} />
             ) : results.isError ? (
               <ErrorState
-                message="Could not load results."
+                message={results.error instanceof ApiError && results.error.isForbidden
+                  ? "Full class results are available to the assigned class teacher or an exam approver."
+                  : "Could not load results."}
                 onRetry={() => results.refetch()}
               />
             ) : (

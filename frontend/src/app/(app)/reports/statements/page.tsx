@@ -10,12 +10,13 @@
  */
 
 import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle, CheckCircle2, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Printer, XCircle } from "lucide-react";
 import { useState } from "react";
 
 import { PageHeader } from "@/components/layout/page-header";
 import { ErrorState, TableSkeleton } from "@/components/shared/states";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -28,14 +29,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { reportingService } from "@/services/reporting";
-
-function money(value: unknown) {
-  const n = Number(value ?? 0);
-  return n.toLocaleString(undefined, {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
-}
+import { formatDecimal as money } from "@/lib/format-decimal.mjs";
 
 interface Row {
   code: string;
@@ -104,7 +98,7 @@ export default function StatementPackPage() {
     <>
       <PageHeader
         title="Financial Statements"
-        description="All four statements for one period, and the checks that tie them together."
+        description="Income statement, balance sheet and reconciliation checks for a selected period."
         crumbs={[{ label: "Reports" }, { label: "Financial Statements" }]}
       />
 
@@ -130,6 +124,7 @@ export default function StatementPackPage() {
               onChange={(event) => setDateTo(event.target.value)}
             />
           </div>
+          <Button variant="outline" disabled={!data || pack.isFetching} onClick={() => window.print()}><Printer className="size-4" aria-hidden /> Print statements</Button>
         </CardContent>
       </Card>
 
@@ -141,7 +136,8 @@ export default function StatementPackPage() {
           onRetry={() => pack.refetch()}
         />
       ) : data ? (
-        <div className="space-y-6">
+        <div className="print-region space-y-6">
+          <div className="hidden print:block"><h1 className="text-xl font-semibold">Financial statements</h1><p>Period: {dateFrom} to {dateTo}</p><p>Amounts in the school&apos;s base currency.</p></div>
           <Card className={data.consistent ? "" : "border-destructive/60"}>
             <CardHeader className="flex-row items-center gap-2 space-y-0">
               {data.consistent ? (

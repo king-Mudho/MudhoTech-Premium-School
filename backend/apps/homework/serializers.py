@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from apps.downloads.services.download_service import DownloadError, validate_upload
 
 from .models import EvaluationStatus, Homework, HomeworkEvaluation
 
@@ -39,8 +40,16 @@ class HomeworkSerializer(serializers.ModelSerializer):
             "evaluated_count",
         )
 
-    def get_evaluated_count(self, obj):
+    def get_evaluated_count(self, obj) -> int:
         return obj.evaluations.count()
+
+    def validate_attachment(self, value):
+        if value:
+            try:
+                validate_upload(filename=value.name, size_bytes=value.size)
+            except DownloadError as exc:
+                raise serializers.ValidationError(exc.message) from exc
+        return value
 
     def validate(self, attrs):
         assigned_on = attrs.get("assigned_on") or getattr(

@@ -1,4 +1,6 @@
 from rest_framework import serializers
+from django.contrib.auth.password_validation import validate_password
+from django.utils import timezone
 
 from .models import (
     Enrolment,
@@ -9,6 +11,14 @@ from .models import (
     LearnerDocument,
     LearnerGuardian,
 )
+
+
+class PortalLoginSerializer(serializers.Serializer):
+    temporary_password = serializers.CharField(write_only=True, trim_whitespace=False, max_length=128)
+
+    def validate_temporary_password(self, value):
+        validate_password(value)
+        return value
 
 
 class LearnerCategorySerializer(serializers.ModelSerializer):
@@ -45,13 +55,17 @@ class GuardianSerializer(serializers.ModelSerializer):
             "learner_count",
         )
 
-    def get_username(self, obj):
+    def get_username(self, obj) -> str | None:
         return obj.user.username if obj.user_id else None
 
 
 class LearnerGuardianSerializer(serializers.ModelSerializer):
     guardian_name = serializers.CharField(source="guardian.full_name", read_only=True)
     guardian_phone = serializers.CharField(source="guardian.phone", read_only=True)
+    guardian_username = serializers.SerializerMethodField()
+
+    def get_guardian_username(self, obj) -> str | None:
+        return obj.guardian.user.username if obj.guardian.user_id else None
 
     class Meta:
         model = LearnerGuardian
@@ -61,6 +75,7 @@ class LearnerGuardianSerializer(serializers.ModelSerializer):
             "guardian",
             "guardian_name",
             "guardian_phone",
+            "guardian_username",
             "relationship",
             "is_primary",
         )
@@ -131,7 +146,7 @@ class LearnerListSerializer(serializers.ModelSerializer):
             "current_class",
         )
 
-    def get_current_class(self, obj):
+    def get_current_class(self, obj) -> str | None:
         # Prefetched by the viewset (`_current_enrolments`) to avoid an N+1.
         enrolments = getattr(obj, "_current_enrolments", None)
         if enrolments:
@@ -140,7 +155,14 @@ class LearnerListSerializer(serializers.ModelSerializer):
         return str(enrolment.class_section) if enrolment else None
 
 
-class LearnerDetailSerializer(serializers.ModelSerializer):
+class LearnerDateValidationMixin:
+    def validate_date_of_birth(self, value):
+        if value and value > timezone.localdate():
+            raise serializers.ValidationError("Date of birth cannot be in the future.")
+        return value
+
+
+class LearnerDetailSerializer(LearnerDateValidationMixin, serializers.ModelSerializer):
     full_name = serializers.CharField(read_only=True)
     #: Null when the learner has no portal login — not every learner gets one.
     username = serializers.SerializerMethodField()
@@ -154,10 +176,16 @@ class LearnerDetailSerializer(serializers.ModelSerializer):
             "id",
             "admission_no",
             "first_name",
+            "middle_name",
             "last_name",
             "full_name",
             "date_of_birth",
             "gender",
+            "nationality",
+            "country_of_birth",
+            "place_of_birth",
+            "home_language",
+            "other_languages",
             "admitted_on",
             "category",
             "house",
@@ -179,11 +207,11 @@ class LearnerDetailSerializer(serializers.ModelSerializer):
         )
         read_only_fields = ("deactivated_on",)
 
-    def get_username(self, obj):
+    def get_username(self, obj) -> str | None:
         return obj.user.username if obj.user_id else None
 
 
-class LearnerCreateSerializer(serializers.ModelSerializer):
+class LearnerCreateSerializer(LearnerDateValidationMixin, serializers.ModelSerializer):
     """
     BR-LRN-001: `admission_no` is optional — omit it and the sequence allocates
     one. Legacy required the user to type it and validated uniqueness only in
@@ -192,6 +220,8 @@ class LearnerCreateSerializer(serializers.ModelSerializer):
 
     admission_no = serializers.CharField(required=False, allow_blank=True)
     create_login = serializers.BooleanField(default=True, write_only=True)
+    date_of_birth = serializers.DateField(required=True, allow_null=False)
+    nationality = serializers.CharField(required=True, allow_blank=False, max_length=100, trim_whitespace=True)
 
     class Meta:
         model = Learner
@@ -199,9 +229,15 @@ class LearnerCreateSerializer(serializers.ModelSerializer):
             "id",
             "admission_no",
             "first_name",
+            "middle_name",
             "last_name",
             "date_of_birth",
             "gender",
+            "nationality",
+            "country_of_birth",
+            "place_of_birth",
+            "home_language",
+            "other_languages",
             "admitted_on",
             "category",
             "house",

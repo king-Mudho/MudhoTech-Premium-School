@@ -87,6 +87,30 @@ def test_fetching_a_shared_file(learner_client, public_file):
     assert DownloadAccess.objects.filter(download=public_file).count() == 1
 
 
+def test_download_metadata_links_to_permission_checked_fetch(learner_client, public_file):
+    response = learner_client.get(f"{BASE}/files/{public_file.pk}/")
+    assert response.status_code == 200
+    assert response.json()["file"].endswith(f"{BASE}/files/{public_file.pk}/fetch/")
+    assert "/media/" not in response.json()["file"]
+
+
+@pytest.mark.parametrize("error,expected_status,code", [
+    (FileNotFoundError("missing"), 404, "file_missing"),
+    (OSError("storage offline"), 503, "storage_unavailable"),
+])
+def test_unavailable_file_does_not_record_a_download(learner_client, public_file, monkeypatch, error, expected_status, code):
+    def fail_open(*args, **kwargs):
+        raise error
+
+    monkeypatch.setattr(public_file.file.storage, "open", fail_open)
+    response = learner_client.get(f"{BASE}/files/{public_file.pk}/fetch/")
+    assert response.status_code == expected_status
+    assert response.json()["error"]["code"] == code
+    public_file.refresh_from_db()
+    assert public_file.download_count == 0
+    assert not DownloadAccess.objects.filter(download=public_file).exists()
+
+
 def test_fetching_a_file_not_shared_with_you(learner_client, teacher_file):
     """★ The headline fix: the guard is on the file, not only on the list."""
     response = learner_client.get(f"{BASE}/files/{teacher_file.pk}/fetch/")

@@ -1,6 +1,23 @@
 /** Every monetary value is a decimal STRING. Never parse it into a number. */
 export type Money = string;
 
+export interface PaynowReviewItem {
+  reference: string;
+  learner: string;
+  admission_no: string;
+  amount: Money;
+  currency: string;
+  status: string;
+  receipt: string | null;
+  requires_review: boolean;
+  review_reason?: "adverse_status" | "receipt_pending" | "provider_outcome_unknown" | "not_started";
+  initiation_state?: string;
+  initiation_started_at?: string | null;
+  last_review_status: string | null;
+  last_review_at: string | null;
+  last_provider_reference: string | null;
+}
+
 export type InvoiceStatus =
   | "draft"
   | "issued"
@@ -102,6 +119,7 @@ export interface Invoice {
 
 export interface PaymentAllocation {
   id: number;
+  revision: number;
   payment: number;
   invoice: number;
   invoice_number: string;
@@ -128,6 +146,23 @@ export interface Payment {
   unallocated: Money;
 }
 
+export interface Receipt {
+  number: string;
+  learner: string;
+  admission_no: string;
+  received_on: string;
+  amount: Money;
+  tender_currency: string | null;
+  tender_amount: Money | null;
+  rate_applied: string | null;
+  method: string;
+  reference: string;
+  received_by: string | null;
+  allocations: { invoice: string; term: string; amount: Money }[];
+  allocated: Money;
+  unallocated: Money;
+}
+
 export interface OutstandingRow {
   invoice: number;
   number: string;
@@ -139,6 +174,33 @@ export interface OutstandingRow {
   paid: Money;
   balance: Money;
   due_on: string | null;
+}
+
+export interface ReceiptException {
+  id: number;
+  number: string;
+  learner: string;
+  admission_no: string;
+  received_on: string;
+  amount: Money;
+  allocated_total: Money;
+  deleted_at: string | null;
+  reasons: string[];
+}
+
+export interface AllocationHistoryItem {
+  id: number;
+  allocation_id: number;
+  receipt: string;
+  invoice: string;
+  learner: string;
+  admission_no: string;
+  action: "created" | "changed" | "reversed";
+  amount_before: Money | null;
+  amount_after: Money | null;
+  reason: string;
+  actor: string | null;
+  occurred_at: string;
 }
 
 export interface StatementRow {

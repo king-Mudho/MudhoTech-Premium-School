@@ -49,6 +49,26 @@ class MedicalAlertSerializer(serializers.ModelSerializer):
         # Withdrawing is what sets these; they are not edited in place.
         read_only_fields = ("is_active", "ends_on")
 
+    def validate(self, attrs):
+        instance = self.instance
+        if instance is None:
+            return attrs
+        kind = attrs.get("kind", instance.kind)
+        allergy = attrs.get("allergy_type", instance.allergy_type)
+        severity = attrs.get("severity", instance.severity)
+        action = attrs.get("action_required", instance.action_required)
+        starts = attrs.get("starts_on", instance.starts_on)
+        learner = attrs.get("learner", instance.learner)
+        if kind == "allergy" and allergy is None:
+            raise serializers.ValidationError({"allergy_type": "An allergy alert must name the allergy."})
+        if severity in ("severe", "life_threatening") and not action.strip():
+            raise serializers.ValidationError({"action_required": "A severe alert must say what to do."})
+        if starts and instance.ends_on and starts > instance.ends_on:
+            raise serializers.ValidationError({"starts_on": "An alert cannot start after it ends."})
+        if learner.pk != instance.learner_id and instance.records.exclude(learner=learner).exists():
+            raise serializers.ValidationError({"learner": "This alert has clinical records for another learner."})
+        return attrs
+
 
 class RaiseAlertSerializer(serializers.Serializer):
     learner = serializers.IntegerField()
@@ -93,6 +113,20 @@ class MedicalRecordSerializer(serializers.ModelSerializer):
             "practitioner_name", "alert", "recorded_on", "condition", "duration",
             "symptoms", "treatment", "outcome", "follow_up_on", "reported_by",
         )
+
+    def validate(self, attrs):
+        instance = self.instance
+        if instance is None:
+            return attrs
+        learner = attrs.get("learner", instance.learner)
+        alert = attrs.get("alert", instance.alert)
+        recorded_on = attrs.get("recorded_on", instance.recorded_on)
+        follow_up_on = attrs.get("follow_up_on", instance.follow_up_on)
+        if alert is not None and alert.learner_id != learner.pk:
+            raise serializers.ValidationError({"alert": "The alert belongs to a different learner."})
+        if follow_up_on and follow_up_on < recorded_on:
+            raise serializers.ValidationError({"follow_up_on": "A follow-up cannot be before the consultation."})
+        return attrs
 
 
 class RecordConsultationSerializer(serializers.Serializer):

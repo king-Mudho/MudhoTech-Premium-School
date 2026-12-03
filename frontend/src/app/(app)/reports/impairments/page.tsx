@@ -41,13 +41,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ApiError } from "@/services/client";
 import { fixedAssetsService } from "@/services/fixedassets";
 import { reportingService } from "@/services/reporting";
-
-function money(value: string) {
-  return Number(value).toLocaleString(undefined, {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
-}
+import { formatDecimal as money } from "@/lib/format-decimal.mjs";
 
 function message(error: unknown, fallback: string) {
   return error instanceof ApiError ? error.message : fallback;

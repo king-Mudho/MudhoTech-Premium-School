@@ -86,7 +86,9 @@ export function MarksEntry({ paperId }: { paperId: number }) {
   if (sheet.isError) {
     return (
       <ErrorState
-        message="Could not load the marks sheet."
+        message={sheet.error instanceof ApiError && sheet.error.isForbidden
+          ? "You are not assigned to this paper. Ask an administrator to check your subject allocation."
+          : "Could not load the marks sheet."}
         onRetry={() => sheet.refetch()}
       />
     );

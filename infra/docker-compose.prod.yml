@@ -27,6 +27,9 @@ x-backend: &backend
     DJANGO_SETTINGS_MODULE: config.settings.production
   volumes:
     - media:/app/media
+    # Private uploads must survive container replacement and be shared by API,
+    # workers and backup jobs. The image creates this directory for uid 10001.
+    - private_uploads:/home/school/.mudhotech
     - backups:/backups
   depends_on:
     postgres: {condition: service_healthy}
@@ -104,6 +107,7 @@ volumes:
   postgres_data:
   redis_data:
   media:
+  private_uploads:
   # Backups live on a named volume so they survive `docker compose down`, but a
   # volume on the same host as the database is not a backup. Copy them off, and
   # run `restore_drill` against the copy — see docs/PRODUCTION.md.

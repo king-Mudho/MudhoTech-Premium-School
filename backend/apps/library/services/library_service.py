@@ -68,8 +68,12 @@ def issue_book(*, book, member, issued_on=None, due_on=None, user=None) -> Loan:
 
     if due_on < issued_on:
         raise LibraryError("due_before_issue", "A book cannot fall due before it is lent.")
-    if not book.is_active:
-        raise LibraryError("book_inactive", f"{book.title} is not in circulation.")
+    # A member can borrow different titles concurrently, so locking only the
+    # book would allow their borrowing limit to be exceeded.
+    member = LibraryMember.objects.select_for_update().get(pk=member.pk)
+    locked = Book.objects.select_for_update().filter(pk=book.pk).first()
+    if locked is None or not locked.is_active:
+        raise LibraryError("book_inactive", "This book is no longer in circulation.")
     if member.status != MemberStatus.ACTIVE:
         raise LibraryError(
             "member_not_active",
@@ -77,7 +81,6 @@ def issue_book(*, book, member, issued_on=None, due_on=None, user=None) -> Loan:
         )
 
     # BR-LIB-006. Lock the book so two librarians cannot both lend the last copy.
-    locked = Book.objects.select_for_update().get(pk=book.pk)
     if copies_available(locked) <= 0:
         raise LibraryError(
             "no_copies_available",
@@ -145,6 +148,7 @@ def return_book(*, loan, returned_on=None, waive_fine=False, note="", user=None)
     ★ `returned_on` is written to its **own** field. `due_on` is untouched, so
     "was this late, and by how much?" stays answerable forever.
     """
+    loan = Loan.objects.select_for_update().get(pk=loan.pk)
     if loan.returned_on is not None:
         # BR-LIB-008
         raise LibraryError(
@@ -181,6 +185,7 @@ def renew_loan(*, loan, user=None) -> Loan:
     Refused once it is overdue: renewing a late book would quietly erase the
     lateness, which is the same class of mistake as overwriting the due date.
     """
+    loan = Loan.objects.select_for_update().get(pk=loan.pk)
     settings = LibrarySettings.load()
 
     if loan.returned_on is not None:
@@ -212,12 +217,20 @@ def mark_lost(*, loan, user=None) -> Loan:
     The loan closes — otherwise the copy would count as out forever and the
     title's availability would be permanently understated.
     """
+    loan = Loan.objects.select_for_update().get(pk=loan.pk)
     if loan.returned_on is not None:
         raise LibraryError("already_returned", "That loan is closed.")
 
+    book = Book.objects.select_for_update().get(pk=loan.book_id)
+    if book.total_copies < 1:
+        raise LibraryError("invalid_stock", "The recorded copy count must be reconciled before writing off this loss.")
+    book.total_copies -= 1
+    book.updated_by = user
+    book.save(update_fields=["total_copies", "updated_by", "updated_at"])
+
     loan.is_lost = True
     loan.returned_on = timezone.localdate()
-    loan.fine = _q(loan.book.unit_cost)
+    loan.fine = _q(book.unit_cost)
     loan.received_by = user
     loan.updated_by = user
     loan.save(

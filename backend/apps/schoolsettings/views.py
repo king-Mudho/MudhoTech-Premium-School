@@ -3,6 +3,7 @@ from drf_spectacular.utils import extend_schema
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
 from apps.core.exceptions import build_error
@@ -203,8 +204,7 @@ class CurrentContextView(APIView):
     it is served explicitly and passed as a real parameter.
     """
 
-    permission_classes = [HasModulePermission]
-    permission_module = "administration.academic_year"
+    permission_classes = [IsAuthenticated]
 
     @extend_schema(summary="Current academic year and term", responses={200: dict})
     def get(self, request):
@@ -212,6 +212,7 @@ class CurrentContextView(APIView):
         term = AcademicTerm.objects.select_related("year").filter(is_current=True).first()
         return Response(
             {
+                "school_name": School.load().name,
                 "academic_year": AcademicYearSerializer(year).data if year else None,
                 "academic_term": AcademicTermSerializer(term).data if term else None,
             },

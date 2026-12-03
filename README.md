@@ -68,6 +68,10 @@ npm run dev                   # http://localhost:3000
 | Health check | http://localhost:8000/api/v1/health/ |
 | Django admin | http://localhost:8000/admin/ |
 
+The signed-in workspace includes a knowledge assistant. It starts in built-in
+guide mode; see [docs/KNOWLEDGE_ASSISTANT.md](docs/KNOWLEDGE_ASSISTANT.md) for
+optional AI configuration and the information sent to the provider.
+
 > Use `localhost` for both, not `127.0.0.1` for one. The session cookie is
 > `SameSite=Lax`; `localhost` and `127.0.0.1` are different sites, so mixing
 > them means the browser drops the session immediately after login.
@@ -76,8 +80,13 @@ npm run dev                   # http://localhost:3000
 
 ```bash
 cd backend && ./.venv/Scripts/python.exe -m pytest
-cd frontend && npx tsc --noEmit && npx eslint src && npm run build
+cd frontend && npm test && npx tsc --noEmit && npx eslint src && npm run build
 ```
+
+The repository includes a test-only GitHub Actions workflow in
+`.github/workflows/ci.yml`. It uses an isolated PostgreSQL container with
+generated temporary credentials; it does not deploy the application. Its first
+hosted run has not yet been verified.
 
 ## Non-negotiables
 

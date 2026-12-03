@@ -8,12 +8,15 @@
  * discount line against the invoice rather than editing its amount.
  */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { flushSync } from "react-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { MoreHorizontal } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import { MoneyDisplay } from "@/components/shared/money";
+import { PrintDocumentHeader } from "@/components/shared/print-document-header";
 import {
   Dialog,
   DialogContent,
@@ -55,6 +58,12 @@ export function InvoiceActions({ invoice }: { invoice: Invoice }) {
   const [discountOpen, setDiscountOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [discount, setDiscount] = useState("");
+  const [printing, setPrinting] = useState(false);
+  useEffect(() => {
+    const clear = () => setPrinting(false);
+    window.addEventListener("afterprint", clear);
+    return () => window.removeEventListener("afterprint", clear);
+  }, []);
 
   const discounts = useQuery({
     queryKey: ["billing", "discounts"],
@@ -86,7 +95,6 @@ export function InvoiceActions({ invoice }: { invoice: Invoice }) {
   });
 
   const terminal = invoice.status === "cancelled" || invoice.status === "paid";
-  if (!canDiscount && !canCancel) return null;
 
   return (
     <>
@@ -97,6 +105,10 @@ export function InvoiceActions({ invoice }: { invoice: Invoice }) {
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
+          <DropdownMenuItem onSelect={() => { flushSync(() => setPrinting(true)); window.print(); }}>
+            Print invoice
+          </DropdownMenuItem>
+          {canDiscount || canCancel ? <DropdownMenuSeparator /> : null}
           {canDiscount ? (
             <DropdownMenuItem
               disabled={terminal}
@@ -117,6 +129,24 @@ export function InvoiceActions({ invoice }: { invoice: Invoice }) {
           ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
+
+      {printing ? (
+        <article className="print-region hidden bg-white p-8 text-black print:block">
+          <PrintDocumentHeader eyebrow="School fees" title="Invoice" number={invoice.number} />
+          <div className="my-6 grid grid-cols-2 gap-6 text-sm">
+            <div><p className="text-xs font-bold uppercase tracking-wider text-slate-500">Learner</p><p className="mt-1 font-semibold">{invoice.learner_name}</p><p>Admission: {invoice.admission_no}</p><p>Class: {invoice.class_section_label} · Term: {invoice.term_name}</p></div>
+            <div><p className="text-xs font-bold uppercase tracking-wider text-slate-500">Invoice details</p><p className="mt-1">Status: {invoice.status.replace("_", " ")}</p><p>Issued: {invoice.issued_on}</p><p>Due: {invoice.due_on ?? "—"}</p></div>
+          </div>
+          <p className="mb-2 text-sm">Amounts in the school&apos;s base currency.</p>
+          <table className="w-full text-sm"><thead><tr className="border-b-2 border-slate-300 text-left"><th className="py-2">Description</th><th className="py-2 text-right">Amount</th></tr></thead><tbody>
+            {invoice.lines.map((line) => <tr key={line.id} className="border-b"><td className="py-2">{line.description || line.fee_type_name}</td><td className="py-2 text-right"><MoneyDisplay amount={line.amount} currency="" /></td></tr>)}
+          </tbody></table>
+          <dl className="ml-auto mt-6 max-w-xs space-y-2 text-sm">
+            {([["Subtotal", invoice.subtotal], ["Discount", invoice.discount_total], ["Total", invoice.total], ["Paid", invoice.amount_paid], ["Balance", invoice.balance]] as const).map(([label, amount]) => <div key={label} className={`flex justify-between gap-4 ${label === "Balance" ? "border-t-2 border-[#0466c1] pt-2 text-base font-bold" : ""}`}><dt>{label}</dt><dd><MoneyDisplay amount={amount} currency="" /></dd></div>)}
+          </dl>
+          {invoice.note ? <p className="mt-6 whitespace-pre-wrap text-sm">{invoice.note}</p> : null}
+        </article>
+      ) : null}
 
       <Dialog open={discountOpen} onOpenChange={setDiscountOpen}>
         <DialogContent>

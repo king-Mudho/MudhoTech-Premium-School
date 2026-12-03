@@ -232,7 +232,8 @@ def reset_password(*, user, password, actor=None, request=None) -> User:
     """
     _check_password(password)
     user.set_password(password)
-    _clear_lockout(user, extra_fields=["password"])
+    user.must_change_password = True
+    _clear_lockout(user, extra_fields=["password", "must_change_password"])
     audit_service.record(
         action=AuditAction.PASSWORD_RESET,
         actor=actor,

@@ -153,6 +153,34 @@ def create_guardian(*, first_name, last_name, create_login=False, user=None, **e
 
 
 @transaction.atomic
+def provision_portal_login(*, person, password, actor, request=None):
+    """Create a linked login exactly once, with an administrator-set temporary password."""
+    from apps.accounts.models import AuditAction, Role
+    from apps.accounts.services import audit_service
+
+    model = type(person)
+    person = model.objects.select_for_update().get(pk=person.pk)
+    if not person.is_active:
+        raise AdmissionError("inactive_person", "An inactive record cannot receive a portal login.")
+    if person.user_id:
+        raise AdmissionError("login_exists", "This person already has a portal login. Reset it in User Accounts if needed.")
+    user_type = UserType.LEARNER if isinstance(person, Learner) else UserType.GUARDIAN
+    if not Role.objects.filter(code=user_type, is_active=True).exists():
+        raise AdmissionError("role_unavailable", "The required portal role is not configured or is inactive.")
+    username = f"L{person.admission_no}" if user_type == UserType.LEARNER else f"G{person.pk}"
+    account = _provision_login(username=username, user_type=user_type, first_name=person.first_name, last_name=person.last_name)
+    account.set_password(password)
+    account.must_change_password = True
+    account.save(update_fields=["password", "must_change_password"])
+    person.user = account
+    person.updated_by = actor
+    person.save(update_fields=["user", "updated_by", "updated_at"])
+    audit_service.record(action=AuditAction.USER_CREATED, actor=actor, target=account,
+                         summary=f"Created {account.username} as a linked {user_type} portal account.", request=request)
+    return account
+
+
+@transaction.atomic
 def link_guardian(*, learner, guardian, relationship="guardian", is_primary=False, user=None):
     """
     BR-LRN-012: only one primary guardian per learner. Promoting a new primary

@@ -9,8 +9,9 @@
  */
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, Undo2 } from "lucide-react";
-import { useState } from "react";
+import { Download, Printer, Undo2 } from "lucide-react";
+import { useEffect, useState } from "react";
+import { flushSync } from "react-dom";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/layout/page-header";
@@ -38,8 +39,9 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { certificatesService } from "@/services/certificates";
+import { PrintIssuedDocument } from "@/features/certificates/print-issued-document";
 import { ApiError } from "@/services/client";
-import { DOCUMENT_KINDS } from "@/types/certificates";
+import { DOCUMENT_KINDS, type IssuedDocument } from "@/types/certificates";
 
 function message(error: unknown, fallback: string) {
   return error instanceof ApiError ? error.message : fallback;
@@ -53,6 +55,24 @@ export default function IssueRegisterPage() {
   const [dateTo, setDateTo] = useState("");
   const [validOnly, setValidOnly] = useState(false);
   const [reason, setReason] = useState("");
+  const [printDocument, setPrintDocument] = useState<IssuedDocument | null>(null);
+  useEffect(() => {
+    const clear = () => setPrintDocument(null);
+    window.addEventListener("afterprint", clear);
+    return () => window.removeEventListener("afterprint", clear);
+  }, []);
+
+  async function print(id: number) {
+    try {
+      const document = await certificatesService.getIssued(id);
+      if (!document.is_valid) { toast.error("Only current, valid documents can be printed."); return; }
+      if (!document.rendered_body) { toast.error("This older document has no saved print details."); return; }
+      flushSync(() => setPrintDocument(document));
+      window.print();
+    } catch (error) {
+      toast.error(message(error, "Could not load that document for printing."));
+    }
+  }
 
   const filters = {
     kind: kind === "all" ? undefined : kind,
@@ -259,6 +279,10 @@ export default function IssueRegisterPage() {
                       </TableCell>
                       <TableCell>
                         {row.is_valid ? (
+                          <div className="flex items-center gap-1">
+                          <PermissionGate module="certificates.issue" action="view">
+                            <Button variant="ghost" size="icon" aria-label={`Print ${row.serial}`} onClick={() => print(row.document)}><Printer className="size-4" aria-hidden /></Button>
+                          </PermissionGate>
                           <PermissionGate
                             module="certificates.issue"
                             action="approve"
@@ -273,6 +297,7 @@ export default function IssueRegisterPage() {
                               <Undo2 className="size-4" aria-hidden />
                             </Button>
                           </PermissionGate>
+                          </div>
                         ) : null}
                       </TableCell>
                     </TableRow>
@@ -301,6 +326,7 @@ export default function IssueRegisterPage() {
           </PermissionGate>
         </CardContent>
       </Card>
+      {printDocument ? <PrintIssuedDocument document={printDocument} /> : null}
     </>
   );
 }

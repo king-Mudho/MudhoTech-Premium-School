@@ -32,10 +32,14 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { learnersService } from "@/services/learners";
+import { ProvisionPortalLogin } from "@/features/learners/provision-portal-login";
+import { EditGuardian } from "@/features/learners/edit-guardian";
+import { useAuth } from "@/providers/auth-provider";
 
 export default function GuardiansPage() {
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
+  const { can } = useAuth();
 
   const guardians = useQuery({
     queryKey: ["learners", "guardians", search, page],
@@ -87,7 +91,7 @@ export default function GuardiansPage() {
               description={
                 search
                   ? "Nobody matches that search."
-                  : "Guardians are created when a learner is admitted."
+                  : "Open a learner record and choose Link guardian to add or reuse a guardian."
               }
             />
           ) : (
@@ -101,6 +105,8 @@ export default function GuardiansPage() {
                       <TableHead>Email</TableHead>
                       <TableHead className="w-40">Occupation</TableHead>
                       <TableHead className="w-28 text-end">Learners</TableHead>
+                      <TableHead>Portal login</TableHead>
+                      <TableHead>Details</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -128,6 +134,8 @@ export default function GuardiansPage() {
                             {guardian.learner_count}
                           </span>
                         </TableCell>
+                        <TableCell>{guardian.username ? guardian.username : guardian.is_active && can("learners.guardian", "change") && can("administration.user", "approve") ? <ProvisionPortalLogin kind="guardians" id={guardian.id} name={guardian.full_name} /> : "Not created"}</TableCell>
+                        <TableCell>{can("learners.guardian", "change") ? <EditGuardian guardian={guardian} /> : "—"}</TableCell>
                       </TableRow>
                     ))}
                   </TableBody>

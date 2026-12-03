@@ -13,8 +13,9 @@ export const homeworkService = {
   list: (params?: ListParams) =>
     api.get<Paginated<Homework>>("/homework/homework/", { params }),
   get: (id: number) => api.get<Homework>(`/homework/homework/${id}/`),
-  assign: (payload: Record<string, unknown>) =>
+  assign: (payload: Record<string, unknown> | FormData) =>
     api.post<Homework>("/homework/homework/", payload),
+  attachmentUrl: (id: number) => `${API_BASE_URL}/homework/homework/${id}/attachment/`,
   update: (id: number, payload: Record<string, unknown>) =>
     api.patch<Homework>(`/homework/homework/${id}/`, payload),
   remove: (id: number) => api.delete<void>(`/homework/homework/${id}/`),

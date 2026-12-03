@@ -276,7 +276,20 @@ def test_a_lost_book_is_charged_at_cost_and_closes_the_loan(atlas, member):
 
     assert loan.is_lost and loan.returned_on is not None
     assert loan.fine == Decimal("35.0000")
-    assert library_service.copies_available(atlas) == 2
+    atlas.refresh_from_db()
+    assert atlas.total_copies == 1
+    assert library_service.copies_available(atlas) == 1
+
+
+def test_losing_the_last_copy_leaves_none_available(single_copy, member):
+    loan = library_service.issue_book(book=single_copy, member=member)
+    library_service.mark_lost(loan=loan)
+    single_copy.refresh_from_db()
+    assert single_copy.total_copies == 0
+    assert library_service.copies_available(single_copy) == 0
+    with pytest.raises(LibraryError) as exc:
+        library_service.issue_book(book=single_copy, member=member)
+    assert exc.value.code == "no_copies_available"
 
 
 # ---------------------------------------------------------------- membership

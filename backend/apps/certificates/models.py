@@ -282,6 +282,9 @@ class IssuedDocument(SoftDeleteModel):
     )
     #: What the recipient was actually given, with the tokens already resolved.
     rendered_body = models.TextField(blank=True)
+    #: Print settings captured with the issue, so later template edits cannot
+    #: restyle a previously issued document.
+    rendered_design = models.JSONField(default=dict, blank=True)
     #: For an ID card. Legacy had no expiry at all.
     valid_until = models.DateField(null=True, blank=True)
 

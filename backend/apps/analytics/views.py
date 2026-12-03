@@ -246,6 +246,19 @@ class AttendanceVsPerformanceView(APIView):
                     status_code=status.HTTP_404_NOT_FOUND,
                 )
 
+        # This analysis contains identifiable learner-level results, not just
+        # anonymous totals. Report-card access must not become a way around
+        # the class assignment boundary through a custom BI role.
+        from apps.examinations.services.marks_service import may_access_class_results
+        may_see_all = request.user.is_superuser or request.user.has_module_action("examinations.exam", "approve")
+        if not may_see_all and (
+            class_section is None or not may_access_class_results(
+                request.user, academic_year_id=year.pk, class_section_id=class_section.pk
+            )
+        ):
+            return build_error("forbidden", "Select a class you are assigned to teach.",
+                               status_code=status.HTTP_403_FORBIDDEN)
+
         try:
             result = insight_service.attendance_vs_performance(
                 year=year,

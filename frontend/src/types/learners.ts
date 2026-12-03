@@ -35,6 +35,7 @@ export interface LearnerGuardianLink {
   guardian: number;
   guardian_name: string;
   guardian_phone: string;
+  guardian_username: string | null;
   relationship: GuardianRelationship;
   is_primary: boolean;
 }
@@ -80,10 +81,16 @@ export interface LearnerDetail {
   id: number;
   admission_no: string;
   first_name: string;
+  middle_name: string;
   last_name: string;
   full_name: string;
   date_of_birth: string | null;
   gender: Gender;
+  nationality: string;
+  country_of_birth: string;
+  place_of_birth: string;
+  home_language: string;
+  other_languages: string;
   admitted_on: string;
   category: number | null;
   house: number | null;
@@ -110,6 +117,50 @@ export interface LearnerSummary {
   inactive: number;
   guardians: number;
   enrolments: number;
+}
+
+export interface AdmissionApplication {
+  id: number;
+  learner: number;
+  learner_name: string;
+  academic_year: number;
+  academic_year_name?: string;
+  term: number;
+  term_name?: string;
+  class_section: number;
+  class_section_label?: string;
+  admission_type: "new" | "transfer" | "returning";
+  school_level: "primary" | "secondary";
+  status: "draft" | "review" | "approved" | "rejected";
+  enrolment: number | null;
+  rejection_reason: string;
+  created_at: string;
+  updated_at: string;
+  revision: number;
+  boarding: boolean;
+  transport_required: boolean;
+  fee_responsible_guardian: number | null;
+  previous_school_name: string;
+  previous_grade: string;
+  transfer_reason: string;
+  academic_summary: string;
+  transport_requirements: string;
+  boarding_requirements: string;
+  remarks: string;
+  emergency_contacts: { full_name: string; relationship: string; phone: string; alternative_phone: string; address: string; priority: number; authorised_to_collect: boolean }[];
+  consents: { id: number; revision: number; guardian: number; kind: string; granted: boolean; version: string; recorded_at: string }[];
+  document_requirements: { document_type: string; label: string; required_at: "submission" | "approval"; verification_required: boolean; met: boolean }[];
+  events: { action: string; note: string; details: Record<string, unknown>; actor: number | null; occurred_at: string }[];
+}
+
+export interface AdmissionDocument {
+  id: number;
+  application: number;
+  document_type: string;
+  title: string;
+  created_at: string;
+  verified_at: string | null;
+  verified_by: number | null;
 }
 
 export interface PromotionResult {

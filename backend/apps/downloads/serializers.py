@@ -1,3 +1,4 @@
+from django.urls import reverse
 from rest_framework import serializers
 
 from apps.downloads.models import (
@@ -21,6 +22,10 @@ class DownloadCategorySerializer(serializers.ModelSerializer):
 
 
 class DownloadSerializer(serializers.ModelSerializer):
+    # Do not expose storage URLs, which can bypass access checks if the media
+    # directory is published by a web server. Keep the existing field name for
+    # clients, but route it through the permission-checked fetch action.
+    file = serializers.SerializerMethodField()
     category_name = serializers.CharField(source="category.name", read_only=True)
     visibility_display = serializers.CharField(
         source="get_visibility_display", read_only=True
@@ -51,6 +56,11 @@ class DownloadSerializer(serializers.ModelSerializer):
 
     def get_shared_with_roles(self, obj) -> list:
         return [link.role.name for link in obj.shared_roles.select_related("role")]
+
+    def get_file(self, obj) -> str:
+        path = reverse("v1:downloads:file-fetch", args=[obj.pk])
+        request = self.context.get("request")
+        return request.build_absolute_uri(path) if request else path
 
     def get_shared_with_class_sections(self, obj) -> list:
         return [

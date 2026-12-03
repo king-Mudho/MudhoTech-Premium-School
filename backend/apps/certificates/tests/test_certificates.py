@@ -161,6 +161,19 @@ def test_the_rendered_text_is_kept(issued_certificate, transfer_template):
     assert issued_certificate.rendered_body == original
 
 
+def test_certificate_heading_and_footer_are_frozen_on_issue(transfer_template, tapiwa):
+    transfer_template.center_header = "Test school heading"
+    transfer_template.center_footer = "Presented by the school"
+    transfer_template.save(update_fields=["center_header", "center_footer"])
+    document = issuing_service.issue_certificate(template=transfer_template, learner=tapiwa)
+    transfer_template.center_header = "Changed later"
+    transfer_template.center_footer = "Changed later"
+    transfer_template.save(update_fields=["center_header", "center_footer"])
+    document.refresh_from_db()
+    assert document.rendered_design["center_header"] == "Test school heading"
+    assert document.rendered_design["center_footer"] == "Presented by the school"
+
+
 def test_a_document_has_exactly_one_recipient(transfer_template, tapiwa, teacher_profile):
     with pytest.raises(CertificateError) as exc:
         issuing_service.issue_certificate(

@@ -1,6 +1,6 @@
 import csv
 
-from django.http import HttpResponse
+from django.http import FileResponse, HttpResponse
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
@@ -51,7 +51,7 @@ class HomeworkViewSet(viewsets.ModelViewSet):
                 description=data.get("description", ""),
                 assigned_on=data.get("assigned_on"),
                 due_on=data["due_on"],
-                assigned_by=data.get("assigned_by"),
+                assigned_by=data.get("assigned_by") or getattr(request.user, "staff_profile", None),
                 attachment=data.get("attachment"),
                 user=request.user,
             )
@@ -63,6 +63,18 @@ class HomeworkViewSet(viewsets.ModelViewSet):
 
     def perform_update(self, serializer):
         serializer.save(updated_by=self.request.user)
+
+    @extend_schema(summary="Download the homework attachment", responses={200: None})
+    @action(detail=True, methods=["get"], url_path="attachment")
+    def download_attachment(self, request, pk=None):
+        homework = self.get_object()
+        if not homework.attachment:
+            return build_error("not_found", "This homework has no attachment.", status_code=404)
+        try:
+            return FileResponse(homework.attachment.open("rb"), as_attachment=True,
+                                filename=homework.attachment.name.rsplit("/", 1)[-1])
+        except FileNotFoundError:
+            return build_error("not_found", "The attachment file is unavailable.", status_code=404)
 
     @extend_schema(
         summary="Evaluation sheet — every learner, with their outcome if recorded",

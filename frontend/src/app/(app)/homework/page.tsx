@@ -116,7 +116,13 @@ export default function HomeworkPage() {
             </Select>
           </div>
 
-          {homework.isLoading ? (
+          {context.isLoading ? (
+            <TableSkeleton rows={3} columns={5} />
+          ) : context.isError ? (
+            <ErrorState message="Could not load the current academic year." onRetry={() => context.refetch()} />
+          ) : !yearId ? (
+            <EmptyState title="No current academic year" description="Set a current academic year in Academic Settings before viewing or assigning homework." />
+          ) : homework.isLoading ? (
             <TableSkeleton rows={6} columns={5} />
           ) : homework.isError ? (
             <ErrorState

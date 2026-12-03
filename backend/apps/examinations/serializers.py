@@ -1,6 +1,12 @@
 from rest_framework import serializers
+from rest_framework.exceptions import PermissionDenied
 
 from .models import Exam, ExamPaper, ExamResult
+
+
+class ExamPublicationSerializer(serializers.Serializer):
+    """Request schema for the approval-only publication action."""
+    is_published = serializers.BooleanField(required=False, default=True)
 
 
 class ExamSerializer(serializers.ModelSerializer):
@@ -26,6 +32,14 @@ class ExamSerializer(serializers.ModelSerializer):
         )
 
     def validate(self, attrs):
+        # Ordinary create/update must not bypass the approval-only publish
+        # action. On updates, require approval whenever the field is supplied,
+        # even if it currently matches, to avoid a stale-read race.
+        publication_requested = "is_published" in attrs and (self.instance is not None or attrs["is_published"])
+        if publication_requested:
+            request = self.context.get("request")
+            if not request or not request.user.has_module_action("examinations.exam", "approve"):
+                raise PermissionDenied("Exam publication requires approval permission.")
         term = attrs.get("term") or getattr(self.instance, "term", None)
         year = attrs.get("academic_year") or getattr(
             self.instance, "academic_year", None
@@ -115,7 +129,7 @@ class ExamResultSerializer(serializers.ModelSerializer):
             "note",
         )
 
-    def get_percentage(self, obj):
+    def get_percentage(self, obj) -> str | None:
         value = obj.percentage
         return str(round(value, 2)) if value is not None else None
 
@@ -139,6 +153,9 @@ class MarkEntrySerializer(serializers.Serializer):
     )
     was_present = serializers.BooleanField(default=True)
     note = serializers.CharField(required=False, allow_blank=True, default="")
+
+    class Meta:
+        ref_name = "ExaminationMarkEntry"
 
 
 class RecordMarksSerializer(serializers.Serializer):

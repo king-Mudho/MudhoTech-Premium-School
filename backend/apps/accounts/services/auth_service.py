@@ -15,6 +15,7 @@ from datetime import timedelta
 
 from django.conf import settings
 from django.contrib.auth import authenticate
+from django.db import transaction
 from django.utils import timezone
 
 from apps.accounts.models import PasswordResetToken, User
@@ -127,12 +128,17 @@ def issue_password_reset(username_or_email):
     return user, raw
 
 
+@transaction.atomic
 def confirm_password_reset(raw_token, new_password):
     token = PasswordResetToken.objects.filter(token_hash=_hash_token(raw_token)).first()
-    if token is None or not token.is_usable:
+    if token is None:
         raise AuthError("invalid_token", "This reset link is invalid or has expired.")
 
-    user = token.user
+    # Serialize resets for the same account, including two different tokens.
+    user = User.objects.select_for_update().get(pk=token.user_id)
+    token.refresh_from_db()
+    if not user.is_active or not token.is_usable:
+        raise AuthError("invalid_token", "This reset link is invalid or has expired.")
     user.set_password(new_password)
     user.must_change_password = False
     user.failed_login_attempts = 0
@@ -156,10 +162,15 @@ def confirm_password_reset(raw_token, new_password):
     return user
 
 
+@transaction.atomic
 def change_password(user, current_password, new_password):
+    user = User.objects.select_for_update().get(pk=user.pk)
     if not user.check_password(current_password):
         raise AuthError("invalid_credentials", "Your current password is incorrect.")
     user.set_password(new_password)
     user.must_change_password = False
     user.save(update_fields=["password", "must_change_password"])
+    PasswordResetToken.objects.filter(user=user, used_at__isnull=True).update(
+        used_at=timezone.now()
+    )
     return user

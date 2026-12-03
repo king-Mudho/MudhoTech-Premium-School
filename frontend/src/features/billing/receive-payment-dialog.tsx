@@ -1,11 +1,13 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Banknote } from "lucide-react";
-import { useState } from "react";
+import { Banknote, Printer } from "lucide-react";
+import { useEffect, useState } from "react";
+import { flushSync } from "react-dom";
 import { toast } from "sonner";
 
 import { MoneyDisplay } from "@/components/shared/money";
+import { PrintReceipt } from "@/features/billing/print-receipt";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -30,11 +32,29 @@ import { billingService } from "@/services/billing";
 import { ApiError } from "@/services/client";
 import { currencyService } from "@/services/currency";
 import { learnersService } from "@/services/learners";
-import { PAYMENT_METHODS, type PaymentMethodCode } from "@/types/billing";
+import { PAYMENT_METHODS, type PaymentMethodCode, type Receipt } from "@/types/billing";
 
 export function ReceivePaymentDialog() {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
+  const [lastPaymentId, setLastPaymentId] = useState<number | null>(null);
+  const [receipt, setReceipt] = useState<Receipt | null>(null);
+  useEffect(() => {
+    const clear = () => setReceipt(null);
+    window.addEventListener("afterprint", clear);
+    return () => window.removeEventListener("afterprint", clear);
+  }, []);
+
+  async function printReceipt() {
+    if (lastPaymentId === null) return;
+    try {
+      const result = await billingService.receipt(lastPaymentId);
+      flushSync(() => setReceipt(result));
+      window.print();
+    } catch {
+      toast.error("Could not load the receipt for printing.");
+    }
+  }
   const [search, setSearch] = useState("");
   const [learnerId, setLearnerId] = useState<string>("");
   const [amount, setAmount] = useState("");
@@ -93,6 +113,7 @@ export function ReceivePaymentDialog() {
         ...(foreign ? { tender_currency: tenderCurrency } : {}),
       }),
     onSuccess: (payment) => {
+      setLastPaymentId(payment.id);
       toast.success(`Receipt ${payment.number} recorded.`);
       queryClient.invalidateQueries({ queryKey: ["billing"] });
       setOpen(false);
@@ -110,6 +131,8 @@ export function ReceivePaymentDialog() {
   });
 
   return (
+    <>
+    {lastPaymentId !== null ? <Button size="sm" variant="outline" onClick={printReceipt}><Printer className="size-4" aria-hidden /> Print last receipt</Button> : null}
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         <Button size="sm">
@@ -286,5 +309,7 @@ export function ReceivePaymentDialog() {
         </form>
       </DialogContent>
     </Dialog>
+    {receipt ? <PrintReceipt receipt={receipt} /> : null}
+    </>
   );
 }

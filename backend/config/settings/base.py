@@ -22,6 +22,17 @@ environ.Env.read_env(BASE_DIR / ".env")
 SECRET_KEY = env("DJANGO_SECRET_KEY")
 DEBUG = env("DJANGO_DEBUG")
 ALLOWED_HOSTS = env("DJANGO_ALLOWED_HOSTS")
+POSTGRES_CLIENT_BIN = env("POSTGRES_CLIENT_BIN", default="")
+
+# Disabled until a merchant account, callback URL and sandbox tests are ready.
+PAYNOW_CALLBACK_ENABLED = env.bool("PAYNOW_CALLBACK_ENABLED", default=False)
+PAYNOW_INTEGRATION_KEY = env("PAYNOW_INTEGRATION_KEY", default="")
+PAYNOW_SETTLEMENT_ENABLED = env.bool("PAYNOW_SETTLEMENT_ENABLED", default=False)
+PAYNOW_MERCHANT_CURRENCY = env("PAYNOW_MERCHANT_CURRENCY", default="")
+PAYNOW_CHECKOUT_ENABLED = env.bool("PAYNOW_CHECKOUT_ENABLED", default=False)
+PAYNOW_INTEGRATION_ID = env("PAYNOW_INTEGRATION_ID", default="")
+PAYNOW_RESULT_URL = env("PAYNOW_RESULT_URL", default="")
+PAYNOW_RETURN_URL = env("PAYNOW_RETURN_URL", default="")
 
 # ---------------------------------------------------------------- applications
 
@@ -155,12 +166,18 @@ STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 MEDIA_URL = "media/"
 MEDIA_ROOT = BASE_DIR / "media"
+# Admission documents must not be placed under a web server's document root.
+PRIVATE_ADMISSION_ROOT = Path(env("PRIVATE_ADMISSION_ROOT", default=str(Path.home() / ".mudhotech" / "private_admission_documents")))
+PRIVATE_HOMEWORK_ROOT = Path(env("PRIVATE_HOMEWORK_ROOT", default=str(Path.home() / ".mudhotech" / "private_homework_submissions")))
+# No school-specific document policy is assumed. Operators can configure a
+# JSON array of rules after the school approves its requirements.
+ADMISSION_DOCUMENT_RULES = env("ADMISSION_DOCUMENT_RULES", default="[]")
 
 # ------------------------------------------------------------------------- DRF
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
-        "rest_framework.authentication.SessionAuthentication",
+        "apps.accounts.authentication.SchoolSessionAuthentication",
     ],
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.IsAuthenticated",
@@ -182,8 +199,16 @@ REST_FRAMEWORK = {
         # ★ The one endpoint anonymous traffic may write through.
         # Legacy's equivalent wrote into the staff registers with no limit.
         "contact_form": "10/hour",
+        "knowledge_assistant": "30/min",
+        "paynow_checkout": "10/min",
     },
 }
+
+# The assistant uses curated product guidance only. External AI is opt-in and
+# receives the submitted question, never database records or session details.
+KNOWLEDGE_AI_ENABLED = env.bool("KNOWLEDGE_AI_ENABLED", default=False)
+KNOWLEDGE_AI_API_KEY = env("OPENAI_API_KEY", default="")
+KNOWLEDGE_AI_MODEL = env("KNOWLEDGE_AI_MODEL", default="gpt-4.1-mini")
 
 SPECTACULAR_SETTINGS = {
     "TITLE": "MudhoTech Premium School API",
@@ -213,13 +238,11 @@ SPECTACULAR_SETTINGS = {
         # Module 29 adds two more `kind` fields on the public website.
         "WebsitePostKindEnum": "apps.website.models.PostKind.choices",
         "ContactKindEnum": "apps.website.models.ContactKind.choices",
+        "PersonGenderEnum": "apps.learners.models.Gender.choices",
+        "AdmissionConsentKindEnum": "apps.learners.models.AdmissionConsentKind.choices",
+        "PayrollComponentKindEnum": "apps.payroll.models.ComponentKind.choices",
+        "HomeworkEvaluationStatusEnum": "apps.homework.models.EvaluationStatus.choices",
     },
-    # Note: several modules have a `kind` or `status` field over different
-    # choice sets, and spectacular resolves the component-name clash with a hash
-    # suffix (`KindBdeEnum`). ENUM_NAME_OVERRIDES would name them, but some sets
-    # are value-identical across apps (Billing and Partners invoice status),
-    # which makes a complete mapping a duplicate and errors the build. The hash
-    # names are stable and harmless; left alone deliberately.
 }
 
 # ------------------------------------------------------------- celery / redis

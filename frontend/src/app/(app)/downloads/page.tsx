@@ -41,6 +41,7 @@ import { formatBytes } from "@/types/downloads";
 export default function DownloadCenterPage() {
   const [categoryId, setCategoryId] = useState("all");
   const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
 
   const categories = useQuery({
     queryKey: ["downloads", "categories", { active: true }],
@@ -55,6 +56,7 @@ export default function DownloadCenterPage() {
     // view to the same thing.
     available: "true",
     page_size: 50,
+    page,
   };
 
   const files = useQuery({
@@ -77,7 +79,7 @@ export default function DownloadCenterPage() {
           <div className="flex flex-wrap items-end gap-3">
             <div className="space-y-2">
               <Label htmlFor="dl-category">Category</Label>
-              <Select value={categoryId} onValueChange={setCategoryId}>
+              <Select value={categoryId} onValueChange={(value) => { setCategoryId(value); setPage(1); }}>
                 <SelectTrigger id="dl-category" className="w-56">
                   <SelectValue />
                 </SelectTrigger>
@@ -98,7 +100,7 @@ export default function DownloadCenterPage() {
                 className="w-64"
                 placeholder="Title or file name"
                 value={search}
-                onChange={(event) => setSearch(event.target.value)}
+                onChange={(event) => { setSearch(event.target.value); setPage(1); }}
               />
             </div>
           </div>
@@ -180,6 +182,12 @@ export default function DownloadCenterPage() {
               </Table>
             </div>
           )}
+          {files.data && files.data.total_pages > 1 ? (
+            <div className="flex items-center justify-between gap-3 text-sm">
+              <span>Page {page} of {files.data.total_pages} · {files.data.count} files</span>
+              <div className="flex gap-2"><Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage((current) => current - 1)}>Previous</Button><Button variant="outline" size="sm" disabled={page >= files.data.total_pages} onClick={() => setPage((current) => current + 1)}>Next</Button></div>
+            </div>
+          ) : null}
         </CardContent>
       </Card>
     </>

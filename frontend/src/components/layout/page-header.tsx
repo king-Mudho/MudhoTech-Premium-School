@@ -27,7 +27,7 @@ export function PageHeader({
   actions?: React.ReactNode;
 }) {
   return (
-    <div className="mb-6 space-y-2.5">
+    <div className="mb-7 space-y-3 border-b border-border/70 pb-5">
       {crumbs.length > 0 ? (
         <Breadcrumb>
           <BreadcrumbList>
@@ -54,7 +54,7 @@ export function PageHeader({
 
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-1">
-          <h1 className="font-heading text-[1.625rem] font-semibold leading-tight tracking-tight text-balance">
+          <h1 className="font-heading text-[1.75rem] font-semibold leading-tight tracking-tight text-balance">
             {title}
           </h1>
           {description ? (

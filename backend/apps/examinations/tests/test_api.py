@@ -127,6 +127,17 @@ def test_publish_exam(admin_client, exam):
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize("value", ["false", "true", "", None, 0, 1])
+def test_publication_rejects_non_boolean_input_without_releasing_exam(admin_client, exam, value):
+    url = reverse("v1:examinations:exam-publish", args=[exam.id])
+    response = admin_client.post(url, {"is_published": value}, format="json")
+    assert response.status_code == 400
+    assert response.data["error"]["code"] == "validation_error"
+    exam.refresh_from_db()
+    assert exam.is_published is False
+
+
+@pytest.mark.django_db
 def test_report_card_requires_publication(admin_client, exam, paper, enrolments):
     admin_client.post(
         reverse("v1:examinations:paper-record-marks", args=[paper.id]),
@@ -212,12 +223,137 @@ def test_lists_are_paginated(admin_client, exam, paper):
 @pytest.mark.django_db
 def test_teacher_can_enter_marks(teacher_client, paper, enrolments):
     """Entering marks is a teacher's core task."""
+    from apps.academics.models import SubjectAllocation
+    SubjectAllocation.objects.create(teacher=teacher_client.handler._force_user,
+        academic_year=paper.exam.academic_year, class_section=paper.class_section, subject=paper.subject)
     response = teacher_client.post(
         reverse("v1:examinations:paper-record-marks", args=[paper.id]),
         {"entries": [{"enrolment": enrolments[0].id, "marks_obtained": "60"}]},
         format="json",
     )
     assert response.status_code == 200
+
+
+@pytest.mark.django_db
+def test_marks_require_matching_active_allocation_and_admin_can_access(teacher_client, admin_client, paper, paper_out_of_50, enrolments):
+    from apps.academics.models import SubjectAllocation
+    from apps.examinations.models import ExamResult
+
+    teacher = teacher_client.handler._force_user
+    allocation = SubjectAllocation.objects.create(teacher=teacher, academic_year=paper.exam.academic_year,
+        class_section=paper.class_section, subject=paper.subject)
+    permitted_sheet = reverse("v1:examinations:paper-marks-sheet", args=[paper.pk])
+    denied_sheet = reverse("v1:examinations:paper-marks-sheet", args=[paper_out_of_50.pk])
+    denied_write = reverse("v1:examinations:paper-record-marks", args=[paper_out_of_50.pk])
+    entry = {"entries": [{"enrolment": enrolments[0].pk, "marks_obtained": "20"}]}
+    assert teacher_client.get(permitted_sheet).status_code == 200
+    assert teacher_client.get(denied_sheet).status_code == 403
+    assert teacher_client.post(denied_write, entry, format="json").status_code == 403
+    assert admin_client.post(denied_write, entry, format="json").status_code == 200
+    ExamResult.objects.create(paper=paper, enrolment=enrolments[0], marks_obtained="30")
+    rows = teacher_client.get(reverse("v1:examinations:result-list")).data["results"]
+    assert {row["paper"] for row in rows} == {paper.pk}
+    allocation.is_active = False
+    allocation.save(update_fields=["is_active"])
+    assert teacher_client.get(permitted_sheet).status_code == 403
+    assert teacher_client.get(reverse("v1:examinations:result-list")).data["results"] == []
+
+
+@pytest.mark.django_db
+def test_marks_allocation_must_match_year_and_class(teacher_client, paper):
+    from datetime import date
+    from apps.academics.models import ClassSection, Section, SubjectAllocation
+    from apps.schoolsettings.models import AcademicYear
+
+    other_year = AcademicYear.objects.create(name="Synthetic next year", start_date=date(2027, 1, 1), end_date=date(2027, 12, 31))
+    other_section = ClassSection.objects.create(class_level=paper.class_section.class_level, section=Section.objects.create(name="Synthetic B"))
+    allocation = SubjectAllocation.objects.create(teacher=teacher_client.handler._force_user,
+        academic_year=other_year, class_section=paper.class_section, subject=paper.subject)
+    url = reverse("v1:examinations:paper-marks-sheet", args=[paper.pk])
+    assert teacher_client.get(url).status_code == 403
+    allocation.academic_year = paper.exam.academic_year
+    allocation.class_section = other_section
+    allocation.save(update_fields=["academic_year", "class_section"])
+    assert teacher_client.get(url).status_code == 403
+
+
+@pytest.mark.django_db
+def test_marks_service_refuses_user_without_mark_permission(paper, enrolments):
+    from apps.academics.models import SubjectAllocation
+    from apps.accounts.models import User
+    from apps.examinations.services import marks_service
+
+    user = User.objects.create_user(username="synthetic_no_mark_permission", password="x")
+    SubjectAllocation.objects.create(teacher=user, academic_year=paper.exam.academic_year,
+        class_section=paper.class_section, subject=paper.subject)
+    with pytest.raises(marks_service.ExaminationError) as exc:
+        marks_service.record_marks(paper=paper, user=user,
+            entries=[{"enrolment": enrolments[0].pk, "marks_obtained": "20"}])
+    assert exc.value.code == "paper_not_allocated"
+
+
+@pytest.mark.django_db
+def test_marks_service_refuses_deactivated_allocated_teacher(teacher_client, paper, enrolments):
+    from apps.academics.models import SubjectAllocation
+    from apps.examinations.services import marks_service
+
+    user = teacher_client.handler._force_user
+    SubjectAllocation.objects.create(teacher=user, academic_year=paper.exam.academic_year,
+        class_section=paper.class_section, subject=paper.subject)
+    user.is_active = False
+    with pytest.raises(marks_service.ExaminationError):
+        marks_service.record_marks(paper=paper, user=user,
+            entries=[{"enrolment": enrolments[0].pk, "marks_obtained": "20"}])
+
+
+@pytest.mark.django_db
+def test_anonymous_user_cannot_list_results():
+    from rest_framework.test import APIClient
+    response = APIClient().get(reverse("v1:examinations:result-list"))
+    assert response.status_code in (401, 403)
+
+
+@pytest.mark.django_db
+def test_full_class_reports_require_class_teacher_or_exam_approval(teacher_client, admin_client, exam, paper, enrolments):
+    from apps.academics.models import ClassTeacher, SubjectAllocation
+
+    teacher = teacher_client.handler._force_user
+    SubjectAllocation.objects.create(teacher=teacher, academic_year=exam.academic_year,
+        class_section=paper.class_section, subject=paper.subject)
+    results = reverse("v1:examinations:exam-results", args=[exam.pk])
+    card = reverse("v1:examinations:report-card")
+    results_query = {"class_section": paper.class_section_id}
+    card_query = {"enrolment": enrolments[0].pk, "exam": exam.pk}
+    assert teacher_client.get(results, results_query).status_code == 403
+    assert teacher_client.get(card, card_query).status_code == 403
+    assert admin_client.get(results, results_query).status_code == 200
+    ClassTeacher.objects.create(teacher=teacher, academic_year=exam.academic_year, class_section=paper.class_section)
+    assert teacher_client.get(results, results_query).status_code == 200
+    exam.is_published = True
+    exam.save(update_fields=["is_published"])
+    assert teacher_client.get(card, card_query).status_code == 200
+
+
+@pytest.mark.django_db
+def test_report_card_refuses_an_enrolment_from_a_different_year(teacher_client, admin_client, exam, paper, enrolments):
+    from datetime import date
+    from apps.academics.models import ClassTeacher
+    from apps.examinations.services import marks_service
+    from apps.schoolsettings.models import AcademicYear
+
+    other_year = AcademicYear.objects.create(name="Another synthetic year", start_date=date(2027, 1, 1), end_date=date(2027, 12, 31))
+    enrolment = enrolments[0]
+    enrolment.academic_year = other_year
+    enrolment.save(update_fields=["academic_year"])
+    ClassTeacher.objects.create(teacher=teacher_client.handler._force_user,
+        academic_year=exam.academic_year, class_section=paper.class_section)
+    url = reverse("v1:examinations:report-card")
+    query = {"enrolment": enrolment.pk, "exam": exam.pk}
+    assert teacher_client.get(url, query).status_code == 404
+    assert admin_client.get(url, query).status_code == 404
+    with pytest.raises(marks_service.ExaminationError) as exc:
+        marks_service.report_card(enrolment=enrolment, exam=exam)
+    assert exc.value.code == "exam_year_mismatch"
 
 
 @pytest.mark.django_db

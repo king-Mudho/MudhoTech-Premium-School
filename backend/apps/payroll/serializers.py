@@ -131,6 +131,11 @@ class LeaveTypeSerializer(serializers.ModelSerializer):
             "id", "code", "name", "is_paid", "default_days_per_year", "is_active",
         )
 
+    def validate_default_days_per_year(self, value):
+        if value < 0:
+            raise serializers.ValidationError("Annual entitlement cannot be negative.")
+        return value
+
 
 class LeaveAllocationSerializer(serializers.ModelSerializer):
     staff_name = serializers.CharField(source="staff.full_name", read_only=True)
@@ -138,6 +143,16 @@ class LeaveAllocationSerializer(serializers.ModelSerializer):
     class Meta:
         model = LeaveAllocation
         fields = ("id", "staff", "staff_name", "leave_type", "year", "days")
+
+    def validate_days(self, value):
+        if value < 0:
+            raise serializers.ValidationError("Entitlement cannot be negative.")
+        return value
+
+    def validate_year(self, value):
+        if not 1 <= value <= 9999:
+            raise serializers.ValidationError("Enter a valid calendar year.")
+        return value
 
 
 class LeaveRequestSerializer(serializers.ModelSerializer):

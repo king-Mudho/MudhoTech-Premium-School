@@ -1,6 +1,7 @@
 import csv
 
-from django.http import HttpResponse
+from django.db import IntegrityError, transaction
+from django.http import Http404, HttpResponse
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
@@ -11,7 +12,7 @@ from apps.academics.models import ClassSection
 from apps.core.exceptions import build_error
 from apps.core.permissions import HasModulePermission
 from apps.core.serialization import stringify_decimals
-from apps.learners.models import Learner
+from apps.learners.models import Enrolment, Learner
 from apps.schoolsettings.models import AcademicTerm, AcademicYear
 
 from .models import (
@@ -25,6 +26,7 @@ from .models import (
     PaymentAllocation,
 )
 from .serializers import (
+    AllocationEntrySerializer,
     ApplyDiscountSerializer,
     DiscountSerializer,
     FeeCategorySerializer,
@@ -35,7 +37,9 @@ from .serializers import (
     PaymentAllocationSerializer,
     PaymentSerializer,
     RaiseInvoicesSerializer,
+    RaiseLearnerInvoiceSerializer,
     ReceivePaymentSerializer,
+    ReverseAllocationSerializer,
 )
 from .services import invoicing_service, payment_service
 
@@ -117,10 +121,32 @@ class InvoiceViewSet(AuditedViewSet):
     ordering_fields = ("issued_on", "number")
     permission_action_map = {
         "raise_for_class": "add",
+        "raise_for_learner": "add",
         "apply_discount": "approve",
         "cancel": "approve",
     }
     permission_module_map = {"apply_discount": "billing.discount"}
+
+    @extend_schema(summary="Raise one learner invoice from a fee structure", request=RaiseLearnerInvoiceSerializer, responses={201: InvoiceSerializer})
+    @action(detail=False, methods=["post"], url_path="raise-for-learner")
+    def raise_for_learner(self, request):
+        serializer = RaiseLearnerInvoiceSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        try:
+            with transaction.atomic():
+                enrolment = Enrolment.objects.select_for_update().select_related("learner", "academic_year", "class_section__class_level").filter(pk=data["enrolment"], is_active=True, learner__is_active=True).first()
+                structure = FeeStructure.objects.select_related("term", "class_level").filter(pk=data["structure"], is_active=True).first()
+                if not enrolment or not structure:
+                    return build_error("not_found", "An active enrolment and fee structure are required.", status_code=404)
+                if structure.academic_year_id != enrolment.academic_year_id or structure.term.year_id != structure.academic_year_id:
+                    return build_error("term_year_mismatch", "The fee structure must belong to the enrolment's academic year and term.", status_code=409)
+                invoice = invoicing_service.raise_invoice(enrolment=enrolment, structure=structure, due_on=data.get("due_on"), user=request.user)
+        except invoicing_service.BillingError as exc:
+            return build_error(exc.code, exc.message, status_code=409)
+        except IntegrityError:
+            return build_error("invoice_exists", "An invoice for this learner and fee structure already exists.", status_code=409)
+        return Response(self.get_serializer(invoice).data, status=201)
 
     @extend_schema(
         summary="Raise invoices for a whole class from a fee structure",
@@ -217,6 +243,19 @@ class PaymentViewSet(AuditedViewSet):
     ordering_fields = ("received_on", "number")
     permission_action_map = {"receipt": "view", "allocate": "change"}
 
+    def update(self, request, *args, **kwargs):
+        if any(key != "note" for key in request.data.keys()):
+            return build_error("immutable_receipt", "Only the receipt note can be edited. Financial corrections require an audited workflow.")
+        return super().update(request, *args, **kwargs)
+
+    def perform_update(self, serializer):
+        # Avoid saving stale financial fields over a concurrent service update.
+        with transaction.atomic():
+            serializer.instance = Payment.objects.select_for_update().filter(pk=serializer.instance.pk).first()
+            if serializer.instance is None:
+                raise Http404
+            serializer.save(updated_by=self.request.user)
+
     def create(self, request, *args, **kwargs):
         """
         BR-BIL-007. Legacy's `addstudentfee()` had NO permission check on the
@@ -234,19 +273,20 @@ class PaymentViewSet(AuditedViewSet):
             )
 
         try:
-            payment = payment_service.receive_payment(
-                learner=learner,
-                amount=data["amount"],
-                method=data["method"],
-                received_on=data.get("received_on"),
-                reference=data.get("reference", ""),
-                note=data.get("note", ""),
-                allocations=data.get("allocations"),
-                tender_currency=data.get("tender_currency"),
-                user=request.user,
-            )
-            if data.get("auto_allocate"):
-                payment_service.auto_allocate(payment=payment, user=request.user)
+            with transaction.atomic():
+                payment = payment_service.receive_payment(
+                    learner=learner,
+                    amount=data["amount"],
+                    method=data["method"],
+                    received_on=data.get("received_on"),
+                    reference=data.get("reference", ""),
+                    note=data.get("note", ""),
+                    allocations=data.get("allocations"),
+                    tender_currency=data.get("tender_currency"),
+                    user=request.user,
+                )
+                if data.get("auto_allocate"):
+                    payment_service.auto_allocate(payment=payment, user=request.user)
         except invoicing_service.BillingError as exc:
             return build_error(exc.code, exc.message, status_code=status.HTTP_409_CONFLICT)
 
@@ -257,16 +297,16 @@ class PaymentViewSet(AuditedViewSet):
 
     @extend_schema(
         summary="Allocate part of this receipt to an invoice",
-        request=PaymentAllocationSerializer,
+        request=AllocationEntrySerializer,
         responses={200: PaymentSerializer},
     )
     @action(detail=True, methods=["post"])
     def allocate(self, request, pk=None):
         payment = self.get_object()
-        invoice_id = request.data.get("invoice")
-        amount = request.data.get("amount")
-        if not invoice_id or amount is None:
-            return build_error("missing_parameter", "An invoice and amount are required.")
+        serializer = AllocationEntrySerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        invoice_id = serializer.validated_data["invoice"]
+        amount = serializer.validated_data["amount"]
 
         try:
             payment_service.allocate(
@@ -288,9 +328,12 @@ class PaymentViewSet(AuditedViewSet):
         return Response(stringify_decimals(payment_service.receipt(payment)))
 
     def destroy(self, request, *args, **kwargs):
-        """A receipt is financial history — soft delete only."""
+        """Soft-delete only receipts without dependent financial records."""
         payment = self.get_object()
-        payment.delete(deleted_by=request.user)
+        try:
+            payment_service.delete_unlinked_payment(payment=payment, user=request.user)
+        except invoicing_service.BillingError as exc:
+            return build_error(exc.code, exc.message, status_code=status.HTTP_409_CONFLICT)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
@@ -300,10 +343,44 @@ class PaymentAllocationViewSet(AuditedViewSet):
     permission_module = "billing.payment"
     filterset_fields = ("payment", "invoice")
 
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            allocation = payment_service.allocate(payment=serializer.validated_data["payment"],
+                invoice_id=serializer.validated_data["invoice"].pk,
+                amount=serializer.validated_data["amount"], user=request.user, merge_existing=False,
+                reason=serializer.validated_data.get("reason", ""))
+        except invoicing_service.BillingError as exc:
+            return build_error(exc.code, exc.message, status_code=status.HTTP_409_CONFLICT)
+        return Response(self.get_serializer(allocation).data, status=status.HTTP_201_CREATED)
+
+    def update(self, request, *args, **kwargs):
+        allocation = self.get_object()
+        serializer = self.get_serializer(allocation, data=request.data, partial=kwargs.pop("partial", False))
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        if (("payment" in data and data["payment"].pk != allocation.payment_id)
+                or ("invoice" in data and data["invoice"].pk != allocation.invoice_id)):
+            return build_error("allocation_reassignment", "Reverse this allocation before assigning it to another receipt or invoice.", status_code=409)
+        try:
+            updated = payment_service.change_allocation_amount(allocation=allocation,
+                amount=data.get("amount", allocation.amount), user=request.user, reason=data.get("reason", ""),
+                expected_revision=data.get("expected_revision"))
+        except invoicing_service.BillingError as exc:
+            return build_error(exc.code, exc.message, status_code=status.HTTP_409_CONFLICT)
+        return Response(self.get_serializer(updated).data)
+
     def destroy(self, request, *args, **kwargs):
         """Reversing an allocation returns the money to the receipt as credit."""
         allocation = self.get_object()
-        payment_service.reverse_allocation(allocation=allocation, user=request.user)
+        serializer = ReverseAllocationSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            payment_service.reverse_allocation(allocation=allocation, user=request.user,
+                reason=serializer.validated_data["reason"], expected_revision=serializer.validated_data["expected_revision"])
+        except invoicing_service.BillingError as exc:
+            return build_error(exc.code, exc.message, status_code=status.HTTP_409_CONFLICT)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 

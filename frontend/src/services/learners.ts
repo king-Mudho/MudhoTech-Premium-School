@@ -2,6 +2,8 @@ import { API_BASE_URL, api } from "./client";
 import type { Paginated } from "@/types/api";
 import type {
   Enrolment,
+  AdmissionApplication,
+  AdmissionDocument,
   Guardian,
   House,
   LearnerCategory,
@@ -49,9 +51,30 @@ export const learnersService = {
     api.get<Paginated<Guardian>>("/learners/guardians/", { params }),
   createGuardian: (payload: Record<string, unknown>) =>
     api.post<Guardian>("/learners/guardians/", payload),
+  updateGuardian: (id: number, payload: Record<string, unknown>) =>
+    api.patch<Guardian>(`/learners/guardians/${id}/`, payload),
+  provisionPortalLogin: (kind: "learners" | "guardians", id: number, temporaryPassword: string) =>
+    api.post<{ username: string; must_change_password: boolean }>(`/learners/${kind}/${id}/portal-login/`, { temporary_password: temporaryPassword }),
 
   listEnrolments: (params?: ListParams) =>
     api.get<Paginated<Enrolment>>("/learners/enrolments/", { params }),
+  listApplications: (learner: number, page = 1) =>
+    api.get<Paginated<AdmissionApplication>>("/learners/applications/", { params: { learner, page } }),
+  createApplication: (payload: Record<string, unknown>) =>
+    api.post<AdmissionApplication>("/learners/applications/", payload),
+  applicationAction: (id: number, action: "submit" | "approve" | "reject" | "return-for-correction", payload: Record<string, unknown> = {}) =>
+    api.post<AdmissionApplication>(`/learners/applications/${id}/${action}/`, payload),
+  updateApplication: (id: number, payload: Record<string, unknown> & { expected_revision: number }) =>
+    api.patch<AdmissionApplication>(`/learners/applications/${id}/`, payload),
+  recordApplicationConsent: (id: number, payload: { guardian: number; kind: string; granted: boolean; version: string; expected_consent_id: number | null; expected_consent_revision: number | null }) =>
+    api.post<AdmissionApplication>(`/learners/applications/${id}/consents/`, payload),
+  listApplicationDocuments: (application: number, page = 1) =>
+    api.get<Paginated<AdmissionDocument>>("/learners/application-documents/", { params: { application, page } }),
+  uploadApplicationDocument: (body: FormData) =>
+    api.post<AdmissionDocument>("/learners/application-documents/upload/", body),
+  verifyApplicationDocument: (id: number) =>
+    api.post<AdmissionDocument>(`/learners/application-documents/${id}/verify/`),
+  applicationDocumentDownloadUrl: (id: number) => `${API_BASE_URL}/learners/application-documents/${id}/download/`,
   enrol: (payload: {
     learner: number;
     academic_year: number;

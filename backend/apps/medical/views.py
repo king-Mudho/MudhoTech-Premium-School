@@ -72,6 +72,36 @@ def _lookup(model, pk, label):
     return obj
 
 
+def _log_learner_accesses(user, learner_ids, action, note):
+    """Record each learner whose clinical information is returned."""
+    MedicalAccessLog.objects.bulk_create([
+        MedicalAccessLog(user=user, learner_id=learner_id, action=action, note=note)
+        for learner_id in set(learner_ids)
+    ], batch_size=500)
+
+
+def _limited_alert_learner_ids(user):
+    """Read-only alert users may see only their current assigned pupils."""
+    from apps.academics.models import ClassTeacher, SubjectAllocation
+    from apps.learners.models import Enrolment
+
+    class_teacher_ids = ClassTeacher.objects.filter(
+        teacher=user, academic_year__is_current=True,
+    ).values("class_section_id")
+    subject_class_ids = SubjectAllocation.objects.filter(
+        teacher=user, academic_year__is_current=True, is_active=True,
+    ).values("class_section_id")
+    from django.db.models import Q
+    return Enrolment.objects.filter(
+        Q(class_section_id__in=class_teacher_ids) | Q(class_section_id__in=subject_class_ids),
+        academic_year__is_current=True, is_active=True,
+    ).values("learner_id")
+
+
+def _can_manage_alerts(user):
+    return user.is_superuser or user.has_module_action("medical.alert", "change")
+
+
 class AuditedViewSet(viewsets.ModelViewSet):
     permission_classes = [HasModulePermission]
 
@@ -151,6 +181,16 @@ class MedicalAlertViewSet(viewsets.ModelViewSet):
     http_method_names = ["get", "post", "patch", "head", "options"]
     permission_action_map = {"withdraw": "change"}
 
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        if not _can_manage_alerts(self.request.user):
+            allowed = _limited_alert_learner_ids(self.request.user)
+            queryset = queryset.filter(pk__in=medical_service.active_alerts(staff_visible_only=True).values("pk"), learner_id__in=allowed)
+        return queryset
+
+    def perform_update(self, serializer):
+        serializer.save(updated_by=self.request.user)
+
     @extend_schema(request=RaiseAlertSerializer, responses=MedicalAlertSerializer)
     def create(self, request, *args, **kwargs):
         serializer = RaiseAlertSerializer(data=request.data)
@@ -222,6 +262,17 @@ class MedicalRecordViewSet(viewsets.ModelViewSet):
     filterset_fields = ("learner", "practitioner", "recorded_on")
     ordering_fields = ("recorded_on", "follow_up_on")
     http_method_names = ["get", "post", "patch", "head", "options"]
+
+    def perform_update(self, serializer):
+        serializer.save(updated_by=self.request.user)
+
+    def list(self, request, *args, **kwargs):
+        queryset = self.filter_queryset(self.get_queryset())
+        page = self.paginate_queryset(queryset)
+        records = list(page if page is not None else queryset)
+        _log_learner_accesses(request.user, (record.learner_id for record in records), AccessAction.LIST_RECORDS, "Clinical record list")
+        data = self.get_serializer(records, many=True).data
+        return self.get_paginated_response(data) if page is not None else Response(data)
 
     def retrieve(self, request, *args, **kwargs):
         """BR-MED-003 — reading one clinical record is an access."""
@@ -325,6 +376,7 @@ class StaffAlertsView(APIView):
             ).first(),
             class_ids=class_ids,
             as_of=as_of,
+            learner_ids=None if _can_manage_alerts(request.user) else _limited_alert_learner_ids(request.user),
         )
         if request.query_params.get("export") == "csv":
             return _csv_response(
@@ -392,7 +444,13 @@ class FollowUpsView(APIView):
             return error
 
         result = medical_service.follow_ups_due(as_of=as_of)
-        if request.query_params.get("export") == "csv":
+        exporting = request.query_params.get("export") == "csv"
+        _log_learner_accesses(
+            request.user, (row["learner"] for row in result["rows"]),
+            AccessAction.EXPORT if exporting else AccessAction.LIST_RECORDS,
+            "Follow-up export" if exporting else "Follow-up list",
+        )
+        if exporting:
             return _csv_response(
                 "medical-follow-ups.csv",
                 ["Admission no", "Name", "Condition", "Recorded", "Follow up",

@@ -1,0 +1,37 @@
+# Local secrets, school files and development environments must never be sent
+# to the Docker daemon or copied into an image.
+.env
+.env.*
+**/.env
+**/.env.*
+.venv/
+**/.venv/
+.local/
+**/.local/
+media/
+**/media/
+private_homework_submissions/
+**/private_homework_submissions/
+private_admission_documents/
+**/private_admission_documents/
+backups/
+**/backups/
+*.dump
+**/*.dump
+*.sql
+**/*.sql
+*.sqlite3
+**/*.sqlite3
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/*.log
+**/*.bak
+**/*.tar.gz
+**/*.zip
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/

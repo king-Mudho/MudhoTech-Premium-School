@@ -1,5 +1,15 @@
 # Production readiness
 
+**Deployment status: not yet approved for live use (20 November 2026).** The
+checks below describe components and previous synthetic test results, not a
+production sign-off. Role-by-role browser acceptance, payment-provider sandbox
+testing, school financial reconciliation, recovery exercises and other work in
+[Outstanding work](OUTSTANDING_WORK.md) remain open. Download Center files
+currently use the general media root: verify that the web server cannot serve
+them directly and complete a checked private-storage migration before treating
+their application permissions as sufficient. Do not enable live payment
+processing until provider and school acceptance are complete.
+
 `infra/`, `backend/requirements.txt`, `manage.py backup`, `manage.py restore_drill`.
 
 ---
@@ -8,7 +18,7 @@
 
 | | |
 |---|---|
-| `manage.py check --deploy` | **0 security warnings** |
+| `manage.py check --deploy` | No issues reported with synthetic configuration; real deployment remains unverified |
 | Backup | `manage.py backup`, with a manifest |
 | Restore | `manage.py restore_drill`, **run for real** — see below |
 | Dependency manifest | `requirements.txt` / `requirements-dev.txt`, pinned |
@@ -16,10 +26,11 @@
 | Stack | `docker-compose.prod.yml` — api, worker, beat, frontend, postgres, redis |
 | Secrets | `.env.production`, git-ignored, no defaults anywhere |
 
-Django's own deployment checks all pass: SSL redirect, HSTS with preload,
-secure and HTTP-only cookies, `X-Frame-Options: DENY`, no-sniff, same-origin
-referrer. The only `check --deploy` output is the 12 known drf-spectacular
-schema warnings, which are the same OpenAPI baseline the whole project has held.
+Django's deployment checks with a synthetic configuration reported no security
+warnings for SSL redirect, HSTS, cookies and related settings. The 20 November
+2026 run reported no issues after resolving the API-schema warnings. Those
+checks do not verify the actual deployment environment, reverse proxy, data,
+payment setup or end-to-end behavior.
 
 ---
 
@@ -44,8 +55,74 @@ python manage.py restore_drill --from /backups --into mudhotech_restore_drill
 `backup` writes a `pg_dump` custom-format archive, a `tar.gz` of the media tree,
 and a **manifest** beside them holding the archive's SHA-256, control row counts
 for eleven tables, the money totals, and the migration head.
+New backups export a read-only PostgreSQL snapshot and use it for both `pg_dump`
+and the database counts, financial totals and migration head. Concurrent
+commits therefore do not cause those manifest values to describe a later
+database state than the dump. This uses PostgreSQL's
+[snapshot synchronization](https://www.postgresql.org/docs/16/functions-admin.html)
+and [`pg_dump --snapshot`](https://www.postgresql.org/docs/16/app-pgdump.html).
+Media is archived separately and is not captured atomically with the database;
+use a coordinated maintenance window when that consistency is required. Older
+backups without `database_snapshot_consistent: true` did not use this mechanism.
+The media archive can contain `media`, `private_homework_submissions`, and
+`private_admission_documents`. Their source locations are `MEDIA_ROOT`,
+`PRIVATE_HOMEWORK_ROOT`, and `PRIVATE_ADMISSION_ROOT`, respectively. Restore
+each to its configured location, never to a public document root. Checking the
+archive checksum does not restore these files; a full recovery procedure and
+an authorised school-data drill remain outstanding.
 
-`restore_drill` creates a scratch database, restores into it, and compares:
+For an isolated media recovery drill, stage a backup's files beside, not inside,
+the configured live roots. The destination must be a new directory whose
+parent already exists:
+
+```bash
+python manage.py stage_media_restore --manifest /backups/example.manifest.json --into /secure-drills/example
+```
+
+The command verifies the media archive checksum, limits unpacked size and
+member count, refuses links and unsafe paths, and never overwrites an existing
+destination. It does not restore the database, change the configured storage
+roots, or copy staged files into production. A failed write can leave a partial
+staging directory; inspect it and use a new destination for a retry. Staging
+can contain sensitive data and must be accessible only to authorised operators.
+The checksum detects a mismatch against the supplied manifest; it does not
+authenticate the manifest or prove that a backup came from a trusted source.
+The default unpacked-size limit is 10 GiB; operators can select a suitable
+positive limit with `--max-bytes`. Review counts, contents and permissions and
+exercise authorised downloads before any separately approved live recovery.
+
+The production Compose configuration mounts a shared `private_uploads` volume
+at `/home/school/.mudhotech`, the default parent of both private roots. The API,
+worker and scheduler use the same mount. If either private root is overridden,
+its configured path must also be backed by an appropriate persistent shared
+mount. Do not assume the default volume covers an override.
+
+`backend/.dockerignore` excludes local environment files, virtual environments,
+database dumps and uploaded-file directories from the backend build context.
+Do not copy school data or credentials into other build-context locations.
+`frontend/.dockerignore` excludes local environment files, `node_modules` and
+Next.js build artifacts; the image uses a clean container-side install and the
+explicit `NEXT_PUBLIC_API_BASE_URL` build argument.
+
+**Existing deployments:** mounting a new volume hides any files already stored
+at that path in a container's writable layer. Before replacing a container or
+enabling this mount, stop writes in an authorised maintenance window, inventory
+referenced files and existing paths, copy them to the new volume, compare file
+counts and checksums, verify authorised downloads and retain the original for
+rollback. Do not switch until verified. This repository change does not migrate
+or delete any existing deployment files.
+
+`restore_drill` creates a new scratch database, restores into it, and compares:
+
+The scratch name must contain only letters, digits and underscores and must not
+already exist. The drill refuses an existing target instead of deleting it.
+If the matching PostgreSQL client is not on PATH, set `POSTGRES_CLIENT_BIN` to
+the directory containing its executables. The client and server major versions
+must match. The local development installation has a PostgreSQL 16 client
+configured; production deployments must configure their own matching tools.
+When a manifest names a media archive, the drill also checks that it exists
+beside the database archive and matches the recorded checksum. This is an
+integrity check, not a test that the uploaded files have been restored in place.
 
 * every control row count against the manifest;
 * total payments, total invoiced, ledger debit and ledger credit;
@@ -172,9 +249,10 @@ A backup taken and not drilled is not a rollback plan.
 deployment decisions with a cost, and neither can be made from inside the
 repository.
 
-**A CI pipeline.** The suite runs in one command and the checks are all
-scripted, but nothing runs them automatically on a push. Every phase of this
-project has been verified by hand.
+**Hosted CI acceptance.** `.github/workflows/ci.yml` defines backend and frontend
+checks on pushes and pull requests using an isolated test database. The workflow
+has not yet been published or verified on the repository's hosted runner; review
+its first run before relying on it. It performs no production deployment.
 
 **Log aggregation and alerting.** `/api/v1/health/` reports the database and
 cache, and compose health-checks it, but nothing pages anybody. A restore drill

@@ -223,6 +223,7 @@ def test_current_context_endpoint(admin_client, year):
 
     response = admin_client.get(reverse("v1:schoolsettings:current-context"))
     assert response.status_code == 200
+    assert response.data["school_name"]
     assert response.data["academic_year"]["name"] == "2026"
     assert response.data["academic_term"]["name"] == "Term 1"
 

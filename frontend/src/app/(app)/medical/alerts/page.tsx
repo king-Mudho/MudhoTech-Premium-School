@@ -41,8 +41,8 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { ApiError } from "@/services/client";
-import { learnersService } from "@/services/learners";
 import { medicalService } from "@/services/medical";
+import { MedicalLearnerSearch } from "@/features/medical/learner-search";
 import { ALERT_KINDS, ALERT_SEVERITIES, STAFF_VISIBLE } from "@/types/medical";
 
 function message(error: unknown, fallback: string) {
@@ -67,11 +67,6 @@ export default function MedicalAlertsPage() {
   const alerts = useQuery({
     queryKey: ["medical", "staff-alerts", filters],
     queryFn: () => medicalService.staffAlerts(filters),
-  });
-
-  const learners = useQuery({
-    queryKey: ["learners", "for-medical"],
-    queryFn: () => learnersService.list({ page_size: 200 }),
   });
 
   const allergies = useQuery({
@@ -110,7 +105,7 @@ export default function MedicalAlertsPage() {
     <>
       <PageHeader
         title="Medical Alerts"
-        description="What staff need to act on — and what to do. The clinical record is separate."
+        description="What staff need to act on. Read-only access is limited to assigned learners; clinical records are separate."
         crumbs={[{ label: "Medical" }, { label: "Alerts" }]}
       />
 
@@ -233,22 +228,7 @@ export default function MedicalAlertsPage() {
               <CardTitle className="text-base">Raise an alert</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="space-y-2">
-                <Label htmlFor="ma-learner">Learner</Label>
-                <Select value={learnerId} onValueChange={setLearnerId}>
-                  <SelectTrigger id="ma-learner">
-                    <SelectValue placeholder="Choose a learner" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {learners.data?.results.map((learner) => (
-                      <SelectItem key={learner.id} value={String(learner.id)}>
-                        {learner.admission_no} — {learner.first_name}{" "}
-                        {learner.last_name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
+              <MedicalLearnerSearch id="ma-learner" label="Learner" onChange={setLearnerId} />
               <div className="space-y-2">
                 <Label htmlFor="ma-kind">Kind</Label>
                 <Select value={kind} onValueChange={setKind}>

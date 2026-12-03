@@ -7,6 +7,7 @@ import pytest
 from django.urls import reverse
 
 from apps.currency.models import ExchangeRate
+from apps.schoolsettings.models import Currency
 
 pytestmark = pytest.mark.django_db
 
@@ -40,6 +41,19 @@ def test_set_base_endpoint_is_blocked_once_rates_exist(admin_client, usd, zar, z
     r = admin_client.post(reverse("v1:schoolsettings:currency-set-base", args=[zar.pk]))
     assert r.status_code == 409
     assert r.data["error"]["code"] == "base_currency_change_blocked"
+
+
+def test_school_profile_cannot_independently_reassign_base_currency(admin_client, usd, zar):
+    from apps.schoolsettings.models import School
+
+    school = School.load()
+    school.base_currency = usd
+    school.save(update_fields=["base_currency", "updated_at"])
+    response = admin_client.patch(reverse("v1:schoolsettings:school"), {"base_currency": zar.pk}, format="json")
+    assert response.status_code == 200
+    school.refresh_from_db()
+    assert school.base_currency_id == usd.pk
+    assert Currency.objects.get(pk=usd.pk).is_base
 
 
 # ------------------------------------------------------------- exchange rates

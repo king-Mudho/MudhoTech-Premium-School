@@ -56,7 +56,7 @@ CATALOGUE = {
     "learners": ("Learner Information", 30, [
         ("learners.learner", "Learners", False),
         ("learners.guardian", "Guardians", False),
-        ("learners.enrolment", "Enrolment", False),
+        ("learners.enrolment", "Enrolment", True),
         ("learners.document", "Learner Documents", False),
         ("learners.category", "Categories & Houses", False),
         ("learners.transfer", "Learner Transfer", True),

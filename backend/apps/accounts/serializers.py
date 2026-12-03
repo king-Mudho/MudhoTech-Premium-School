@@ -53,7 +53,7 @@ class CurrentUserSerializer(serializers.ModelSerializer):
             "permissions",
         )
 
-    def get_permissions(self, obj):
+    def get_permissions(self, obj) -> dict[str, list[str]]:
         return obj.get_permission_map()
 
 

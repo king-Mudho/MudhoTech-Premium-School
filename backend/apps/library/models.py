@@ -73,9 +73,7 @@ class Book(SoftDeleteModel):
     published_on = models.DateField(null=True, blank=True)
     #: What one copy cost — used to charge a borrower who loses it.
     unit_cost = MoneyField(default=ZERO, validators=[MinValueValidator(ZERO)])
-    total_copies = models.PositiveSmallIntegerField(
-        default=1, validators=[MinValueValidator(1)]
-    )
+    total_copies = models.PositiveSmallIntegerField(default=1)
     description = models.TextField(blank=True)
     is_active = models.BooleanField(default=True)
 
@@ -83,7 +81,7 @@ class Book(SoftDeleteModel):
         ordering = ("title",)
         constraints = [
             models.CheckConstraint(
-                condition=models.Q(total_copies__gte=1), name="book_has_a_copy"
+                condition=models.Q(total_copies__gte=0), name="book_has_nonnegative_copies"
             )
         ]
         indexes = [models.Index(fields=("is_active", "title"))]

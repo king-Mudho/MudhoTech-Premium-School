@@ -163,10 +163,13 @@ def test_an_inactive_currency_cannot_take_a_rate(zar):
 
 
 def test_base_currency_can_move_while_no_rates_exist(usd, zar):
+    from apps.schoolsettings.models import School
+
     currency_service.set_base_currency(currency=zar)
     zar.refresh_from_db()
     usd.refresh_from_db()
     assert zar.is_base and not usd.is_base
+    assert School.load().base_currency_id == zar.pk
 
 
 def test_base_currency_cannot_move_once_rates_exist(usd, zar, zar_rate):
@@ -176,6 +179,18 @@ def test_base_currency_cannot_move_once_rates_exist(usd, zar, zar_rate):
     """
     with pytest.raises(currency_service.CurrencyError):
         currency_service.set_base_currency(currency=zar)
+
+
+def test_base_currency_cannot_move_after_money_is_recorded(usd, zar, learner):
+    from apps.billing.services.payment_service import receive_payment
+
+    payment = receive_payment(learner=learner, amount=Decimal("25.00"))
+    payment.delete()  # Historical amounts still matter when soft-deleted.
+    with pytest.raises(currency_service.CurrencyError, match="Monetary records already exist"):
+        currency_service.set_base_currency(currency=zar)
+    usd.refresh_from_db()
+    zar.refresh_from_db()
+    assert usd.is_base and not zar.is_base
 
 
 def test_only_one_currency_is_ever_the_base(usd, zar):

@@ -68,6 +68,7 @@ export default function ManageDownloadsPage() {
   const [availableFrom, setAvailableFrom] = useState("");
   const [availableUntil, setAvailableUntil] = useState("");
   const [file, setFile] = useState<File | null>(null);
+  const [fileInputVersion, setFileInputVersion] = useState(0);
   const [newCategory, setNewCategory] = useState("");
 
   const categories = useQuery({
@@ -114,6 +115,7 @@ export default function ManageDownloadsPage() {
       setTitle("");
       setNote("");
       setFile(null);
+      setFileInputVersion((version) => version + 1);
       setRoleIds([]);
       setSectionIds([]);
       void queryClient.invalidateQueries({ queryKey: ["downloads"] });
@@ -300,6 +302,7 @@ export default function ManageDownloadsPage() {
                 <div className="space-y-2">
                   <Label htmlFor="dl-file">File</Label>
                   <Input
+                    key={fileInputVersion}
                     id="dl-file"
                     type="file"
                     accept={ALLOWED_EXTENSIONS.map((e) => `.${e}`).join(",")}

@@ -52,6 +52,12 @@ class IdCardTemplateSerializer(serializers.ModelSerializer):
 
         return ID_CARD_FIELDS
 
+    def validate_header_colour(self, value):
+        import re
+        if not re.fullmatch(r"#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?", value):
+            raise serializers.ValidationError("Use a hex colour such as #0466c1.")
+        return value
+
 
 class IssuedDocumentSerializer(serializers.ModelSerializer):
     kind_display = serializers.CharField(source="get_kind_display", read_only=True)
@@ -72,7 +78,7 @@ class IssuedDocumentSerializer(serializers.ModelSerializer):
             "id", "serial", "kind", "kind_display", "learner", "staff",
             "recipient_name", "admission_no", "certificate_template",
             "id_card_template", "template_name", "issued_on", "issued_by",
-            "issued_by_name", "rendered_body", "valid_until", "revoked_on",
+            "issued_by_name", "rendered_body", "rendered_design", "valid_until", "revoked_on",
             "revoked_reason", "note", "is_valid",
         )
         # Everything about the issue is the service's business.

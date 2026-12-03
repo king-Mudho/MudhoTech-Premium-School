@@ -16,6 +16,7 @@ pytestmark = pytest.mark.django_db
 
 
 def test_log_an_enquiry(admin_client, newspaper, grade4):
+    follow_up_on = timezone.localdate() + timedelta(days=30)
     r = admin_client.post(
         reverse("v1:helpdesk:enquiry-list"),
         {
@@ -25,13 +26,14 @@ def test_log_an_enquiry(admin_client, newspaper, grade4):
             "reference_source": newspaper.pk,
             "class_level": grade4.pk,
             "number_of_children": 2,
-            "follow_up_on": "2026-09-30",
+            "follow_up_on": follow_up_on.isoformat(),
         },
         format="json",
     )
     assert r.status_code == 201, r.data
     assert r.data["reference"].startswith("ENQ")
     assert r.data["status"] == "open"
+    assert r.data["follow_up_on"] == follow_up_on.isoformat()
     assert r.data["is_open"] is True
     assert r.data["reference_source_name"] == "Newspaper advertisement"
 

@@ -222,6 +222,38 @@ def test_follow_ups_export(nurse_client, consultation):
     assert "Anaphylaxis review" in r.content.decode()
 
 
+def test_record_list_logs_each_learner_returned(nurse_client, nurse_user, consultation, rudo):
+    response = nurse_client.get(reverse("v1:medical:record-list"), {"learner": rudo.pk})
+    assert response.status_code == 200
+    assert [row["id"] for row in response.data["results"]] == [consultation.pk]
+    assert MedicalAccessLog.objects.filter(user=nurse_user, learner=rudo, action="list_records", note="Clinical record list").count() == 1
+
+
+def test_clinical_record_edit_enforces_date_and_learner_consistency(nurse_client, consultation, tapiwa):
+    url = reverse("v1:medical:record-detail", args=[consultation.pk])
+    assert nurse_client.patch(url, {"follow_up_on": "2020-01-01"}, format="json").status_code == 400
+    assert nurse_client.patch(url, {"learner": tapiwa.pk}, format="json").status_code == 400
+    consultation.refresh_from_db()
+    assert consultation.learner_id != tapiwa.pk
+
+
+def test_alert_edit_cannot_remove_required_safety_action(nurse_client, peanut_alert):
+    url = reverse("v1:medical:alert-detail", args=[peanut_alert.pk])
+    previous_action = peanut_alert.action_required
+    response = nurse_client.patch(url, {"severity": "life_threatening", "action_required": ""}, format="json")
+    assert response.status_code == 400
+    peanut_alert.refresh_from_db()
+    assert peanut_alert.action_required == previous_action
+
+
+def test_follow_up_list_and_export_log_the_learners_returned(nurse_client, nurse_user, consultation, rudo):
+    url = reverse("v1:medical:follow-ups")
+    assert nurse_client.get(url, {"as_of": "2026-08-20"}).status_code == 200
+    assert nurse_client.get(url, {"as_of": "2026-08-20", "export": "csv"}).status_code == 200
+    logs = MedicalAccessLog.objects.filter(user=nurse_user, learner=rudo)
+    assert set(logs.values_list("action", "note")) == {("list_records", "Follow-up list"), ("export", "Follow-up export")}
+
+
 def test_the_access_log(admin_client, nurse_client, consultation, rudo):
     nurse_client.get(reverse("v1:medical:history"), {"learner": rudo.pk})
 
@@ -297,6 +329,46 @@ def test_a_teacher_sees_only_their_own_learners(
     r = teacher_client.get(reverse("v1:medical:staff-alerts"), {"mine": "true"})
     assert r.data["total"] == 1
     assert r.data["rows"][0]["admission_no"] == "ADM00801"
+
+
+def test_teacher_alert_access_is_scoped_even_without_mine_filter(
+    teacher_client, teacher_user, peanut_alert, tapiwa, tapiwa_enrolment,
+    rudo_enrolment, grade4, year,
+):
+    from apps.academics.models import ClassTeacher
+
+    other = medical_service.raise_alert(
+        learner=tapiwa, kind="condition", summary="Asthma", severity="severe",
+        action_required="Inhaler in the front office.",
+    )
+    ClassTeacher.objects.create(teacher=teacher_user, class_section=grade4, academic_year=year)
+    for params in ({}, {"mine": "false"}):
+        response = teacher_client.get(reverse("v1:medical:staff-alerts"), params)
+        assert response.status_code == 200
+        assert [row["learner"] for row in response.data["rows"]] == [rudo_enrolment.learner_id]
+    listing = teacher_client.get(reverse("v1:medical:alert-list"))
+    assert listing.status_code == 200
+    assert [row["id"] for row in listing.data["results"]] == [peanut_alert.pk]
+    assert teacher_client.get(reverse("v1:medical:alert-detail", args=[other.pk])).status_code == 404
+
+
+def test_teacher_without_current_assignment_cannot_view_alert(
+    teacher_client, peanut_alert, rudo_enrolment,
+):
+    assert teacher_client.get(reverse("v1:medical:staff-alerts")).data["total"] == 0
+    assert teacher_client.get(reverse("v1:medical:alert-list")).data["results"] == []
+
+
+def test_teacher_cannot_view_alert_after_enrolment_is_inactive(
+    teacher_client, teacher_user, peanut_alert, rudo_enrolment, grade4, year,
+):
+    from apps.academics.models import ClassTeacher
+
+    ClassTeacher.objects.create(teacher=teacher_user, class_section=grade4, academic_year=year)
+    rudo_enrolment.is_active = False
+    rudo_enrolment.save(update_fields=["is_active"])
+    assert teacher_client.get(reverse("v1:medical:staff-alerts")).data["total"] == 0
+    assert teacher_client.get(reverse("v1:medical:alert-list")).data["results"] == []
 
 
 def test_a_teacher_cannot_raise_or_withdraw_an_alert(

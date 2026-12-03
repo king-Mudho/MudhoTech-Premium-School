@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { authService } from "@/services/auth";
+import { ApiError } from "@/services/client";
 
 const requestSchema = z.object({
   username_or_email: z.string().min(1, "Enter your username or email"),
@@ -19,10 +20,14 @@ const requestSchema = z.object({
 const confirmSchema = z.object({
   token: z.string().min(1, "Paste the token from your email"),
   new_password: z.string().min(10, "Use at least 10 characters"),
+  confirm_password: z.string().min(1, "Confirm your new password"),
+}).refine((values) => values.new_password === values.confirm_password, {
+  path: ["confirm_password"], message: "Passwords do not match",
 });
 
 export default function ForgotPasswordPage() {
   const [sent, setSent] = useState(false);
+  const [requested, setRequested] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setErrorMessage] = useState<string | null>(null);
 
@@ -39,7 +44,7 @@ export default function ForgotPasswordPage() {
         <div className="text-center">
           <h1 className="text-xl font-semibold tracking-tight">Reset your password</h1>
           <p className="text-sm text-muted-foreground">
-            We&apos;ll email you a single-use token.
+            Request a single-use token using your username or email, then enter it below.
           </p>
         </div>
 
@@ -63,14 +68,16 @@ export default function ForgotPasswordPage() {
           <>
             {!sent ? (
               <form
+                method="post"
                 className="space-y-4"
                 onSubmit={requestForm.handleSubmit(async (values) => {
                   setErrorMessage(null);
                   try {
                     await authService.requestPasswordReset(values.username_or_email);
+                    setRequested(true);
                     setSent(true);
-                  } catch {
-                    setErrorMessage("Could not reach the server. Try again.");
+                  } catch (err) {
+                    setErrorMessage(err instanceof ApiError ? err.message : "Could not reach the server. Try again.");
                   }
                 })}
               >
@@ -96,15 +103,21 @@ export default function ForgotPasswordPage() {
                     "Send reset token"
                   )}
                 </Button>
+                <Button type="button" variant="outline" className="w-full" onClick={() => { setErrorMessage(null); setSent(true); }}>
+                  I already have a reset token
+                </Button>
               </form>
             ) : (
               <>
                 <Alert>
                   <AlertDescription>
-                    If that account exists, a reset token has been sent. Paste it below.
+                    {requested
+                      ? "If the account is eligible and has an email address, a reset token will be sent. Check your inbox and paste the token below. If it does not arrive, contact your administrator."
+                      : "Enter the single-use token from your email and choose a new password."}
                   </AlertDescription>
                 </Alert>
                 <form
+                  method="post"
                   className="space-y-4"
                   onSubmit={confirmForm.handleSubmit(async (values) => {
                     setErrorMessage(null);
@@ -115,6 +128,10 @@ export default function ForgotPasswordPage() {
                       );
                       setDone(true);
                     } catch (err) {
+                      if (err instanceof ApiError && err.details?.new_password) {
+                        confirmForm.setError("new_password", { message: err.details.new_password.join(" ") });
+                        return;
+                      }
                       setErrorMessage(
                         err instanceof Error ? err.message : "Reset failed."
                       );
@@ -142,6 +159,13 @@ export default function ForgotPasswordPage() {
                       <p className="text-sm text-destructive">
                         {confirmForm.formState.errors.new_password.message}
                       </p>
+                    ) : null}
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="confirm_password">Confirm new password</Label>
+                    <Input id="confirm_password" type="password" autoComplete="new-password" {...confirmForm.register("confirm_password")} />
+                    {confirmForm.formState.errors.confirm_password ? (
+                      <p className="text-sm text-destructive">{confirmForm.formState.errors.confirm_password.message}</p>
                     ) : null}
                   </div>
                   <Button

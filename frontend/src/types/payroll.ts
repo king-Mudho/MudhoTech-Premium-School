@@ -135,6 +135,15 @@ export interface LeaveType {
   is_active: boolean;
 }
 
+export interface LeaveAllocation {
+  id: number;
+  staff: number;
+  staff_name: string;
+  leave_type: number;
+  year: number;
+  days: string;
+}
+
 export type LeaveStatus = "pending" | "approved" | "rejected" | "cancelled";
 
 export interface LeaveRequest {

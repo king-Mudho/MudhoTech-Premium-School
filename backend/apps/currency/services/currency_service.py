@@ -10,9 +10,11 @@ from __future__ import annotations
 from datetime import date as date_type
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
-from django.db import transaction
+from django.apps import apps
+from django.db import connection, transaction
+from django.db.models import Q
 
-from apps.core.fields import ZERO
+from apps.core.fields import MoneyField, ZERO
 from apps.currency.models import ExchangeRate, RateSource
 from apps.schoolsettings.models import Currency
 
@@ -214,14 +216,35 @@ def set_base_currency(*, currency: Currency, user=None) -> Currency:
     table entirely (`Homecurrencies_model::add()` updates `currency_table`), so
     editing the home currency silently did nothing to it.
 
-    Rates are quoted against the base, so changing it re-bases every stored rate.
-    That is a deliberate, destructive-to-meaning operation and is blocked once
-    any rate exists — re-quote the rates first.
+    Rates and monetary values are denominated in the base currency. Changing it
+    after they exist would silently reinterpret the school's financial history.
     """
+    from apps.schoolsettings.models import School
+
+    # Serialize competing base-currency changes and re-read the selected row.
+    # PostgreSQL is required for the table locks used by this operation.
+    if connection.vendor != "postgresql":
+        raise CurrencyError("Changing the base currency requires PostgreSQL.")
+    with connection.cursor() as cursor:
+        cursor.execute(f"LOCK TABLE {connection.ops.quote_name(Currency._meta.db_table)} IN SHARE ROW EXCLUSIVE MODE")
+    currency = Currency.objects.get(pk=currency.pk)
     if currency.is_base:
+        school = School.load()
+        if school.base_currency_id != currency.pk:
+            school.base_currency = currency
+            school.save(update_fields=["base_currency", "updated_at"])
         return currency
     if not currency.is_active:
         raise CurrencyError(f"{currency.code} is not active and cannot be the base.")
+
+    # Prevent existing or in-flight monetary writes from racing the audit. The
+    # metadata includes soft-deleted rows: historical amounts still matter.
+    monetary_models = [model for model in apps.get_models() if model._meta.managed and
+                       any(isinstance(field, MoneyField) for field in model._meta.local_concrete_fields)]
+    tables = sorted({ExchangeRate._meta.db_table, *(model._meta.db_table for model in monetary_models)})
+    with connection.cursor() as cursor:
+        names = ", ".join(connection.ops.quote_name(table) for table in tables)
+        cursor.execute(f"LOCK TABLE {names} IN SHARE ROW EXCLUSIVE MODE")
     if ExchangeRate.objects.exists():
         raise CurrencyError(
             "Exchange rates already exist and are quoted against the current base "
@@ -229,9 +252,23 @@ def set_base_currency(*, currency: Currency, user=None) -> Currency:
             "them. Remove or re-quote the rates first."
         )
 
+    for model in monetary_models:
+        money_fields = [field for field in model._meta.local_concrete_fields if isinstance(field, MoneyField)]
+        nonzero = Q()
+        for field in money_fields:
+            nonzero |= Q(**{f"{field.name}__isnull": False}) & ~Q(**{field.name: ZERO})
+        if model._base_manager.filter(nonzero).exists():
+            raise CurrencyError(
+                "Monetary records already exist. Changing the base currency would "
+                "reinterpret them; use a controlled accounting migration instead."
+            )
+
     Currency.objects.filter(is_base=True).update(is_base=False)
     currency.is_base = True
     currency.save(update_fields=["is_base"])
+    school = School.load()
+    school.base_currency = currency
+    school.save(update_fields=["base_currency", "updated_at"])
     return currency
 
 

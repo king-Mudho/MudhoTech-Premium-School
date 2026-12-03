@@ -8,6 +8,7 @@ from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from rest_framework.exceptions import PermissionDenied
 
 from apps.academics.models import ClassSection
 from apps.core.exceptions import build_error
@@ -34,6 +35,7 @@ from .serializers import (
     LearnerGuardianSerializer,
     LearnerListSerializer,
     PromotionSerializer,
+    PortalLoginSerializer,
 )
 from .services import admission_service, enrolment_service
 
@@ -46,6 +48,18 @@ class AuditedViewSet(viewsets.ModelViewSet):
 
     def perform_update(self, serializer):
         serializer.save(updated_by=self.request.user)
+
+
+def _create_portal_login(request, person):
+    if not request.user.has_module_action("administration.user", "approve"):
+        raise PermissionDenied("User administration approval is required to create a portal login.")
+    serializer = PortalLoginSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    try:
+        account = admission_service.provision_portal_login(person=person, password=serializer.validated_data["temporary_password"], actor=request.user, request=request)
+    except admission_service.AdmissionError as exc:
+        return build_error(exc.code, exc.message, status_code=status.HTTP_409_CONFLICT)
+    return Response({"username": account.username, "must_change_password": True}, status=status.HTTP_201_CREATED)
 
 
 class LearnerCategoryViewSet(AuditedViewSet):
@@ -71,10 +85,18 @@ class GuardianViewSet(AuditedViewSet):
     search_fields = ("first_name", "last_name", "phone", "email")
     filterset_fields = ("is_active",)
     ordering_fields = ("last_name", "created_at")
+    permission_action_map = {"portal_login": "change"}
+
+    @extend_schema(summary="Create a guardian portal login", request=PortalLoginSerializer, responses={201: dict})
+    @action(detail=True, methods=["post"], url_path="portal-login")
+    def portal_login(self, request, pk=None):
+        return _create_portal_login(request, self.get_object())
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        if str(request.data.get("create_login", "")).lower() == "true" and not request.user.has_module_action("administration.user", "approve"):
+            raise PermissionDenied("User administration approval is required to create a portal login.")
         guardian = admission_service.create_guardian(
             create_login=str(request.data.get("create_login", "")).lower() == "true",
             user=request.user,
@@ -90,8 +112,17 @@ class LearnerViewSet(AuditedViewSet):
     search_fields = ("admission_no", "first_name", "last_name", "phone", "email")
     filterset_fields = ("is_active", "gender", "category", "house")
     ordering_fields = ("last_name", "admission_no", "admitted_on")
+    permission_action_map = {"portal_login": "change", "add_guardian": "add"}
+    permission_module_map = {"add_guardian": "learners.guardian"}
+
+    @extend_schema(summary="Create a learner portal login", request=PortalLoginSerializer, responses={201: dict})
+    @action(detail=True, methods=["post"], url_path="portal-login")
+    def portal_login(self, request, pk=None):
+        return _create_portal_login(request, self.get_object())
 
     def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):
+            return Learner.objects.none()
         queryset = Learner.objects.select_related("category", "house", "user")
 
         # Filter by current placement without an N+1 per row.
@@ -144,6 +175,8 @@ class LearnerViewSet(AuditedViewSet):
         serializer.is_valid(raise_exception=True)
         data = dict(serializer.validated_data)
         create_login = data.pop("create_login", True)
+        if create_login and not request.user.has_module_action("administration.user", "approve"):
+            raise PermissionDenied("User administration approval is required to create a portal login.")
         admission_no = data.pop("admission_no", "") or None
 
         try:

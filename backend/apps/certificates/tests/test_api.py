@@ -15,6 +15,16 @@ pytestmark = pytest.mark.django_db
 # ---------------------------------------------------------------- designs
 
 
+def test_design_metadata_is_available_before_any_designs_exist(admin_client):
+    certificates = admin_client.get(reverse("v1:certificates:design-metadata"))
+    cards = admin_client.get(reverse("v1:certificates:id-card-design-metadata"))
+    assert certificates.status_code == 200
+    assert "admission_no" in certificates.data["learner"]
+    assert "employee_id" in certificates.data["staff"]
+    assert cards.status_code == 200
+    assert "name" in cards.data and "blood_group" in cards.data
+
+
 def test_list_certificate_designs(admin_client, transfer_template):
     r = admin_client.get(reverse("v1:certificates:design-list"))
     assert r.status_code == 200
@@ -135,6 +145,28 @@ def test_issue_an_id_card(admin_client, learner_card, tapiwa):
     assert r.status_code == 201, r.data
     assert r.data["serial"].startswith("IDC")
     assert r.data["valid_until"] == "2027-01-15"
+    assert "Name: Tapiwa Ncube" in r.data["rendered_body"]
+    assert "Admission number: ADM01101" in r.data["rendered_body"]
+    assert r.data["rendered_design"]["header_colour"] == learner_card.header_colour
+    assert r.data["rendered_design"]["template_name"] == learner_card.name
+    issued = IssuedDocument.objects.get(pk=r.data["id"])
+    tapiwa.first_name = "Changed"
+    tapiwa.save(update_fields=["first_name"])
+    learner_card.name = "Changed template name"
+    learner_card.header_colour = "#ff0000"
+    learner_card.save(update_fields=["name", "header_colour"])
+    issued.refresh_from_db()
+    assert "Name: Tapiwa Ncube" in issued.rendered_body
+    assert issued.rendered_design == {"header_colour": "#595959", "template_name": "Learner ID Card"}
+
+
+def test_id_card_rejects_recipient_of_wrong_audience(admin_client, learner_card, teacher_profile):
+    r = admin_client.post(reverse("v1:certificates:issued-id-card"), {
+        "template": learner_card.pk, "staff": teacher_profile.pk,
+    }, format="json")
+    assert r.status_code == 409
+    assert r.data["error"]["code"] == "learner_required"
+    assert not IssuedDocument.objects.exists()
 
 
 def test_issue_a_batch(admin_client, transfer_template, tapiwa, rudo):

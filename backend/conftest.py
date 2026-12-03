@@ -75,3 +75,6 @@ def _isolated_media_root(tmp_path, settings):
     what is in the centre should not be able to see another test's file.
     """
     settings.MEDIA_ROOT = tmp_path / "media"
+    settings.PRIVATE_ADMISSION_ROOT = tmp_path / "private_admission_documents"
+    settings.PRIVATE_HOMEWORK_ROOT = tmp_path / "private_homework_submissions"
+    settings.ADMISSION_DOCUMENT_RULES = "[]"

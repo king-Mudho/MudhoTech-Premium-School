@@ -75,6 +75,7 @@ export interface AcademicYear {
 }
 
 export interface CurrentContext {
+  school_name: string;
   academic_year: AcademicYear | null;
   academic_term: AcademicTerm | null;
 }

@@ -32,13 +32,14 @@ Per owner decision OQ-2, billing is **term-scoped**.
 """
 
 from decimal import Decimal
+import uuid
 
 from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
-from django.db import models
+from django.db import models, transaction
 
 from apps.core.fields import ZERO, MoneyField
-from apps.core.models import AuditedModel, SoftDeleteModel
+from apps.core.models import AuditedModel, SoftDeleteModel, SoftDeleteQuerySet
 
 
 class FeeCategory(AuditedModel):
@@ -350,6 +351,41 @@ class PaymentMethod(models.TextChoices):
     CARD = "card", "Card"
 
 
+class PaymentQuerySet(SoftDeleteQuerySet):
+    """Require individual, dependency-checked receipt deletion."""
+
+    _protected_updates = frozenset({
+        "number", "learner", "learner_id", "received_on", "amount", "method", "reference",
+        "received_by", "received_by_id", "tender_currency", "tender_currency_id", "tender_amount",
+        "exchange_rate", "exchange_rate_id", "deleted_at", "deleted_by", "deleted_by_id",
+        "created_at", "created_by", "created_by_id",
+    })
+
+    def update(self, **kwargs):
+        if self._protected_updates.intersection(kwargs):
+            # Django's deletion collector issues SET_NULL updates even when
+            # there are no related receipts.  A no-op must not prevent an
+            # unrelated user from being deleted, but never update a receipt.
+            if not self.exists():
+                return 0
+            from apps.billing.services.invoicing_service import BillingError
+            raise BillingError("immutable_receipt", "Receipt financial fields and deletion state require an audited workflow.")
+        return super().update(**kwargs)
+
+    def delete(self):
+        from apps.billing.services.invoicing_service import BillingError
+        raise BillingError("bulk_receipt_deletion_disabled", "Delete receipts individually through the billing service.")
+
+    def hard_delete(self):
+        from apps.billing.services.invoicing_service import BillingError
+        raise BillingError("receipt_hard_delete_disabled", "Receipts must retain their financial history.")
+
+
+class ActivePaymentManager(models.Manager.from_queryset(PaymentQuerySet)):
+    def get_queryset(self):
+        return super().get_queryset().filter(deleted_at__isnull=True)
+
+
 class Payment(SoftDeleteModel):
     """
     Money received from a learner or guardian. **A row, not a JSON entry.**
@@ -414,8 +450,12 @@ class Payment(SoftDeleteModel):
         help_text="The exact rate row used. Pinned so the receipt never changes.",
     )
 
+    objects = ActivePaymentManager()
+    all_objects = PaymentQuerySet.as_manager()
+
     class Meta:
         ordering = ("-received_on", "-id")
+        base_manager_name = "all_objects"
         constraints = [
             models.CheckConstraint(
                 condition=models.Q(amount__gt=0), name="payment_amount_positive"
@@ -425,6 +465,43 @@ class Payment(SoftDeleteModel):
 
     def __str__(self):
         return f"{self.number} — {self.amount}"
+
+    def save(self, *args, **kwargs):
+        if self._state.adding:
+            return super().save(*args, **kwargs)
+        from apps.billing.services.invoicing_service import BillingError
+        using = kwargs.get("using") or self._state.db or "default"
+        requested = kwargs.get("update_fields")
+        requested = set(requested) if requested is not None else None
+        with transaction.atomic(using=using):
+            current = type(self).all_objects.using(using).select_for_update().filter(pk=self.pk).first()
+            if current is None:
+                raise BillingError("payment_not_found", "That receipt is no longer available.")
+            allowed_delete = getattr(self, "_allow_billing_soft_delete", False)
+            if current.deleted_at is not None and not allowed_delete:
+                raise BillingError("payment_not_found", "That receipt is no longer available.")
+            for name in ("number", "learner", "received_on", "amount", "method", "reference", "received_by",
+                         "tender_currency", "tender_amount", "exchange_rate", "created_at", "created_by"):
+                field = self._meta.get_field(name)
+                if (requested is None or field.name in requested or field.attname in requested) and getattr(self, field.attname) != getattr(current, field.attname):
+                    raise BillingError("immutable_receipt", "Receipt financial fields require an audited correction workflow.")
+            for name in ("deleted_at", "deleted_by"):
+                field = self._meta.get_field(name)
+                if (requested is None or field.name in requested or field.attname in requested) and getattr(self, field.attname) != getattr(current, field.attname) and not allowed_delete:
+                    raise BillingError("immutable_receipt", "Use the billing service to delete a receipt.")
+            return super().save(*args, **kwargs)
+
+    def delete(self, using=None, keep_parents=False, deleted_by=None):
+        from apps.billing.services.invoicing_service import BillingError
+        from apps.billing.services.payment_service import delete_unlinked_payment
+        if using not in (None, "default") or keep_parents:
+            raise BillingError("unsupported_receipt_delete", "Use the billing service to delete a receipt.")
+        deleted = delete_unlinked_payment(payment=self, user=deleted_by)
+        self.deleted_at, self.deleted_by_id, self.updated_at = deleted.deleted_at, deleted.deleted_by_id, deleted.updated_at
+
+    def hard_delete(self, using=None, keep_parents=False):
+        from apps.billing.services.invoicing_service import BillingError
+        raise BillingError("receipt_hard_delete_disabled", "Receipts must retain their financial history.")
 
     @property
     def allocated(self):
@@ -445,6 +522,7 @@ class PaymentAllocation(AuditedModel):
     `student_fees_discounts.payment_id` was a varchar holding "{id}/{inv_no}".
     """
 
+    revision = models.PositiveBigIntegerField(default=1, editable=False)
     payment = models.ForeignKey(
         Payment, on_delete=models.CASCADE, related_name="allocations"
     )
@@ -466,3 +544,86 @@ class PaymentAllocation(AuditedModel):
 
     def __str__(self):
         return f"{self.payment.number} → {self.invoice.number}: {self.amount}"
+
+
+class PaymentAllocationEvent(models.Model):
+    """Preserve allocation history even when its mutable link is removed."""
+
+    payment = models.ForeignKey(Payment, on_delete=models.PROTECT, related_name="allocation_events")
+    invoice = models.ForeignKey(Invoice, on_delete=models.PROTECT, related_name="allocation_events")
+    allocation_id_snapshot = models.PositiveBigIntegerField()
+    action = models.CharField(max_length=12, choices=(("created", "Created"), ("changed", "Changed"), ("reversed", "Reversed")))
+    amount_before = MoneyField(null=True, blank=True)
+    amount_after = MoneyField(null=True, blank=True)
+    revision_before = models.PositiveBigIntegerField(null=True, blank=True)
+    revision_after = models.PositiveBigIntegerField(null=True, blank=True)
+    reason = models.CharField(max_length=500, blank=True)
+    actor = models.ForeignKey("accounts.User", null=True, blank=True, on_delete=models.SET_NULL, related_name="payment_allocation_events")
+    actor_id_snapshot = models.PositiveBigIntegerField(null=True, blank=True)
+    actor_username_snapshot = models.CharField(max_length=150, blank=True)
+    occurred_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ("-occurred_at", "-id")
+        constraints = [models.CheckConstraint(
+            condition=(
+                models.Q(action="created", amount_before__isnull=True, amount_after__isnull=False, amount_after__gt=0)
+                | models.Q(action="changed", amount_before__isnull=False, amount_before__gt=0,
+                           amount_after__isnull=False, amount_after__gt=0)
+                | models.Q(action="reversed", amount_before__isnull=False, amount_before__gt=0, amount_after__isnull=True)
+            ), name="allocation_event_amounts_match_action")]
+
+
+class OnlinePaymentAttempt(AuditedModel):
+    """A Paynow attempt and its eventual receipt; no unverified status posts money."""
+    reference = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    learner = models.ForeignKey("learners.Learner", on_delete=models.PROTECT, related_name="online_payment_attempts")
+    amount = MoneyField(validators=[MinValueValidator(Decimal("0.0001"))])
+    status = models.CharField(max_length=16, choices=[("pending", "Pending"), ("confirmed", "Confirmed"), ("posted", "Posted")], default="pending")
+    provider_reference = models.CharField(max_length=128, unique=True, null=True, blank=True)
+    payment = models.OneToOneField(Payment, on_delete=models.PROTECT, null=True, blank=True, related_name="online_attempt")
+    initiation_state = models.CharField(max_length=16, choices=[
+        ("ready", "Ready"), ("sending", "Sending"),
+        ("awaiting", "Awaiting payment"), ("unknown", "Needs reconciliation"),
+    ], default="ready")
+    initiation_started_at = models.DateTimeField(null=True, blank=True)
+    poll_url = models.CharField(max_length=2048, blank=True, default="")
+    instructions = models.CharField(max_length=2000, blank=True, default="")
+    # Snapshot supplied by the configured merchant integration. An empty value
+    # means the currency was not established and must never be posted as money.
+    currency_code = models.CharField(max_length=3, blank=True, default="")
+    requires_review = models.BooleanField(default=False)
+    # Optional for older internal attempts. Guardian checkout sets both values
+    # so a repeated request cannot start a second provider transaction.
+    client_request_id = models.UUIDField(null=True, blank=True)
+    request_fingerprint = models.CharField(max_length=64, blank=True, default="")
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=("created_by", "client_request_id"),
+                condition=models.Q(client_request_id__isnull=False), name="uniq_online_checkout_request"),
+            models.CheckConstraint(condition=models.Q(amount__gt=0), name="online_attempt_amount_positive"),
+            models.CheckConstraint(condition=(
+                models.Q(status="pending", payment__isnull=True, provider_reference__isnull=True)
+                | models.Q(status="confirmed", payment__isnull=True, provider_reference__isnull=False)
+                | models.Q(status="posted", payment__isnull=False, provider_reference__isnull=False)
+            ), name="online_attempt_status_consistent"),
+            models.CheckConstraint(condition=(
+                models.Q(initiation_state="ready", initiation_started_at__isnull=True, poll_url="")
+                | models.Q(initiation_state__in=("sending", "unknown"), initiation_started_at__isnull=False, poll_url="")
+                | (models.Q(initiation_state="awaiting", initiation_started_at__isnull=False) & ~models.Q(poll_url=""))
+            ), name="online_initiation_state_consistent"),
+        ]
+
+
+class OnlinePaymentReviewEvent(models.Model):
+    """A verified adverse provider status requiring financial review."""
+    attempt = models.ForeignKey(OnlinePaymentAttempt, on_delete=models.PROTECT, related_name="review_events")
+    provider_reference = models.CharField(max_length=128)
+    provider_status = models.CharField(max_length=32)
+    payload_digest = models.CharField(max_length=64)
+    recorded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("-recorded_at", "-pk")
+        constraints = [models.UniqueConstraint(fields=("attempt", "payload_digest"), name="uniq_online_review_payload")]

@@ -230,6 +230,9 @@ def issue_certificate(
             issued_on=issued_on,
             serial=serial,
         ),
+        rendered_design={"template_name": template.name,
+                         "center_header": template.center_header,
+                         "center_footer": template.center_footer},
         note=note,
         created_by=user,
         updated_by=user,
@@ -259,8 +262,28 @@ def issue_id_card(
             "one_recipient",
             "A document is issued to a learner or to a staff member.",
         )
+    if template.audience == Audience.LEARNER and learner is None:
+        raise CertificateError("learner_required", f"{template.name} is a learner template.")
+    if template.audience == Audience.STAFF and staff is None:
+        raise CertificateError("staff_required", f"{template.name} is a staff template.")
 
     issued_on = issued_on or timezone.localdate()
+    if learner is not None:
+        values = _learner_values(learner, issued_on=issued_on, serial="")
+        values.update(phone=learner.phone, blood_group=learner.blood_group)
+    else:
+        values = _staff_values(staff, issued_on=issued_on, serial="")
+        values.update(
+            phone=staff.contact_no, address=staff.local_address,
+            dob=staff.date_of_birth.isoformat() if staff.date_of_birth else "",
+        )
+    # Freeze the selected information at issue time. A later edit to the
+    # person or template must not silently rewrite the card that was issued.
+    card_body = "\n".join(
+        [template.title or template.name]
+        + [f"{ID_CARD_FIELDS[field]}: {values.get(field) or '—'}"
+           for field in template.visible_fields if field in ID_CARD_FIELDS]
+    )
     return IssuedDocument.objects.create(
         serial=numbering_service.allocate("id_card"),
         kind=DocumentKind.ID_CARD,
@@ -269,6 +292,8 @@ def issue_id_card(
         id_card_template=template,
         issued_on=issued_on,
         issued_by=user,
+        rendered_body=card_body,
+        rendered_design={"header_colour": template.header_colour, "template_name": template.name},
         valid_until=issued_on + relativedelta(months=template.valid_months),
         note=note,
         created_by=user,

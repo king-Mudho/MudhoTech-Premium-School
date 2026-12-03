@@ -173,7 +173,7 @@ class PasswordResetRequestView(APIView):
         # BR-AUTH-005: identical response whether or not the account exists.
         return Response(
             {
-                "detail": "If that account exists, a reset link has been sent.",
+                "detail": "If an eligible account exists, check for reset instructions or contact an administrator.",
             },
             status=status.HTTP_202_ACCEPTED,
         )
