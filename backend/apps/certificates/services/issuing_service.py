@@ -281,6 +281,26 @@ def _design_error(exc) -> CertificateError:
     return CertificateError(exc.code, exc.message)
 
 
+def pack_notes(codes) -> list[str]:
+    """The pack renderer's warning codes as sentences for the person issuing."""
+    notes = []
+    for code in codes:
+        if code == "no_photo":
+            note = "This cardholder has no usable photo; an outline prints where it goes."
+        elif code.endswith("_shrunk"):
+            note = f"The {code[:-len('_shrunk')].replace('_', ' ')} was printed smaller to fit."
+        else:
+            note = code.replace("_", " ").capitalize() + "."
+        if note not in notes:
+            notes.append(note)
+    return notes
+
+
+def notes_for(rendered) -> list[str]:
+    """Readable warnings from either renderer."""
+    return list(getattr(rendered, "notes", None) or pack_notes(rendered.warnings))
+
+
 def render_certificate_artwork(*, template, recipient_name, wording, issued_on,
                                serial="", token="", sample=True):
     """Finished certificate SVG for a template with a pack design or an editor layout."""
@@ -346,21 +366,20 @@ def render_id_card_artwork(*, template, cardholder_name, role_detail, card_numbe
                            valid_until, photo=None, token="", sample=True, id_number="", issued_on=None,
                            photo_field=None):
     """
-    Finished front and back SVG for an ID card template with a pack design or
-    an editor layout. ``photo`` is the pack renderer's data URI; a layout
+    Finished front and back SVG (a ``RenderedCard``) for an ID card template
+    with a pack design or an editor layout. ``photo`` is the pack renderer's data URI; a layout
     crops ``photo_field`` (the image) to its own photo box.
     """
     if template.layout_version_id:
         from apps.certificates.services import layout_service
 
-        drawn = layout_service.render_card_for_template(
+        return layout_service.render_card_for_template(
             template=template,
             values=card_layout_values(template=template, cardholder_name=cardholder_name,
                                       role_detail=role_detail, id_number=id_number, card_number=card_number,
                                       valid_until=valid_until, issued_on=issued_on),
             photo=photo_field, verify_url=verify_url(token) if token else "", sample=sample,
         )
-        return drawn.front, drawn.back
 
     from apps.certificates.designs import ID_CARD_DESIGNS
     from apps.certificates.designs.render import DesignError, render_id_card
@@ -377,12 +396,15 @@ def render_id_card_artwork(*, template, cardholder_name, role_detail, card_numbe
         verify_url=verify_url(token) if token else "",
         sample=sample,
     )
+    from apps.certificates.services.layout_service import RenderedCard
+
     try:
-        front = render_id_card(design, side="front", photo=photo, **common).svg
-        back = render_id_card(design, side="back", **common).svg
+        front = render_id_card(design, side="front", photo=photo, **common)
+        back = render_id_card(design, side="back", **common)
     except DesignError as exc:
         raise _design_error(exc) from exc
-    return front, back
+    codes = [*front.warnings, *back.warnings]
+    return RenderedCard(front=front.svg, back=back.svg, warnings=codes, notes=pack_notes(codes))
 
 
 def _sha256(*parts: str) -> str:
@@ -520,46 +542,15 @@ def issue_id_card(
     _require_active(learner=learner, staff=staff)
 
     issued_on = issued_on or timezone.localdate()
-    if learner is not None:
-        values = _learner_values(learner, issued_on=issued_on, serial="")
-        values.update(phone=learner.phone, blood_group=learner.blood_group)
-    else:
-        values = _staff_values(staff, issued_on=issued_on, serial="")
-        values.update(
-            phone=staff.contact_no, address=staff.local_address,
-            dob=staff.date_of_birth.isoformat() if staff.date_of_birth else "",
-        )
-    # Freeze the selected information at issue time. A later edit to the
-    # person or template must not silently rewrite the card that was issued.
-    shown = [f for f in template.visible_fields if f in ID_CARD_FIELDS]
-    if template.design or template.layout_version_id:
-        # BR-CRT-011 and BR-CRT-024: a designed card never prints private details.
-        shown = [f for f in shown if f not in ID_CARD_PRIVATE_FIELDS]
-    card_body = "\n".join(
-        [template.title or template.name]
-        + [f"{ID_CARD_FIELDS[field]}: {values.get(field) or '—'}" for field in shown]
-    )
+    card_body = _card_body(template, learner=learner, staff=staff, issued_on=issued_on)
     serial = numbering_service.allocate("id_card")
     valid_until = issued_on + relativedelta(months=template.valid_months)
     token = new_verification_token()
     front = back = ""
     if template.design or template.layout_version_id:
-        from apps.certificates.designs.render import photo_data_uri
-
-        person = learner if learner is not None else staff
-        front, back = render_id_card_artwork(
-            template=template,
-            cardholder_name=person.full_name,
-            role_detail=_role_detail(learner=learner, staff=staff),
-            card_number=serial,
-            valid_until=valid_until,
-            photo=None if template.layout_version_id else photo_data_uri(person.photo),
-            photo_field=person.photo,
-            id_number=learner.admission_no if learner is not None else (staff.employee_id or ""),
-            issued_on=issued_on,
-            token=token,
-            sample=False,
-        )
+        front, back = _card_artwork(template, learner=learner, staff=staff, card_number=serial,
+                                    valid_until=valid_until, issued_on=issued_on, token=token,
+                                    sample=False)[:2]
     return _create_once(
         request_key,
         serial=serial,
@@ -581,6 +572,88 @@ def issue_id_card(
         created_by=user,
         updated_by=user,
     )
+
+
+def _card_body(template, *, learner=None, staff=None, issued_on) -> str:
+    """The card's text record: its title and each chosen field, as issued."""
+    if learner is not None:
+        values = _learner_values(learner, issued_on=issued_on, serial="")
+        values.update(phone=learner.phone, blood_group=learner.blood_group)
+    else:
+        values = _staff_values(staff, issued_on=issued_on, serial="")
+        values.update(
+            phone=staff.contact_no, address=staff.local_address,
+            dob=staff.date_of_birth.isoformat() if staff.date_of_birth else "",
+        )
+    # Freeze the selected information at issue time. A later edit to the
+    # person or template must not silently rewrite the card that was issued.
+    shown = [f for f in template.visible_fields if f in ID_CARD_FIELDS]
+    if template.design or template.layout_version_id:
+        # BR-CRT-011 and BR-CRT-024: a designed card never prints private details.
+        shown = [f for f in shown if f not in ID_CARD_PRIVATE_FIELDS]
+    return "\n".join(
+        [template.title or template.name]
+        + [f"{ID_CARD_FIELDS[field]}: {values.get(field) or '—'}" for field in shown]
+    )
+
+
+def _card_artwork(template, *, learner=None, staff=None, card_number, valid_until, issued_on,
+                  token="", sample=True):
+    """Draw the card for one cardholder. Returns (front, back, notes)."""
+    from apps.certificates.designs.render import photo_data_uri
+
+    person = learner if learner is not None else staff
+    drawn = render_id_card_artwork(
+        template=template,
+        cardholder_name=person.full_name,
+        role_detail=_role_detail(learner=learner, staff=staff),
+        card_number=card_number,
+        valid_until=valid_until,
+        photo=None if template.layout_version_id else photo_data_uri(person.photo),
+        photo_field=person.photo,
+        id_number=learner.admission_no if learner is not None else (staff.employee_id or ""),
+        issued_on=issued_on,
+        token=token,
+        sample=sample,
+    )
+    notes = notes_for(drawn)
+    if sample and not template.layout_version_id and not person.photo:
+        # The pack renderer warns only when issuing; the issuer's preview should say so too.
+        notes = pack_notes(["no_photo"]) + notes
+    return drawn.front, drawn.back, notes
+
+
+def preview_id_card(*, template, learner=None, staff=None) -> dict:
+    """
+    BR-CRT-026. What a card would look like for one cardholder, marked SAMPLE,
+    with anything the issuer should know (such as a missing photo). Nothing
+    is issued or numbered.
+    """
+    from dateutil.relativedelta import relativedelta
+
+    if (learner is None) == (staff is None):
+        raise CertificateError("one_recipient", "Choose a learner or a staff member to preview.")
+    if template.audience == Audience.LEARNER and learner is None:
+        raise CertificateError("learner_required", f"{template.name} is a learner template.")
+    if template.audience == Audience.STAFF and staff is None:
+        raise CertificateError("staff_required", f"{template.name} is a staff template.")
+    today = timezone.localdate()
+    result = {"body": _card_body(template, learner=learner, staff=staff, issued_on=today)}
+    if template.design or template.layout_version_id:
+        front, back, notes = _card_artwork(
+            template, learner=learner, staff=staff, card_number="SAMPLE",
+            valid_until=today + relativedelta(months=template.valid_months), issued_on=today,
+        )
+        record = _design_record(template)
+        if template.layout_version_id:
+            width, height = record["width_mm"], record["height_mm"]
+        else:
+            from apps.certificates.designs import ID_CARD_DESIGNS
+
+            design = ID_CARD_DESIGNS[template.design]
+            width, height = design.width_mm, design.height_mm
+        result.update(front=front, back=back, width_mm=width, height_mm=height, notes=notes)
+    return result
 
 
 def _design_record(template) -> dict:

@@ -207,6 +207,17 @@ class PreviewResultSerializer(serializers.Serializer):
     body = serializers.CharField()
     svg = serializers.CharField(required=False)
     warnings = serializers.ListField(child=serializers.CharField(), required=False)
+    #: The warnings as sentences, for the person issuing.
+    notes = serializers.ListField(child=serializers.CharField(), required=False)
+
+
+class CardPreviewResultSerializer(serializers.Serializer):
+    body = serializers.CharField()
+    front = serializers.CharField(required=False)
+    back = serializers.CharField(required=False)
+    width_mm = serializers.FloatField(required=False)
+    height_mm = serializers.FloatField(required=False)
+    notes = serializers.ListField(child=serializers.CharField(), required=False)
 
 
 class ArtworkSerializer(serializers.Serializer):

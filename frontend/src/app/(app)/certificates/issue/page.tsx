@@ -11,7 +11,7 @@
  */
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Eye, FileCheck, Printer } from "lucide-react";
+import { AlertTriangle, Eye, FileCheck, Printer } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { toast } from "sonner";
@@ -39,6 +39,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { cn } from "@/lib/utils";
 import { certificatesService } from "@/services/certificates";
 import { PrintIssuedDocument } from "@/features/certificates/print-issued-document";
 import { printWhenImagesReady, SvgImage } from "@/features/certificates/svg-image";
@@ -60,6 +61,18 @@ export default function IssueDocumentsPage() {
   const [issuedOn, setIssuedOn] = useState("");
   const [preview, setPreview] = useState("");
   const [previewSvg, setPreviewSvg] = useState("");
+  /** ID cards: the back, and whether the card stands upright. */
+  const [previewBack, setPreviewBack] = useState("");
+  const [previewPortrait, setPreviewPortrait] = useState(false);
+  /** What the issuer should know before issuing, such as a missing photo. */
+  const [previewNotes, setPreviewNotes] = useState<string[]>([]);
+
+  function clearPreview() {
+    setPreview("");
+    setPreviewSvg("");
+    setPreviewBack("");
+    setPreviewNotes([]);
+  }
   const [printDocument, setPrintDocument] = useState<IssuedDocument | null>(null);
   const [printArtwork, setPrintArtwork] = useState<DocumentArtwork | null>(null);
   /** One key per issue attempt: a retried request cannot issue twice. */
@@ -143,22 +156,38 @@ export default function IssueDocumentsPage() {
     onSuccess: (document) => {
       requestKey.current = null;
       toast.success(`${document.serial} issued to ${document.recipient_name}.`);
+      clearPreview();
       setPreview(document.rendered_body);
-      setPreviewSvg("");
       void queryClient.invalidateQueries({ queryKey: ["certificates"] });
     },
     onError: (error) => toast.error(message(error, "Could not issue that.")),
   });
 
   const showPreview = useMutation({
-    mutationFn: () =>
-      certificatesService.preview({
+    mutationFn: async () => {
+      const payload = {
         template: Number(templateId),
         ...(isStaff ? { staff: Number(recipientId) } : { learner: Number(recipientId) }),
-      }),
+      };
+      if (kind === "certificate") {
+        const result = await certificatesService.preview(payload);
+        return { body: result.body, front: result.svg ?? "", back: "", portrait: false, notes: result.notes ?? [] };
+      }
+      const result = await certificatesService.previewCard(payload);
+      return {
+        body: result.body,
+        front: result.front ?? "",
+        back: result.back ?? "",
+        portrait: (result.height_mm ?? 0) > (result.width_mm ?? 0),
+        notes: result.notes ?? [],
+      };
+    },
     onSuccess: (result) => {
       setPreview(result.body);
-      setPreviewSvg(result.svg ?? "");
+      setPreviewSvg(result.front);
+      setPreviewBack(result.back);
+      setPreviewPortrait(result.portrait);
+      setPreviewNotes(result.notes);
     },
     onError: (error) => toast.error(message(error, "Could not render that.")),
   });
@@ -212,7 +241,7 @@ export default function IssueDocumentsPage() {
                     setKind(value as DocumentKind);
                     setTemplateId("");
                     setRecipientId("");
-                    setPreview("");
+                    clearPreview();
                   }}
                 >
                   <SelectTrigger id="is-kind">
@@ -229,7 +258,7 @@ export default function IssueDocumentsPage() {
               </div>
               <div className="space-y-2">
                 <Label htmlFor="is-template">Design</Label>
-                <Select value={templateId} onValueChange={(value) => { setTemplateId(value); setRecipientId(""); setPreview(""); }}>
+                <Select value={templateId} onValueChange={(value) => { setTemplateId(value); setRecipientId(""); clearPreview(); }}>
                   <SelectTrigger id="is-template">
                     <SelectValue placeholder="Choose a design" />
                   </SelectTrigger>
@@ -244,7 +273,7 @@ export default function IssueDocumentsPage() {
               </div>
               <div className="space-y-2">
                 <Label htmlFor="is-recipient">{isStaff ? "Staff member" : "Learner"}</Label>
-                <Select value={recipientId} onValueChange={setRecipientId} disabled={!selectedTemplate}>
+                <Select value={recipientId} onValueChange={(value) => { setRecipientId(value); clearPreview(); }} disabled={!selectedTemplate}>
                   <SelectTrigger id="is-recipient">
                     <SelectValue placeholder={selectedTemplate ? `Choose ${isStaff ? "a staff member" : "a learner"}` : "Choose a design first"} />
                   </SelectTrigger>
@@ -270,18 +299,16 @@ export default function IssueDocumentsPage() {
                 />
               </div>
               <div className="flex gap-2">
-                {kind === "certificate" ? (
-                  <Button
-                    variant="outline"
-                    className="flex-1"
-                    onClick={() => showPreview.mutate()}
-                    disabled={
-                      templateId === "" || recipientId === "" || showPreview.isPending
-                    }
-                  >
-                    <Eye className="size-4" aria-hidden /> Preview
-                  </Button>
-                ) : null}
+                <Button
+                  variant="outline"
+                  className="flex-1"
+                  onClick={() => showPreview.mutate()}
+                  disabled={
+                    templateId === "" || recipientId === "" || showPreview.isPending
+                  }
+                >
+                  <Eye className="size-4" aria-hidden /> Preview
+                </Button>
                 <Button
                   className="flex-1"
                   onClick={() => issue.mutate()}
@@ -293,7 +320,7 @@ export default function IssueDocumentsPage() {
                 </Button>
               </div>
               <p className="text-xs text-muted-foreground">
-                A preview renders the wording without issuing anything.
+                A preview shows what will print, and anything to check first, without issuing anything.
               </p>
             </CardContent>
           </Card>
@@ -306,7 +333,32 @@ export default function IssueDocumentsPage() {
                 <CardTitle className="text-base">{previewSvg ? "Preview" : "Wording"}</CardTitle>
               </CardHeader>
               <CardContent>
-                {previewSvg ? (
+                {previewNotes.length ? (
+                  <div className="mb-3 space-y-1 rounded-md border border-amber-500/40 bg-amber-50 p-3 text-sm text-amber-900" role="status">
+                    {previewNotes.map((note) => (
+                      <p key={note} className="flex items-start gap-2">
+                        <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
+                        {note}
+                      </p>
+                    ))}
+                  </div>
+                ) : null}
+                {previewSvg && previewBack ? (
+                  <div className="space-y-2">
+                    <div className={cn("grid gap-3", previewPortrait ? "grid-cols-2 max-w-md" : "sm:grid-cols-2")}>
+                      {[
+                        ["Front", previewSvg],
+                        ["Back", previewBack],
+                      ].map(([label, svg]) => (
+                        <figure key={label} className="space-y-1">
+                          <SvgImage svg={svg} alt={`Preview of the card, ${label.toLowerCase()}`} className="w-full rounded-md border shadow-sm" />
+                          <figcaption className="text-xs text-muted-foreground">{label}</figcaption>
+                        </figure>
+                      ))}
+                    </div>
+                    <p className="text-xs text-muted-foreground">Preview only, marked SAMPLE. The issued card carries its card number and verification code instead.</p>
+                  </div>
+                ) : previewSvg ? (
                   <div className="space-y-2">
                     <SvgImage svg={previewSvg} alt="Preview of the printed certificate" className="w-full rounded-md border shadow-sm" />
                     <p className="text-xs text-muted-foreground">Preview only, marked SAMPLE. The issued copy carries its serial and verification code instead.</p>

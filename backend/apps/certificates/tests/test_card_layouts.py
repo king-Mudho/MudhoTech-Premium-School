@@ -288,3 +288,79 @@ def test_certificate_layouts_are_unchanged(db, seeded):
     preview = layout_service.preview(data)
     assert preview.back_svg == "" and 'width="297mm"' in preview.svg
     assert not re.search(r"cardholder", preview.svg)
+
+
+# ------------------------------------------------------------ copies and issuer previews
+
+
+def test_copying_a_card_layout_keeps_it_a_card(card_layout):
+    copy = layout_service.duplicate_layout(layout=card_layout, name="Card layout copy")
+    assert copy.kind == "id_card"
+    assert copy.latest_version.back_elements == card_layout.latest_version.back_elements
+    data = copy.latest_version.as_layout()
+    assert layout_service.save_version(layout=copy, data={**data, "primary": "#222222"})[1], \
+        "the copy can be saved again as a card"
+
+
+def test_the_issuer_previews_a_layout_card_and_is_told_about_a_missing_photo(
+        admin_client, card_template, tapiwa, tapiwa_enrolment):
+    """BR-CRT-026: the warning reaches the person issuing, before anything is issued."""
+    from apps.certificates.models import IssuedDocument
+
+    before = IssuedDocument.objects.count()
+    response = admin_client.post("/api/v1/certificates/issued/preview-card/",
+                                 {"template": card_template.pk, "learner": tapiwa.pk}, format="json")
+    assert response.status_code == 200, response.data
+    data = response.data
+    assert "Tapiwa Ncube" in _texts(data["front"]) and "SAMPLE" in _texts(data["front"])
+    assert data["back"].startswith("<svg")
+    assert (data["width_mm"], data["height_mm"]) == (85.6, 53.98)
+    assert any("no usable photo" in note for note in data["notes"])
+    assert "Address" not in data["body"] and "Date of birth" not in data["body"]
+    assert IssuedDocument.objects.count() == before, "a preview issues nothing"
+
+
+def test_a_preview_with_a_photo_has_no_photo_warning(card_template, tapiwa, tapiwa_enrolment, settings, tmp_path):
+    settings.MEDIA_ROOT = tmp_path
+    tapiwa.photo = _photo_upload()
+    tapiwa.save()
+    result = issuing_service.preview_id_card(template=card_template, learner=tapiwa)
+    assert "data:image/jpeg;base64," in result["front"]
+    assert not any("photo" in note for note in result["notes"])
+
+
+def test_pack_and_plain_cards_preview_too(db, seeded, tapiwa, tapiwa_enrolment):
+    pack = issuing_service.save_id_card_template(name="Pack card", audience="learner", title="Student card",
+                                                 design="student-navy")
+    result = issuing_service.preview_id_card(template=pack, learner=tapiwa)
+    assert result["front"].startswith("<svg") and result["width_mm"] == ID_CARD_DESIGNS["student-navy"].width_mm
+    assert any("no usable photo" in note for note in result["notes"])
+
+    plain = issuing_service.save_id_card_template(name="Plain card", audience="learner", title="Student card",
+                                                  visible_fields=["name", "admission_no"])
+    result = issuing_service.preview_id_card(template=plain, learner=tapiwa)
+    assert "front" not in result and "ADM01101" in result["body"]
+
+    with pytest.raises(CertificateError) as exc:
+        issuing_service.preview_id_card(template=plain)
+    assert exc.value.code == "one_recipient"
+
+
+def test_the_certificate_preview_explains_its_warnings(admin_client, layout_template_with_logo_gap, tapiwa):
+    response = admin_client.post("/api/v1/certificates/issued/preview/",
+                                 {"template": layout_template_with_logo_gap.pk, "learner": tapiwa.pk},
+                                 format="json")
+    assert response.status_code == 200, response.data
+    assert "logo_missing" in response.data["warnings"]
+    assert any("No school logo" in note for note in response.data["notes"])
+
+
+@pytest.fixture
+def layout_template_with_logo_gap(db, seeded):
+    layout = layout_service.create_layout(name="Logo gap", start="frame-landscape")
+    data = layout.latest_version.as_layout()
+    data["elements"].append({"id": "logo-x", "type": "image", "source": "school_logo",
+                             "x": 20, "y": 20, "w": 20, "h": 20})
+    version, _ = layout_service.save_version(layout=layout, data=data)
+    return issuing_service.save_certificate_template(name="Logo gap cert", audience="learner", body="",
+                                                     layout_version=version)

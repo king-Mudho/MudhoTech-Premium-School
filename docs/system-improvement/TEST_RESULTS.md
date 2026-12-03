@@ -6,7 +6,8 @@
 | Baseline before tranche 1 | — | — | 6 | 5 x `core/test_backup` (no PostgreSQL client folder, environmental), 1 x `helpdesk::test_log_a_complaint` (date-dependent) |
 | After tranche 1 | 2827 | 9 | 6 | **The same 6 failures; nothing new** |
 | After logo/signatures and design review (2026-12-03) | 2924 | 9 | 6 | **The same 6 failures; nothing new** |
-| After the ID-card front/back editor (2026-12-03) | 2975 | 9 | 6 | **The same 6 failures; nothing new** |
+| After the ID-card front/back editor (2026-12-03) | 2958 | 9 | 6 | **The same 6 failures; nothing new** (first recorded as 2975 by a miscount; corrected) |
+| After the card preview and copy fixes (2026-12-03) | 2963 | 9 | 6 | **The same 6 failures; nothing new** |
 
 ## Certificates app
 121 tests pass, including 43 new ones in `apps/certificates/tests/test_designs.py`:
@@ -33,7 +34,9 @@ Existing tests: no assertion changed. Setups that issue documents now make their
 ## ID-card front/back editor (T-ED-01, cards), 2026-12-03
 `apps/certificates/tests/test_card_layouts.py`: 32 pass (CR80 pages in both orientations; every card start draws both sides cleanly with sample and long-name values; private details cannot be printed; only cards have a back and a photo; one photo, one code and unique ids across both sides; card code size and 3 mm margin; pack artwork only on landscape cards; a layout's kind never changes; templates take only their own kind; issuing a layout card with a photo and a decoded QR; no private details on a layout card; a card without a photo issues with a warning; staff cards show the employee ID; a name that cannot fit refuses to issue; a layout used by a card template cannot be deleted; the card layout API; certificate layouts unchanged). Certificates and schoolsettings apps pass with no existing assertion changed. Frontend: tsc and eslint clean.
 
-Browser: created a TEST card layout, edited the back, saw side-labelled checks, saved version 2, and pinned a draft TEST card design to it. Issuing and printing a layout card were not checked in the browser (B-11 blocks approving the TEST design with one administrator); the portrait print sheet is type-checked only. Full backend suite afterwards: 2975 passed, 9 skipped, the same 6 known failures.
+Browser: created a TEST card layout, edited the back, saw side-labelled checks, saved version 2, and pinned a draft TEST card design to it. Issuing and printing a layout card were not checked in the browser (B-11 blocks approving the TEST design with one administrator); the portrait print sheet is type-checked only. Full backend suite afterwards: 2958 passed, 9 skipped, the same 6 known failures.
+
+Follow-up fixes (card preview on the Issue page, readable warnings, copying keeps the kind): 5 more backend tests in `test_card_layouts.py` (37 pass) and 8 node tests in `tests/card-sheet-layout.test.mjs` (frontend `npm test` 17/17). Full backend suite: 2963 passed, 9 skipped, the same 6 known failures.
 
 ## Frontend
 - `node --test`: 9/9 pass.

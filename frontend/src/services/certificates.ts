@@ -103,7 +103,13 @@ export const certificatesService = {
     template: number;
     learner?: number | null;
     staff?: number | null;
-  }) => api.post<{ body: string; svg?: string; warnings?: string[] }>("/certificates/issued/preview/", payload),
+  }) => api.post<{ body: string; svg?: string; warnings?: string[]; notes?: string[] }>("/certificates/issued/preview/", payload),
+  /** An ID card for one cardholder, marked SAMPLE, with anything the issuer should know. Issues nothing. */
+  previewCard: (payload: { template: number; learner?: number | null; staff?: number | null }) =>
+    api.post<{ body: string; front?: string; back?: string; width_mm?: number; height_mm?: number; notes?: string[] }>(
+      "/certificates/issued/preview-card/",
+      payload
+    ),
   /** Finished artwork frozen at issue (404 for plain-layout documents). */
   artwork: (id: number) => api.get<DocumentArtwork>(`/certificates/issued/${id}/artwork/`),
   /** The design pack, each as a SAMPLE rendering. */

@@ -33,6 +33,7 @@ from apps.certificates.serializers import (
     IssueRegisterRowSerializer,
     IssuedDocumentSerializer,
     LearnerDocumentRowSerializer,
+    CardPreviewResultSerializer,
     PreviewResultSerializer,
     PreviewSerializer,
     RevokeDocumentSerializer,
@@ -292,6 +293,7 @@ class IssuedDocumentViewSet(viewsets.ReadOnlyModelViewSet):
         "id_card": "add",
         "batch": "add",
         "preview": "view",
+        "preview_card": "view",
         "artwork": "view",
         # Revoking withdraws a document the school has already handed over.
         "revoke": "approve",
@@ -437,7 +439,29 @@ class IssuedDocumentViewSet(viewsets.ReadOnlyModelViewSet):
                     recipient_name=person.full_name if person else issuing_service.SAMPLE_RECIPIENT,
                     wording=body, issued_on=None, sample=True,
                 )
-                result.update(svg=rendered.svg, warnings=list(rendered.warnings))
+                result.update(svg=rendered.svg, warnings=list(rendered.warnings),
+                              notes=issuing_service.notes_for(rendered))
+        except CertificateError as exc:
+            return _error(exc)
+        return Response(result)
+
+    @extend_schema(request=PreviewSerializer, responses=CardPreviewResultSerializer)
+    @action(detail=False, methods=["post"], url_path="preview-card")
+    def preview_card(self, request):
+        """A SAMPLE of an ID card for one cardholder, without issuing (BR-CRT-026)."""
+        serializer = PreviewSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        from apps.learners.models import Learner
+        from apps.staff.models import StaffProfile
+
+        try:
+            result = issuing_service.preview_id_card(
+                template=_lookup(IdCardTemplate, data["template"], "ID card design"),
+                learner=_optional(Learner, data.get("learner"), "learner"),
+                staff=_optional(StaffProfile, data.get("staff"), "staff member"),
+            )
         except CertificateError as exc:
             return _error(exc)
         return Response(result)

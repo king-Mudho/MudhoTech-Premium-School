@@ -268,7 +268,7 @@ def draw(layout: dict, *, values: dict, sample: bool, logo=None, verify_url: str
     ``signatures`` maps signatory ids to (png bytes, width px, height px) for
     the signatories who may sign now; any other id is a problem. ``side``
     picks the front or back of an ID card; ``photo`` is the cardholder's
-    photo image field (or None).
+    photo image field, possibly empty, or None when there is no cardholder.
     """
     signatures = signatures or {}
     page = PAGES[layout["page"]]
@@ -335,7 +335,9 @@ def draw(layout: dict, *, values: dict, sample: bool, logo=None, verify_url: str
                         f"{el['name'] or eid}: the signature prints at about {int(dpi)} dpi at this size; "
                         f"upload a larger scan (at least {MIN_LOGO_DPI} dpi).", eid))
         elif kind == "image" and el["source"] == "photo":
-            uri = None if sample else photo_image(photo, ew, eh)
+            # ``photo`` is None only when there is no cardholder (the editor's
+            # sample); a cardholder without a photo passes an empty field.
+            uri = photo_image(photo, ew, eh) if photo is not None else None
             if uri:
                 parts.append(
                     f'<defs><clipPath id="clip-{_esc(eid)}"><rect x="{_fmt(x)}" y="{_fmt(y)}" '
@@ -344,8 +346,9 @@ def draw(layout: dict, *, values: dict, sample: bool, logo=None, verify_url: str
                     f'preserveAspectRatio="xMidYMid slice" clip-path="url(#clip-{_esc(eid)})" href="{uri}"/>'
                 )
             else:
-                if not sample:
-                    out.findings.append(Finding("no_photo", "This cardholder has no usable photo.", eid))
+                if photo is not None or not sample:
+                    out.findings.append(Finding(
+                        "no_photo", "This cardholder has no usable photo; an outline prints where it goes.", eid))
                 parts.append(_photo_placeholder(x, y, ew, eh))
         elif kind == "image":
             uri, dpi = logo_image(logo, ew, eh) if logo else (None, None)

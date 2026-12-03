@@ -1,3 +1,4 @@
+import { type LANDSCAPE, SHEET_H, SHEET_W, sheetsFor, slot } from "@/features/certificates/card-sheet-layout.mjs";
 import { SvgImage } from "@/features/certificates/svg-image";
 import type { DocumentArtwork, IssuedDocument } from "@/types/certificates";
 
@@ -52,41 +53,7 @@ export function PrintIssuedDocument({
 
 // ------------------------------------------------------------------ card sheet
 
-/** ISO/IEC 7810 ID-1 (CR80), in millimetres. */
-const CARD_LONG = 85.6;
-const CARD_SHORT = 53.98;
-const SHEET_W = 210;
-const SHEET_H = 297;
-const GAP = 6;
-
-interface Grid {
-  cardW: number;
-  cardH: number;
-  cols: number;
-  rows: number;
-  left: number;
-  top: number;
-}
-
-function grid(cardW: number, cardH: number, cols: number, rows: number): Grid {
-  return {
-    cardW, cardH, cols, rows,
-    left: (SHEET_W - (cols * cardW + (cols - 1) * GAP)) / 2,
-    top: (SHEET_H - (rows * cardH + (rows - 1) * GAP)) / 2,
-  };
-}
-
-/** Landscape cards: 2 × 4. Portrait cards: 3 × 3. Both fit A4 portrait with 6 mm gaps. */
-const LANDSCAPE = grid(CARD_LONG, CARD_SHORT, 2, 4);
-const PORTRAIT = grid(CARD_SHORT, CARD_LONG, 3, 3);
-
-function slot(index: number, mirrored: boolean, g: Grid) {
-  const row = Math.floor(index / g.cols);
-  const column = index % g.cols;
-  // The back of a card printed long-edge duplex lands in the mirrored column.
-  const col = mirrored ? g.cols - 1 - column : column;
-  return { x: g.left + col * (g.cardW + GAP), y: g.top + row * (g.cardH + GAP) };
-}
+type Grid = typeof LANDSCAPE;
 
 function CutMarks({ count, mirrored, g }: { count: number; mirrored: boolean; g: Grid }) {
   const lines: string[] = [];
@@ -135,10 +102,6 @@ function SheetPage({ cards, side, g }: { cards: SheetCard[]; side: "front" | "ba
   );
 }
 
-function isPortrait(artwork: DocumentArtwork) {
-  return artwork.height_mm > artwork.width_mm;
-}
-
 /**
  * ID cards at true CR80 size on A4 portrait sheets with corner cut marks:
  * eight landscape cards or nine portrait cards to a sheet. A batch with both
@@ -147,19 +110,11 @@ function isPortrait(artwork: DocumentArtwork) {
  * up behind its front.
  */
 export function CardSheet({ cards }: { cards: SheetCard[] }) {
-  const groups: [string, Grid, SheetCard[]][] = [
-    ["landscape", LANDSCAPE, cards.filter((c) => !isPortrait(c.artwork))],
-    ["portrait", PORTRAIT, cards.filter((c) => isPortrait(c.artwork))],
-  ];
   const pages: React.ReactNode[] = [];
-  for (const [name, g, group] of groups) {
-    const per = g.cols * g.rows;
-    for (let i = 0; i < group.length; i += per) {
-      const sheet = group.slice(i, i + per);
-      pages.push(<SheetPage key={`${name}-${i}-front`} cards={sheet} side="front" g={g} />);
-      if (sheet.some((card) => card.artwork.back)) {
-        pages.push(<SheetPage key={`${name}-${i}-back`} cards={sheet} side="back" g={g} />);
-      }
+  for (const [index, sheet] of sheetsFor(cards).entries()) {
+    pages.push(<SheetPage key={`${index}-front`} cards={sheet.cards} side="front" g={sheet.grid} />);
+    if (sheet.cards.some((card) => card.artwork.back)) {
+      pages.push(<SheetPage key={`${index}-back`} cards={sheet.cards} side="back" g={sheet.grid} />);
     }
   }
   return <article className="print-region print-a4-portrait hidden bg-white print:block">{pages}</article>;

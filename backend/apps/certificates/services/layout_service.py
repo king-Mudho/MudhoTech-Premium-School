@@ -20,7 +20,7 @@ BR-CRT-024  An ID-card layout has a front and a back on a CR80 card and may
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from django.db import transaction
 from django.utils import timezone
@@ -265,7 +265,7 @@ def duplicate_layout(*, layout: CertificateLayout, name: str, user=None) -> Cert
     if CertificateLayout.objects.filter(name__iexact=name).exists():
         raise CertificateError("name_taken", "A layout with that name already exists.")
     source = layout.latest_version
-    copy = CertificateLayout.objects.create(name=name, description=layout.description,
+    copy = CertificateLayout.objects.create(name=name, description=layout.description, kind=layout.kind,
                                             created_by=user, updated_by=user)
     _write_version(copy, source.as_layout(), note=f"Copied from {layout.name} v{source.number}", user=user)
     return copy
@@ -308,10 +308,17 @@ def require_usable(version: CertificateLayoutVersion):
 # ----------------------------------------------------------------- issuing
 
 
+def _notes(findings) -> list[str]:
+    """The warnings as sentences for the person issuing, each once."""
+    return list(dict.fromkeys(f.message for f in findings))
+
+
 @dataclass
 class Rendered:
     svg: str
     warnings: list[str]
+    #: The same warnings as sentences, for the person issuing.
+    notes: list[str] = field(default_factory=list)
 
 
 def render_for_template(*, template, recipient_name: str, wording: str, issued_on, serial="",
@@ -335,7 +342,7 @@ def render_for_template(*, template, recipient_name: str, wording: str, issued_o
                  verify_url=verify_url, show_placeholders=sample, signatures=active_signatures(layout))
     if drawn.problems:
         raise CertificateError("layout_problem", drawn.problems[0].message)
-    return Rendered(svg=drawn.svg, warnings=[f.code for f in drawn.warnings])
+    return Rendered(svg=drawn.svg, warnings=[f.code for f in drawn.warnings], notes=_notes(drawn.warnings))
 
 
 @dataclass
@@ -343,6 +350,7 @@ class RenderedCard:
     front: str
     back: str
     warnings: list[str]
+    notes: list[str] = field(default_factory=list)
 
 
 def render_card_for_template(*, template, values: dict, photo=None, verify_url="",
@@ -366,8 +374,9 @@ def render_card_for_template(*, template, values: dict, photo=None, verify_url="
     side, first = _first_problem(drawn)
     if first is not None:
         raise CertificateError("layout_problem", f"Card {side}: {first.message}")
+    found = [f for d in drawn.values() for f in d.warnings]
     return RenderedCard(front=drawn["front"].svg, back=drawn["back"].svg,
-                        warnings=[f.code for d in drawn.values() for f in d.warnings])
+                        warnings=[f.code for f in found], notes=_notes(found))
 
 
 def page_size(version: CertificateLayoutVersion):

@@ -44,10 +44,18 @@ Last updated: 2026-12-03. Branch `feat/school-pulse-shell-portal`. Tranche 1 is 
 - Open decision B-11: single-administrator schools cannot self-approve.
 - Next: the ID-card front/back editor, or T-CRT-12 once a PDF engine is chosen (B-01).
 
-## ID-card front/back editor (T-ED-01, cards), 2026-12-03, uncommitted
+## ID-card front/back editor (T-ED-01, cards), 2026-12-03, committed 510bcbf and pushed
 - Backend: card pages `card-landscape` and `card-portrait` (CR80) with a 3 mm safe margin and 12 mm minimum code (B-12); `CARD_FIELDS` with no private details; layout `kind`; `back_background` and `back_elements` on versions; `IdCardTemplate.layout_version`; migration `certificates.0009_id_card_layouts` (applied to the dev DB). Card starts `card-design:<key>`, `card-frame-*`, `card-blank-*`. Issuing draws both sides with the photo and a real code (BR-CRT-024..026). Tests `test_card_layouts.py` (32 pass); certificates and schoolsettings apps pass.
 - Frontend: the gallery has Certificates / ID cards, card starting points and front-and-back thumbnails; the editor has a Front/Back switch, card-sized new elements, a Photo element, card fields, per-side backgrounds and side-labelled checks (clicking one opens its side); the Designs page lets an ID-card design use a card layout and move to its latest version; the print sheet lays portrait cards 3 × 3. tsc and eslint clean.
 - Browser-checked: created "TEST card editor check" from the navy-and-gold pack card, both sides drawn; added text on the back (card-sized), overlap warning, a safe-margin problem labelled "Back" and shown on the Back switch, clicking it from the front switched sides, undo, saved version 2 (10 front, 8 back elements); added the draft ID-card design "TEST card layout design" pinned to it (no field list); gallery thumbnail shows both sides.
 - Not checked in the browser: issuing and printing a layout card, because B-11 stops the only administrator approving the TEST design. The issuing path is covered by tests (photo, decoded QR, no private details); the portrait print sheet is type-checked only.
 - Dev DB holds the layout "TEST card editor check" and the draft design "TEST card layout design" (nothing issued; both can be deleted, the design first).
 - Open decision B-12: confirm the card margin and code size on the school's printer.
+
+## Follow-up fixes after the ID-card editor, 2026-12-03, committed and pushed
+- Fixed: copying an ID-card layout made a certificate-kind layout on a card page (`duplicate_layout` now keeps `kind`).
+- Added: an ID-card preview on the Issue page (front and back, any card kind) through `POST /certificates/issued/preview-card/`; nothing is issued or numbered. Previews of certificates and cards now list warnings as sentences (`notes`), so the missing-photo warning of BR-CRT-026 reaches the issuer.
+- Changed: a cardholder without a photo is warned about in previews too; the editor's sample (no cardholder) is not.
+- Added: the print-sheet geometry moved to `features/certificates/card-sheet-layout.mjs` with node tests (8), covering portrait cards 3 × 3, gaps, margins, mirrored backs and mixed batches.
+- Browser-checked: the TEST pack card previewed for a learner with no photo (both sides and the warning); the draft layout card previewed through the API with the warning and no document issued; a card layout copied (kind kept) and the copy deleted; the Register card sheet still prints the front at 16.4 / 31.54 mm and the back at 108 mm.
+- Left as is: "not found" errors from the certificates API return 409, which an existing test (`test_parity`) asserts.
