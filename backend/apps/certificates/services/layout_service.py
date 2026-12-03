@@ -78,6 +78,22 @@ def sample_values(*, stress=False, title="", wording="") -> dict:
     return {**base, "school_name": school.name, "school_motto": school.motto}
 
 
+def signatory_ids(layout: dict) -> list[int]:
+    return sorted({e["signatory"] for e in layout["elements"]
+                   if e["type"] == "image" and e.get("source") == "signature"})
+
+
+def active_signatures(layout: dict) -> dict:
+    """Signature images for the layout's signatories who are active now."""
+    from apps.certificates.models import Signatory
+
+    ids = signatory_ids(layout)
+    if not ids:
+        return {}
+    return {s.pk: (bytes(s.signature_png), s.width_px, s.height_px)
+            for s in Signatory.objects.filter(pk__in=ids, is_active=True)}
+
+
 @dataclass
 class Preview:
     svg: str
@@ -98,7 +114,7 @@ def preview(data: dict, *, stress=False, title="", wording="") -> Preview:
         title = title or design.title
         wording = wording or design.default_wording
     drawn = draw(layout, values=sample_values(stress=stress, title=title, wording=wording),
-                 sample=True, logo=_school().logo)
+                 sample=True, logo=_school().logo, signatures=active_signatures(layout))
     page = PAGES[layout["page"]]
     return Preview(svg=drawn.svg, findings=[f.as_dict() for f in drawn.findings], fitted=drawn.fitted,
                    width_mm=page.width_mm, height_mm=page.height_mm)
@@ -208,8 +224,9 @@ def delete_layout(*, layout: CertificateLayout):
 
 def require_usable(version: CertificateLayoutVersion):
     """BR-CRT-015. A template may only use a version whose sample draws cleanly."""
-    drawn = draw(version.as_layout(), values=sample_values(), sample=True, logo=None,
-                 show_placeholders=False)
+    layout = version.as_layout()
+    drawn = draw(layout, values=sample_values(), sample=True, logo=None,
+                 show_placeholders=False, signatures=active_signatures(layout))
     if drawn.problems:
         first = drawn.problems[0]
         raise CertificateError(
@@ -243,8 +260,9 @@ def render_for_template(*, template, recipient_name: str, wording: str, issued_o
     }
     if not sample and not verify_url:
         raise CertificateError("unissued", "An issued certificate needs a verification link.")
-    drawn = draw(version.as_layout(), values=values, sample=sample, logo=school.logo,
-                 verify_url=verify_url, show_placeholders=sample)
+    layout = version.as_layout()
+    drawn = draw(layout, values=values, sample=sample, logo=school.logo,
+                 verify_url=verify_url, show_placeholders=sample, signatures=active_signatures(layout))
     if drawn.problems:
         raise CertificateError("layout_problem", drawn.problems[0].message)
     return Rendered(svg=drawn.svg, warnings=[f.code for f in drawn.warnings])

@@ -132,7 +132,7 @@ _COMMON = {"id", "type", "name", "x", "y", "w", "h", "locked", "essential"}
 _ALLOWED = {
     "text": _COMMON | {"text", "font", "size_pt", "min_size_pt", "bold", "italic", "align",
                        "valign", "color", "uppercase", "letter_spacing_pt", "line_height"},
-    "image": _COMMON | {"source"},
+    "image": _COMMON | {"source", "signatory"},
     "qr": _COMMON | {"color"},
     "line": _COMMON | {"color", "stroke_mm"},
     "rect": _COMMON | {"fill", "stroke", "stroke_mm", "radius_mm"},
@@ -200,7 +200,14 @@ def _element(raw, page: PageSize) -> dict:
                                            element=eid)
         out["line_height"] = _number(data["line_height"], name="Line height", lo=1, hi=2, element=eid)
     elif kind == "image":
-        out["source"] = _choice(data["source"], ("school_logo",), name="source", element=eid)
+        out["source"] = _choice(data["source"], ("school_logo", "signature"), name="source", element=eid)
+        if out["source"] == "signature":
+            signatory = data.get("signatory")
+            if isinstance(signatory, bool) or not isinstance(signatory, int) or signatory < 1:
+                raise LayoutError("signatory_required", "Choose whose signature this is.", element=eid)
+            out["signatory"] = signatory
+        elif "signatory" in raw:
+            raise LayoutError("unknown_property", "Only a signature names a signatory.", element=eid)
     elif kind == "qr":
         if abs(out["w"] - out["h"]) > 0.01:
             raise LayoutError("qr_not_square", "The verification code must be square.", element=eid)

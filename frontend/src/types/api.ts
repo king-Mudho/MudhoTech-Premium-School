@@ -98,11 +98,19 @@ export interface School {
   phone: string;
   address: string;
   website: string;
+  motto: string;
   logo: string | null;
   base_currency: number | null;
   base_currency_code: string | null;
   timezone_name: string;
   date_format: string;
+}
+
+export interface SchoolLogo {
+  /** PNG data URI, or null when the school has no logo. */
+  logo: string | null;
+  width_px: number | null;
+  height_px: number | null;
 }
 
 export interface GradeBand {

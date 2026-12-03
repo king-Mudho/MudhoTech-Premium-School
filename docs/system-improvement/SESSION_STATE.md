@@ -28,3 +28,10 @@ Last updated: 2026-12-03. Branch `feat/school-pulse-shell-portal`. Tranche 1 is 
 - Dev DB holds a test layout "TEST editor check" (2 versions, no templates). Delete or keep as the user prefers.
 - Done since: rules BR-CRT-013..016, ADR-009/010, test results, in-app link guard for unsaved changes.
 - Still to do: ID-card front/back editor; template lifecycle (T-CRT-14); logo/signature uploads (T-CRT-13).
+
+## Logo and signatures (T-CRT-13), 2026-12-03, uncommitted
+- Backend: `certificates/branding.py` (BR-CRT-017), `Signatory` model, migrations `certificates.0005_signatory` and `0006_signatory_permission` (both applied to the dev DB), `services/signatory_service.py` (BR-CRT-018/019), API `/certificates/signatories/`, signature image elements in layouts, `GET/POST/DELETE /settings/school/logo/`, `motto` on the school profile. Tests `test_branding.py` (13 pass); certificates and schoolsettings apps pass.
+- Frontend: logo card and motto on Settings → School Profile; `/certificates/signatories`; "Signature…" add menu and "Signed by" field in the template editor. tsc and eslint clean.
+- Browser-checked: a non-image logo is refused; a synthetic logo uploaded, shown (600×600) and then removed, so the school has no logo again; a signatory added from a synthetic JPEG (trimmed 800×260 → 674×166); the signature added to "TEST editor check" in the editor and drawn, then undone without saving.
+- Dev DB now holds a signatory "TEST Signatory" (used by no layout, so it can be deleted from the Signatories page).
+- Next: T-CRT-14 (template lifecycle) or the ID-card front/back editor.

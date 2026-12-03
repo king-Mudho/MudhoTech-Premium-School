@@ -525,9 +525,15 @@ def _design_record(template) -> dict:
         from apps.certificates.layouts import PAGES
 
         page = PAGES[version.page]
+        from apps.certificates.models import Signatory
+        from apps.certificates.services.layout_service import signatory_ids
+
         record = {"layout": version.layout.name, "layout_id": version.layout_id,
                   "layout_version": version.number, "engine_revision": version.engine_revision,
-                  "page": version.page, "width_mm": page.width_mm, "height_mm": page.height_mm}
+                  "page": version.page, "width_mm": page.width_mm, "height_mm": page.height_mm,
+                  # Who signed, as they were named at issue (the images are in the artwork).
+                  "signatories": [{"id": s.pk, "name": s.name, "title": s.title}
+                                  for s in Signatory.objects.filter(pk__in=signatory_ids(version.as_layout()))]}
         if template.design_title:
             record["design_title"] = template.design_title
         return record

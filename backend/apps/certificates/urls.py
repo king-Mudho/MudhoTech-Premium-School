@@ -3,6 +3,7 @@ from rest_framework.routers import DefaultRouter
 
 from .views import (
     CertificateLayoutViewSet,
+    SignatoryViewSet,
     CertificateTemplateViewSet,
     DesignCatalogueView,
     ExpiringCardsView,
@@ -20,6 +21,7 @@ router.register("designs", CertificateTemplateViewSet, basename="design")
 router.register("id-card-designs", IdCardTemplateViewSet, basename="id-card-design")
 router.register("issued", IssuedDocumentViewSet, basename="issued")
 router.register("layouts", CertificateLayoutViewSet, basename="layout")
+router.register("signatories", SignatoryViewSet, basename="signatory")
 
 urlpatterns = [
     path("register/", IssueRegisterView.as_view(), name="register"),

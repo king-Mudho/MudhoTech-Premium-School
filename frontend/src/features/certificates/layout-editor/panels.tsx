@@ -136,6 +136,7 @@ export function PropertiesPanel({
   fields,
   fitted,
   hasLogo,
+  signatories,
   minQr,
   onPatch,
 }: {
@@ -145,6 +146,7 @@ export function PropertiesPanel({
   fields: Record<string, string>;
   fitted?: number;
   hasLogo: boolean;
+  signatories: LayoutEditorOptions["signatories"];
   minQr: number;
   onPatch: Patch;
 }) {
@@ -234,7 +236,41 @@ export function PropertiesPanel({
         </>
       ) : null}
 
-      {el.type === "image" ? (
+      {el.type === "image" && el.source === "signature" ? (
+        <div className="space-y-2">
+          <Label htmlFor={`${p}-signatory`} className="text-xs">Signed by</Label>
+          <Select
+            value={el.signatory ? String(el.signatory) : ""}
+            onValueChange={(v) => {
+              const who = signatories.find((s) => s.id === Number(v));
+              onPatch({ signatory: Number(v), ...(who ? { name: `Signature · ${who.name}`.slice(0, 80) } : {}) }, `${el.id}-signatory`);
+            }}
+            disabled={off}
+          >
+            <SelectTrigger id={`${p}-signatory`} size="sm" className="h-8 w-full">
+              <SelectValue placeholder="Choose a signatory" />
+            </SelectTrigger>
+            <SelectContent>
+              {signatories.map((s) => (
+                <SelectItem key={s.id} value={String(s.id)}>
+                  {s.name} · {s.title}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {el.signatory && !signatories.some((s) => s.id === el.signatory) ? (
+            <p className="text-xs text-amber-700">
+              This signatory has been withdrawn or deleted. Choose someone else before templates can use this layout.
+            </p>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              Prints the signature in this box, sitting on its bottom edge. Put the name and title as text beneath it. You will be warned if it would print below 150 dpi.
+            </p>
+          )}
+        </div>
+      ) : null}
+
+      {el.type === "image" && el.source !== "signature" ? (
         <p className={cn("text-xs", hasLogo ? "text-muted-foreground" : "text-amber-700")}>
           {hasLogo
             ? "Prints the school logo from school settings, keeping its shape inside this box. You will be warned if it would print below 150 dpi."
@@ -300,7 +336,7 @@ export function PagePanel({
   );
 }
 
-const TYPE_LABEL: Record<LayoutElement["type"], string> = { text: "Text", image: "Logo", qr: "Code", line: "Line", rect: "Box" };
+const TYPE_LABEL: Record<LayoutElement["type"], string> = { text: "Text", image: "Image", qr: "Code", line: "Line", rect: "Box" };
 
 export function LayersPanel({
   elements,

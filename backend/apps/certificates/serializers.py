@@ -1,6 +1,7 @@
 from rest_framework import serializers
 
 from apps.certificates.models import (
+    Signatory,
     CertificateLayout,
     CertificateLayoutVersion,
     CertificateTemplate,
@@ -289,3 +290,33 @@ class DuplicateLayoutSerializer(serializers.Serializer):
 
 class RestoreLayoutVersionSerializer(serializers.Serializer):
     number = serializers.IntegerField(min_value=1)
+
+
+class SignatorySerializer(serializers.ModelSerializer):
+    """The signature comes back as a data URI, only to users with access."""
+
+    signature = serializers.SerializerMethodField()
+    layout_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Signatory
+        fields = ("id", "name", "title", "is_active", "width_px", "height_px", "signature", "layout_count",
+                  "created_at", "updated_at")
+        read_only_fields = fields
+
+    def get_signature(self, obj) -> str:
+        from apps.certificates.branding import png_data_uri
+
+        return png_data_uri(bytes(obj.signature_png))
+
+    def get_layout_count(self, obj) -> int:
+        from apps.certificates.services.signatory_service import layouts_using
+
+        return len(layouts_using(obj))
+
+
+class SignatoryWriteSerializer(serializers.Serializer):
+    name = serializers.CharField(max_length=120, required=False)
+    title = serializers.CharField(max_length=120, required=False)
+    is_active = serializers.BooleanField(required=False)
+    signature = serializers.FileField(required=False)

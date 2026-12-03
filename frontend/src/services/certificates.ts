@@ -17,6 +17,7 @@ import type {
   LayoutVersion,
   LayoutVersionSummary,
   LearnerDocuments,
+  Signatory,
 } from "@/types/certificates";
 
 type ListParams = Record<string, string | number | boolean | undefined | null>;
@@ -134,6 +135,15 @@ export const certificatesService = {
     api.post<CertificateLayout>(`/certificates/layouts/${id}/duplicate/`, { name }),
   archiveLayout: (id: number, archived: boolean) =>
     api.post<CertificateLayout>(`/certificates/layouts/${id}/${archived ? "archive" : "unarchive"}/`, {}),
+
+  listSignatories: (params?: ListParams) =>
+    api.get<Signatory[]>("/certificates/signatories/", { params }),
+  /** Multipart: name, title, signature (PNG or JPEG file). */
+  createSignatory: (form: FormData) => api.post<Signatory>("/certificates/signatories/", form),
+  /** Multipart; any of name, title, is_active, signature. */
+  updateSignatory: (id: number, form: FormData) =>
+    api.patch<Signatory>(`/certificates/signatories/${id}/`, form),
+  deleteSignatory: (id: number) => api.delete<void>(`/certificates/signatories/${id}/`),
 
   learnerDocuments: (learner: number) =>
     api.get<LearnerDocuments>("/certificates/learner/", { params: { learner } }),

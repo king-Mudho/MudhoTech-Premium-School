@@ -66,6 +66,7 @@ import {
   type Handle,
   mm,
   newElement,
+  newSignature,
   nextId,
   type Page,
   resize,
@@ -194,6 +195,19 @@ export function LayoutEditor({
       return;
     }
     const el = newElement(type, doc.elements, page, text, options.min_qr_mm);
+    update((els) => [...els, el]);
+    setSelected([el.id]);
+    setPanel("element");
+  }
+
+  function addSignature(id: number) {
+    const signatory = options.signatories.find((s) => s.id === id);
+    if (!signatory) return;
+    if (doc.elements.length >= options.max_elements) {
+      toast.error(`A layout holds at most ${options.max_elements} elements.`);
+      return;
+    }
+    const el = newSignature(signatory, doc.elements, page);
     update((els) => [...els, el]);
     setSelected([el.id]);
     setPanel("element");
@@ -472,6 +486,18 @@ export function LayoutEditor({
             <Button size="sm" variant="ghost" onClick={() => add("image")} title="Add the school logo">
               <ImageIcon className="size-4" aria-hidden /> Logo
             </Button>
+            <Select value="" onValueChange={(v) => addSignature(Number(v))} disabled={!options.signatories.length}>
+              <SelectTrigger size="sm" className="h-8 w-36" aria-label="Add a signature" title={options.signatories.length ? "Add a signatory's signature" : "Add signatories under Certificates → Signatories first"}>
+                <SelectValue placeholder={options.signatories.length ? "Signature…" : "No signatories"} />
+              </SelectTrigger>
+              <SelectContent>
+                {options.signatories.map((s) => (
+                  <SelectItem key={s.id} value={String(s.id)}>
+                    {s.name} · {s.title}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             <Button size="sm" variant="ghost" onClick={() => add("qr")} disabled={hasQr} title={hasQr ? "A layout has one verification code" : "Add the verification code"}>
               <QrCode className="size-4" aria-hidden /> Code
             </Button>
@@ -688,6 +714,7 @@ export function LayoutEditor({
                   fields={options.fields}
                   fitted={preview.data?.fitted[single.id]}
                   hasLogo={options.has_logo}
+                  signatories={options.signatories}
                   minQr={options.min_qr_mm}
                   onPatch={(patch, key) => patchElement(single.id, patch, key)}
                 />

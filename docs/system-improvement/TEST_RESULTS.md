@@ -20,6 +20,9 @@
 
 No existing test was changed. One existing assertion (`test_issue_an_id_card`) exposed that plain templates' `rendered_design` was gaining keys; the code was fixed, not the test.
 
+## Logo and signatures (T-CRT-13)
+`apps/certificates/tests/test_branding.py`: 13 pass (re-encoding drops EXIF, SVG/GIF/empty refused, size limits, white to transparent and trim, signature elements need a signatory, active signature drawn and recorded, withdrawn signatory blocks use and issuing while earlier artwork keeps it, in-use signatory cannot be deleted, low-resolution warning, signatory API incl. 403 for teachers, logo upload sanitised and raw logo PATCH ignored). `apps/certificates` and `apps/schoolsettings` together: all pass. No existing test changed.
+
 ## Frontend
 - `node --test`: 9/9 pass.
 - `tsc --noEmit`: clean.

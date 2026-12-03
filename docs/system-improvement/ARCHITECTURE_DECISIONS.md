@@ -64,3 +64,14 @@ Starting a layout from a pack design converts that design's text positions into
 editable elements (`starter_from_design`) and uses the design's ornaments, with all of
 its text removed, as the background. The 12 designs share one text arrangement, so the
 elements line up with their rules, medals and signature lines.
+
+## ADR-011: Signatures live in the database; the logo is set only through a checked upload
+A signature image is something to forge with, so it is not put at a public media URL.
+`Signatory.signature_png` holds the cleaned PNG in the database, the API returns it only
+to users with `certificates.signatory` view rights, and it otherwise leaves the server only
+inside rendered artwork. The school logo is already public (it prints on every document),
+so it stays a media file, but `logo` is read-only on the profile serializer and can only be
+written by `POST /settings/school/logo/`, which checks and re-encodes it. The new
+`certificates.signatory` module was added to existing databases by a data migration
+(`certificates.0006`) that copies each role's `certificates.template` rights, rather than
+re-running the seed, so customised roles are left alone.

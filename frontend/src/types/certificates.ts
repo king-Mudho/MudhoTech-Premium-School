@@ -260,7 +260,9 @@ export interface TextElement extends LayoutElementBase {
 
 export interface ImageElement extends LayoutElementBase {
   type: "image";
-  source: "school_logo";
+  source: "school_logo" | "signature";
+  /** Required when source is "signature". */
+  signatory?: number | null;
 }
 
 export interface QrElement extends LayoutElementBase {
@@ -344,4 +346,20 @@ export interface LayoutEditorOptions {
   min_qr_mm: number;
   max_elements: number;
   has_logo: boolean;
+  /** Active signatories a signature element can use. */
+  signatories: { id: number; name: string; title: string }[];
+}
+
+export interface Signatory {
+  id: number;
+  name: string;
+  title: string;
+  /** PNG data URI of the cleaned signature. */
+  signature: string;
+  width_px: number;
+  height_px: number;
+  is_active: boolean;
+  layout_count: number;
+  created_at: string;
+  updated_at: string;
 }

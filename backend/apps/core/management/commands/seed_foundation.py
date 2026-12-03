@@ -231,6 +231,8 @@ CATALOGUE = {
         # approve.
         ("certificates.issue", "Issue Documents", True),
         ("certificates.register", "Issue Register", False),
+        # Who may sign certificates, and their signature images.
+        ("certificates.signatory", "Signatories", False),
     ]),
     "helpdesk": ("Help Desk", 220, [
         ("helpdesk.enquiry", "Admission Enquiries", False),

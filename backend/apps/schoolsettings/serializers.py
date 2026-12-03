@@ -58,11 +58,14 @@ class SchoolSerializer(serializers.ModelSerializer):
         model = School
         # Base currency is managed by the currency service, not independently
         # through the school-profile endpoint.
-        read_only_fields = ("base_currency",)
+        # The logo goes through `SchoolLogoView`, which checks and re-encodes it;
+        # a raw file here would bypass that.
+        read_only_fields = ("base_currency", "logo")
         fields = (
             "id",
             "name",
             "short_name",
+            "motto",
             "email",
             "phone",
             "address",

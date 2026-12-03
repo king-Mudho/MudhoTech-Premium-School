@@ -126,6 +126,31 @@ STAFF_TOKENS = {
 }
 
 
+class Signatory(AuditedModel):
+    """
+    Someone authorised to sign the school's certificates, with their signature.
+
+    The signature is held here as a re-encoded PNG (see `branding.py`), never at
+    a public media URL. A layout places it with a signature element; an issued
+    certificate freezes it inside its artwork. Deactivating a signatory stops
+    new certificates using them; documents already issued keep their artwork.
+    """
+
+    name = models.CharField(max_length=120)
+    #: e.g. "Headteacher", "Head of Sport".
+    title = models.CharField(max_length=120)
+    signature_png = models.BinaryField()
+    width_px = models.PositiveIntegerField()
+    height_px = models.PositiveIntegerField()
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ("name",)
+
+    def __str__(self):
+        return f"{self.name}, {self.title}"
+
+
 class CertificateLayout(AuditedModel):
     """
     A certificate layout made in the template editor.

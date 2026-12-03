@@ -194,6 +194,17 @@ const TYPE_NAMES: Record<LayoutElementType, string> = {
   rect: "Box",
 };
 
+/** A signature for one signatory, sized for a signing line, in the middle of the page. */
+export function newSignature(signatory: { id: number; name: string }, existing: LayoutElement[], page: Page): LayoutElement {
+  const w = 60;
+  const h = 18;
+  return {
+    id: nextId("image", existing), name: `Signature · ${signatory.name}`.slice(0, 80), locked: false,
+    type: "image", x: mm((page.width - w) / 2), y: mm((page.height - h) / 2), w, h,
+    essential: false, source: "signature", signatory: signatory.id,
+  };
+}
+
 /** A new element in the middle of the page, inside the safe area. */
 export function newElement(type: LayoutElementType, existing: LayoutElement[], page: Page, text = "New text", minQr = 18): LayoutElement {
   const id = nextId(type, existing);

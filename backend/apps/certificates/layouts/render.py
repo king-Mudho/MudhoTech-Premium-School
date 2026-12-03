@@ -212,11 +212,14 @@ def _substitute(text: str, values: dict) -> str:
 
 
 def draw(layout: dict, *, values: dict, sample: bool, logo=None, verify_url: str = "",
-         show_placeholders: bool = True) -> Drawn:
+         show_placeholders: bool = True, signatures: dict | None = None) -> Drawn:
     """
     ``layout`` is the output of `validate_layout`. ``values`` maps field names
     to strings. ``logo`` is the school logo image field (or None).
+    ``signatures`` maps signatory ids to (png bytes, width px, height px) for
+    the signatories who may sign now; any other id is a problem.
     """
+    signatures = signatures or {}
     page = PAGES[layout["page"]]
     w, h = page.width_mm, page.height_mm
     out = Drawn(svg="")
@@ -254,6 +257,30 @@ def draw(layout: dict, *, values: dict, sample: bool, logo=None, verify_url: str
                 f'<line x1="{_fmt(x1)}" y1="{_fmt(y1)}" x2="{_fmt(x2)}" y2="{_fmt(y2)}" '
                 f'stroke="{el["color"]}" stroke-width="{_fmt(el["stroke_mm"])}"/>'
             )
+        elif kind == "image" and el["source"] == "signature":
+            found = signatures.get(el["signatory"])
+            if found is None:
+                out.findings.append(Finding(
+                    "signatory_unavailable",
+                    f"{el['name'] or eid}: that signatory is not active, so their signature cannot be used.",
+                    eid, "error"))
+                if show_placeholders:
+                    parts.append(_placeholder(x, y, ew, eh, "SIGNATURE"))
+            else:
+                png, width_px, height_px = found
+                from apps.certificates.branding import png_data_uri
+
+                parts.append(
+                    f'<image x="{_fmt(x)}" y="{_fmt(y)}" width="{_fmt(ew)}" height="{_fmt(eh)}" '
+                    f'preserveAspectRatio="xMidYMax meet" href="{png_data_uri(png)}"/>'
+                )
+                scale = min(ew / width_px, eh / height_px)
+                dpi = width_px / (width_px * scale / 25.4)
+                if dpi < MIN_LOGO_DPI:
+                    out.findings.append(Finding(
+                        "low_resolution_signature",
+                        f"{el['name'] or eid}: the signature prints at about {int(dpi)} dpi at this size; "
+                        f"upload a larger scan (at least {MIN_LOGO_DPI} dpi).", eid))
         elif kind == "image":
             uri, dpi = logo_image(logo, ew, eh) if logo else (None, None)
             if uri:

@@ -12,6 +12,7 @@ from rest_framework.views import APIView
 
 from apps.certificates.models import (
     CertificateLayout,
+    Signatory,
     CertificateTemplate,
     DocumentKind,
     ID_CARD_FIELDS,
@@ -703,6 +704,9 @@ class CertificateLayoutViewSet(viewsets.ModelViewSet):
             "min_qr_mm": MIN_QR_MM,
             "max_elements": MAX_ELEMENTS,
             "has_logo": bool(School.load().logo),
+            # Names only; the images are drawn server-side.
+            "signatories": [{"id": s.pk, "name": s.name, "title": s.title}
+                            for s in Signatory.objects.filter(is_active=True)],
         })
 
     @action(detail=False, methods=["post"])
@@ -803,3 +807,76 @@ class CertificateLayoutViewSet(viewsets.ModelViewSet):
 
         layout = layout_service.set_archived(layout=self.get_object(), archived=False, user=request.user)
         return Response(CertificateLayoutSerializer(layout).data)
+
+
+class SignatoryViewSet(viewsets.ViewSet):
+    """
+    Who may sign certificates (BR-CRT-017..019). Behind `certificates.signatory`.
+    Create and replace take multipart with a `signature` image file.
+    """
+
+    permission_classes = [HasModulePermission]
+    permission_module = "certificates.signatory"
+
+    def _get(self, pk):
+        from apps.certificates.models import Signatory
+
+        obj = Signatory.objects.filter(pk=pk).first()
+        if obj is None:
+            raise CertificateError("not_found", "That signatory does not exist.")
+        return obj
+
+    def list(self, request):
+        from apps.certificates.models import Signatory
+        from apps.certificates.serializers import SignatorySerializer
+
+        qs = Signatory.objects.all()
+        if request.query_params.get("is_active") in ("true", "false"):
+            qs = qs.filter(is_active=request.query_params["is_active"] == "true")
+        return Response(SignatorySerializer(qs, many=True).data)
+
+    def retrieve(self, request, pk=None):
+        from apps.certificates.serializers import SignatorySerializer
+
+        try:
+            return Response(SignatorySerializer(self._get(pk)).data)
+        except CertificateError as exc:
+            return build_error(exc.code, exc.message, status_code=status.HTTP_404_NOT_FOUND)
+
+    def create(self, request):
+        from apps.certificates.serializers import SignatorySerializer, SignatoryWriteSerializer
+        from apps.certificates.services import signatory_service
+
+        serializer = SignatoryWriteSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        try:
+            obj = signatory_service.create(name=data.get("name"), title=data.get("title"),
+                                           signature=data.get("signature"), user=request.user)
+        except CertificateError as exc:
+            return build_error(exc.code, exc.message)
+        return Response(SignatorySerializer(obj).data, status=status.HTTP_201_CREATED)
+
+    def partial_update(self, request, pk=None):
+        from apps.certificates.serializers import SignatorySerializer, SignatoryWriteSerializer
+        from apps.certificates.services import signatory_service
+
+        serializer = SignatoryWriteSerializer(data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        try:
+            obj = signatory_service.update(signatory=self._get(pk), user=request.user,
+                                           **serializer.validated_data)
+        except CertificateError as exc:
+            code = status.HTTP_404_NOT_FOUND if exc.code == "not_found" else status.HTTP_400_BAD_REQUEST
+            return build_error(exc.code, exc.message, status_code=code)
+        return Response(SignatorySerializer(obj).data)
+
+    def destroy(self, request, pk=None):
+        from apps.certificates.services import signatory_service
+
+        try:
+            signatory_service.delete(signatory=self._get(pk))
+        except CertificateError as exc:
+            code = status.HTTP_404_NOT_FOUND if exc.code == "not_found" else status.HTTP_409_CONFLICT
+            return build_error(exc.code, exc.message, status_code=code)
+        return Response(status=status.HTTP_204_NO_CONTENT)

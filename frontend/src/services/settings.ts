@@ -8,6 +8,7 @@ import type {
   NumberSequence,
   Paginated,
   School,
+  SchoolLogo,
 } from "@/types/api";
 
 type ListParams = Record<string, string | number | boolean | undefined | null>;
@@ -18,6 +19,10 @@ export const settingsService = {
   getSchool: () => api.get<School>("/settings/school/"),
   updateSchool: (payload: Partial<School>) =>
     api.patch<School>("/settings/school/", payload),
+  getSchoolLogo: () => api.get<SchoolLogo>("/settings/school/logo/"),
+  /** Multipart `file`; the server checks it and re-encodes it as PNG. */
+  uploadSchoolLogo: (form: FormData) => api.post<School>("/settings/school/logo/", form),
+  removeSchoolLogo: () => api.delete<School>("/settings/school/logo/"),
 
   listAcademicYears: (params?: ListParams) =>
     api.get<Paginated<AcademicYear>>("/settings/academic-years/", { params }),

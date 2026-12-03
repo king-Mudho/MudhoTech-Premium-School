@@ -1,3 +1,5 @@
+import io
+
 from django.db import transaction
 from drf_spectacular.utils import extend_schema
 from rest_framework import status, viewsets
@@ -59,6 +61,67 @@ class SchoolView(APIView):
         serializer.is_valid(raise_exception=True)
         serializer.save(updated_by=request.user)
         return Response(serializer.data)
+
+
+class SchoolLogoView(APIView):
+    """
+    Upload (POST, multipart `file`) or remove (DELETE) the school logo.
+
+    The upload is checked and re-encoded as PNG (`certificates.branding`), so
+    only plain pixels are kept. It prints on certificates and reports.
+    """
+
+    permission_classes = [HasModulePermission]
+    permission_module = "administration.school"
+    # The school record is never deleted; removing its logo is an edit to it.
+    permission_action_map = {"post": "change", "delete": "change"}
+
+    def get(self, request):
+        """The current logo as a PNG data URI, for the settings page to show."""
+        from PIL import Image
+
+        from apps.certificates.branding import png_data_uri
+
+        school = School.load()
+        if not school.logo:
+            return Response({"logo": None, "width_px": None, "height_px": None})
+        with school.logo.open("rb") as fh:
+            data = fh.read()
+        with Image.open(io.BytesIO(data)) as img:
+            width, height = img.size
+        return Response({"logo": png_data_uri(data), "width_px": width, "height_px": height})
+
+    def post(self, request):
+        from django.core.files.base import ContentFile
+
+        from apps.certificates.branding import ImageRejected, clean_image
+        from apps.core.exceptions import build_error
+
+        upload = request.FILES.get("file")
+        if upload is None:
+            return build_error("file_required", "Choose an image to upload.")
+        try:
+            image = clean_image(upload, kind="logo")
+        except ImageRejected as exc:
+            return build_error(exc.code, exc.message)
+        school = School.load()
+        old = school.logo.name if school.logo else ""
+        school.logo.save("school-logo.png", ContentFile(image.png), save=False)
+        school.updated_by = request.user
+        school.save()
+        if old and old != school.logo.name:
+            school.logo.storage.delete(old)
+        return Response({**SchoolSerializer(school).data, "logo_width_px": image.width,
+                         "logo_height_px": image.height})
+
+    def delete(self, request):
+        school = School.load()
+        if school.logo:
+            school.logo.delete(save=False)
+            school.logo = None
+            school.updated_by = request.user
+            school.save()
+        return Response(SchoolSerializer(school).data)
 
 
 class CurrencyViewSet(AuditedViewSet):
