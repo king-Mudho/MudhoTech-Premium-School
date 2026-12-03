@@ -29,6 +29,10 @@ out/
 .turbo/
 npm-debug.log*
 
+# Local scratch and generated files (logs, build output, guide PDFs)
+/tmp/
+/output/
+
 # Editors / OS
 .vscode/
 .idea/
