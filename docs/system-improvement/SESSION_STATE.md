@@ -66,3 +66,9 @@ Last updated: 2026-12-03. Branch `feat/school-pulse-shell-portal`. Tranche 1 is 
 - Added: the Issue page can issue a learner design to a whole class (confirmation first), lists what was skipped and what is worth a look, and prints the new ID cards on A4 sheets.
 - Tests: 4 more in `test_card_layouts.py` (41 pass); certificates app passes with no existing assertion changed.
 - Browser-checked: the whole-class switch, Form 1 A counted as 8 learners, the confirmation text, and that cancelling issues nothing (4 documents before and after). Not checked in the browser: the result panel and printing after a real batch, because that would issue 8 documents to real dev learners; it is covered by backend tests and type-checked.
+
+## Maintenance: the 6 known test failures, 2026-12-03, not yet committed
+- Fixed T-DEF-05: `helpdesk/tests/test_api.py` gives the complaint a due date a week after today, so the test no longer depends on the calendar.
+- Fixed T-DEF-04: the backup tests took `POSTGRES_CLIENT_BIN` from the local `.env`, which points at a folder that no longer exists, so the code correctly refused with `tool_missing`. An autouse fixture in `core/tests/test_backup.py` now sets it to empty; the tests about that setting still set it themselves. The backup code is unchanged and no assertion changed.
+- For the developer: `backend/.env` still has `POSTGRES_CLIENT_BIN=C:/xampp/htdocs/MudhoTech-Premium-School/backend/.local/postgresql16`. The client tools are now in `backend/.local/postgresql16`, so real backups from this checkout will fail until that line is updated. `.env` was not edited.
+- Full backend suite: 2973 passed, 9 skipped, 0 failed.

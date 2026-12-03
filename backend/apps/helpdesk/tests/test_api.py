@@ -110,7 +110,9 @@ def test_log_a_complaint(admin_client, facilities):
             "name": "Mr Ncube",
             "complaint_type": facilities.pk,
             "description": "The classroom window is broken.",
-            "due_on": "2026-12-01",
+            # Received today, so the due date must not be in the past (it was a
+            # fixed date once, and the test broke when that date went by).
+            "due_on": (timezone.localdate() + timedelta(days=7)).isoformat(),
         },
         format="json",
     )

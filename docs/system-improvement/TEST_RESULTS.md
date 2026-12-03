@@ -9,6 +9,7 @@
 | After the ID-card front/back editor (2026-12-03) | 2958 | 9 | 6 | **The same 6 failures; nothing new** (first recorded as 2975 by a miscount; corrected) |
 | After the card preview and copy fixes (2026-12-03) | 2963 | 9 | 6 | **The same 6 failures; nothing new** |
 | After issuer notes and whole-class issuing (2026-12-03) | 2967 | 9 | 6 | **The same 6 failures; nothing new** |
+| After fixing T-DEF-04 and T-DEF-05 (2026-12-03) | 2973 | 9 | 0 | **No failures.** The 6 known failures now pass; no assertion was changed |
 
 ## Certificates app
 121 tests pass, including 43 new ones in `apps/certificates/tests/test_designs.py`:
@@ -40,6 +41,8 @@ Browser: created a TEST card layout, edited the back, saw side-labelled checks, 
 Follow-up fixes (card preview on the Issue page, readable warnings, copying keeps the kind): 5 more backend tests in `test_card_layouts.py` (37 pass) and 8 node tests in `tests/card-sheet-layout.test.mjs` (frontend `npm test` 17/17). Full backend suite: 2963 passed, 9 skipped, the same 6 known failures.
 
 Issuer notes and whole-class issuing (BR-CRT-027): 4 more tests in `test_card_layouts.py` (41 pass); certificates app passes with no existing assertion changed. Full backend suite: 2967 passed, 9 skipped, the same 6 known failures. Browser: the whole-class switch, class count, confirmation text, and cancelling issues nothing; the result panel after a real batch was not exercised (it would issue to real dev learners).
+
+Maintenance (T-DEF-04, T-DEF-05): the helpdesk test now sets its due date a week after today instead of a fixed date that had passed. The backup tests no longer take `POSTGRES_CLIENT_BIN` from the developer's `.env`: an autouse fixture sets it to empty (tools from PATH), and the tests about that setting still set it themselves. No assertion changed. `test_backup.py`: 34 pass, 8 skip (the real-database drills need `pg_*` tools on PATH). Full backend suite: 2973 passed, 9 skipped, 0 failed.
 
 ## Frontend
 - `node --test`: 9/9 pass.

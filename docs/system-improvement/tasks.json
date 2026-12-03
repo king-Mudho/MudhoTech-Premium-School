@@ -118,13 +118,13 @@
     {
       "id": "T-DEF-04",
       "title": "Backup tests need a valid POSTGRES_CLIENT_BIN locally",
-      "status": "DISCOVERED",
+      "status": "VERIFIED",
       "tranche": "maintenance"
     },
     {
       "id": "T-DEF-05",
       "title": "Helpdesk test uses a fixed date that has passed",
-      "status": "DISCOVERED",
+      "status": "VERIFIED",
       "tranche": "maintenance"
     }
   ]

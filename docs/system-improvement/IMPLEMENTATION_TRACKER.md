@@ -21,8 +21,8 @@ The machine-readable copy is `tasks.json`. Statuses follow the master prompt.
 | T-RC-01 | Report-card dynamic renderer (primary/secondary, term/annual) with snapshots | VERIFIED | tranche-3 |
 | T-ED-01 | Template editor (gallery, live preview, safe-area, structured elements) | IMPLEMENTED (certificates and ID-card front/back; card print margins unconfirmed, B-12) | tranche-4 |
 | T-AUD-01 | Deep audit of each remaining module (31 apps) | ANALYSIS_REQUIRED | tranche-5 |
-| T-DEF-04 | Backup tests need a valid POSTGRES_CLIENT_BIN locally | DISCOVERED | maintenance |
-| T-DEF-05 | Helpdesk test uses a fixed date that has passed | DISCOVERED | maintenance |
+| T-DEF-04 | Backup tests need a valid POSTGRES_CLIENT_BIN locally | VERIFIED | maintenance |
+| T-DEF-05 | Helpdesk test uses a fixed date that has passed | VERIFIED | maintenance |
 
 ## Tranche 1 changes (uncommitted on `feat/school-pulse-shell-portal`)
 Backend
