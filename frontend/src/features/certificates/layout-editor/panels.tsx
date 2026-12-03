@@ -13,9 +13,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { certificatesService } from "@/services/certificates";
 import { ApiError } from "@/services/client";
-import type { LayoutData, LayoutEditorOptions, LayoutElement, LayoutFinding } from "@/types/certificates";
+import type { LayoutData, LayoutEditorOptions, LayoutElement, LayoutFinding, LayoutSide } from "@/types/certificates";
 
-import { clampToPage, type Page } from "./geometry";
+import { clampToPage, type Page, versionData } from "./geometry";
 
 type Patch = (patch: Partial<LayoutElement>, key?: string) => void;
 
@@ -231,7 +231,7 @@ export function PropertiesPanel({
         <>
           <ColourField id={`${p}-color`} label="Code colour" value={el.color} disabled={off} onCommit={(v) => onPatch({ color: v }, `${el.id}-color`)} />
           <p className="text-xs text-muted-foreground">
-            A real, scannable code replaces this box when a certificate is issued. It stays square and at least {minQr} mm so a phone can read it. Keep a dark colour on a light background.
+            A real, scannable code replaces this box when the document is issued. It stays square and at least {minQr} mm so a phone can read it. Keep a dark colour on a light background.
           </p>
         </>
       ) : null}
@@ -270,7 +270,13 @@ export function PropertiesPanel({
         </div>
       ) : null}
 
-      {el.type === "image" && el.source !== "signature" ? (
+      {el.type === "image" && el.source === "photo" ? (
+        <p className="text-xs text-muted-foreground">
+          Prints the cardholder&apos;s photo, cropped to fill this box. Passport proportions (35 × 45) suit it best. A card issued to someone with no photo on file prints an outline and warns the issuer.
+        </p>
+      ) : null}
+
+      {el.type === "image" && el.source === "school_logo" ? (
         <p className={cn("text-xs", hasLogo ? "text-muted-foreground" : "text-amber-700")}>
           {hasLogo
             ? "Prints the school logo from school settings, keeping its shape inside this box. You will be warned if it would print below 150 dpi."
@@ -304,34 +310,50 @@ export function PropertiesPanel({
 
 export function PagePanel({
   doc,
+  side,
   pageLabel,
   designs,
   editable,
   onChange,
 }: {
   doc: LayoutData;
+  /** Set for ID cards, whose front and back each have a background. */
+  side: LayoutSide | null;
   pageLabel: string;
-  designs: LayoutEditorOptions["designs"];
+  designs: { key: string; title: string }[];
   editable: boolean;
   onChange: (patch: Partial<LayoutData>) => void;
 }) {
-  const landscape = doc.page === "a4-landscape";
+  const artwork = doc.page === "a4-landscape" || doc.page === "card-landscape";
+  const back = side === "back";
   const backgrounds: [string, string][] = [
     ["none", "Plain white"],
-    ["frame", "Double-rule frame"],
-    ...(landscape ? designs.map((d) => [`design:${d.key}`, `${d.title} artwork`] as [string, string]) : []),
+    ["frame", side ? "Colour bands" : "Double-rule frame"],
+    ...(artwork ? designs.map((d) => [`design:${d.key}`, `${d.title} artwork`] as [string, string]) : []),
   ];
+  const value = back ? doc.back_background || "none" : doc.background;
   return (
     <div className="space-y-3">
-      <p className="text-sm font-medium">Page</p>
+      <p className="text-sm font-medium">{side ? (back ? "Back of the card" : "Front of the card") : "Page"}</p>
       <p className="text-xs text-muted-foreground">{pageLabel}. Select an element on the canvas or in Layers to change it.</p>
-      <Choice id="page-bg" label="Background" value={doc.background} options={backgrounds} disabled={!editable} onChange={(v) => onChange({ background: v })} />
-      {!landscape ? <p className="text-xs text-muted-foreground">The design pack&apos;s artwork is landscape, so portrait pages use the frame or a plain page.</p> : null}
+      <Choice
+        id="page-bg"
+        label={side ? `Background (${side})` : "Background"}
+        value={value}
+        options={backgrounds}
+        disabled={!editable}
+        onChange={(v) => onChange(back ? { back_background: v } : { background: v })}
+      />
+      {!artwork ? (
+        <p className="text-xs text-muted-foreground">The design pack&apos;s artwork is landscape, so portrait {side ? "cards" : "pages"} use the {side ? "colour bands" : "frame"} or plain white.</p>
+      ) : null}
       <div className="grid grid-cols-2 gap-2">
         <ColourField id="page-primary" label="Main colour" value={doc.primary} disabled={!editable} onCommit={(v) => onChange({ primary: v })} />
         <ColourField id="page-accent" label="Accent colour" value={doc.accent} disabled={!editable} onCommit={(v) => onChange({ accent: v })} />
       </div>
-      <p className="text-xs text-muted-foreground">The main and accent colours draw the frame background.</p>
+      <p className="text-xs text-muted-foreground">
+        {side ? "The main and accent colours draw the colour bands on both sides." : "The main and accent colours draw the frame background."}
+      </p>
     </div>
   );
 }
@@ -411,7 +433,7 @@ export function VersionsPanel({
   });
   const load = useMutation({
     mutationFn: (number: number) => certificatesService.layoutVersion(layoutId, number),
-    onSuccess: (v) => onLoad({ page: v.page, background: v.background, primary: v.primary, accent: v.accent, elements: v.elements }, v.number),
+    onSuccess: (v) => onLoad(versionData(v), v.number),
     onError: (error) => toast.error(error instanceof ApiError ? error.message : "Could not open that version."),
   });
   if (versions.isLoading) return <p className="text-xs text-muted-foreground">Loading versions…</p>;
@@ -448,7 +470,18 @@ export function VersionsPanel({
   );
 }
 
-export function ChecksPanel({ findings, loading, onSelect }: { findings: LayoutFinding[]; loading: boolean; onSelect: (id: string) => void }) {
+export function ChecksPanel({
+  findings,
+  loading,
+  twoSided = false,
+  onSelect,
+}: {
+  findings: LayoutFinding[];
+  loading: boolean;
+  /** ID cards: say which side each finding is on. */
+  twoSided?: boolean;
+  onSelect: (id: string, side: LayoutSide) => void;
+}) {
   if (loading) return <p className="text-xs text-muted-foreground">Checking…</p>;
   const errors = findings.filter((f) => f.severity === "error");
   const warnings = findings.filter((f) => f.severity === "warning");
@@ -458,11 +491,14 @@ export function ChecksPanel({ findings, loading, onSelect }: { findings: LayoutF
       <button
         type="button"
         disabled={!f.element}
-        onClick={() => f.element && onSelect(f.element)}
+        onClick={() => f.element && onSelect(f.element, f.side ?? "front")}
         className={cn("flex w-full items-start gap-1.5 rounded px-1.5 py-1 text-start text-xs hover:bg-muted", f.severity === "error" ? "text-destructive" : "text-amber-800")}
       >
         {f.severity === "error" ? <CircleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden /> : <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden />}
-        <span>{f.message}</span>
+        <span>
+          {twoSided ? <span className="me-1 font-medium capitalize">{f.side ?? "front"}:</span> : null}
+          {f.message}
+        </span>
       </button>
     </li>
   );

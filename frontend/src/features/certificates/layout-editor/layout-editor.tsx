@@ -1,13 +1,17 @@
 "use client";
 
 /**
- * The certificate template editor.
+ * The certificate and ID-card template editor.
  *
  * What you see on the canvas is the server's own drawing of the layout (the
  * same code that draws issued certificates), refreshed shortly after each
  * change, with draggable element frames laid over it. So the preview cannot
  * drift from print: positions are millimetres, and text fitting, wrapping and
  * the safe-area and overlap checks all come from the server.
+ *
+ * An ID-card layout has a front and a back. One side is edited at a time;
+ * element ids, the element limit, the one verification code and the one photo
+ * count across both sides, as the server does.
  */
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -34,6 +38,7 @@ import {
   Trash2,
   Type,
   Undo2,
+  UserSquare,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -54,6 +59,7 @@ import type {
   LayoutElement,
   LayoutElementType,
   LayoutFinding,
+  LayoutSide,
 } from "@/types/certificates";
 
 import {
@@ -66,11 +72,13 @@ import {
   type Handle,
   mm,
   newElement,
+  newPhoto,
   newSignature,
   nextId,
   type Page,
   resize,
   snapMove,
+  versionData,
 } from "./geometry";
 import { useHistory } from "./history";
 import { ChecksPanel, LayersPanel, PagePanel, PropertiesPanel, VersionsPanel } from "./panels";
@@ -85,8 +93,17 @@ const ZOOMS = [
 ];
 
 function toData(layout: CertificateLayout): LayoutData {
-  const v = layout.latest!;
-  return { page: v.page, background: v.background, primary: v.primary, accent: v.accent, elements: v.elements };
+  return versionData(layout.latest!);
+}
+
+/** The elements on one side of a layout. */
+function sideEls(doc: LayoutData, back: boolean) {
+  return back ? doc.back_elements : doc.elements;
+}
+
+/** The layout with one side's elements replaced. */
+function withSideEls(doc: LayoutData, back: boolean, elements: LayoutElement[]): LayoutData {
+  return back ? { ...doc, back_elements: elements } : { ...doc, elements };
 }
 
 function message(error: unknown, fallback: string) {
@@ -127,9 +144,17 @@ export function LayoutEditor({
 
   const pageInfo = options.pages.find((p) => p.key === doc.page)!;
   const page: Page = useMemo(
-    () => ({ width: pageInfo.width_mm, height: pageInfo.height_mm, safe: options.safe_margin_mm }),
+    () => ({ width: pageInfo.width_mm, height: pageInfo.height_mm, safe: pageInfo.safe_margin_mm ?? options.safe_margin_mm }),
     [pageInfo, options.safe_margin_mm]
   );
+  const minQr = pageInfo.min_qr_mm ?? options.min_qr_mm;
+  const isCard = layout.kind === "id_card";
+  const fields = isCard ? options.card_fields : options.fields;
+
+  const [side, setSide] = useState<LayoutSide>("front");
+  const back = isCard && side === "back";
+  const els = sideEls(doc, back);
+  const allEls = [...doc.elements, ...doc.back_elements];
 
   const [selected, setSelected] = useState<string[]>([]);
   const [snap, setSnap] = useState(true);
@@ -152,8 +177,9 @@ export function LayoutEditor({
   });
   const findings: LayoutFinding[] = preview.data?.findings ?? [];
   const stale = preview.isFetching || debounced !== doc;
-  const problemIds = new Set(findings.filter((f) => f.severity === "error").map((f) => f.element));
-  const warningIds = new Set(findings.filter((f) => f.severity === "warning").map((f) => f.element));
+  const sideFindings = findings.filter((f) => (f.side ?? "front") === side);
+  const problemIds = new Set(sideFindings.filter((f) => f.severity === "error").map((f) => f.element));
+  const warningIds = new Set(sideFindings.filter((f) => f.severity === "warning").map((f) => f.element));
   const errorCount = findings.filter((f) => f.severity === "error").length;
 
   // ---------------------------------------------------------------- canvas size
@@ -174,9 +200,9 @@ export function LayoutEditor({
 
   const update = useCallback(
     (fn: (elements: LayoutElement[]) => LayoutElement[], key?: string) => {
-      history.commit({ ...doc, elements: fn(doc.elements) }, key);
+      history.commit(withSideEls(doc, back, fn(sideEls(doc, back))), key);
     },
-    [doc, history]
+    [doc, history, back]
   );
 
   const patchElement = useCallback(
@@ -186,46 +212,56 @@ export function LayoutEditor({
     [update]
   );
 
-  const selectedEls = doc.elements.filter((e) => selected.includes(e.id));
+  const selectedEls = els.filter((e) => selected.includes(e.id));
   const movable = selectedEls.filter((e) => !e.locked);
 
-  function add(type: LayoutElementType, text?: string) {
-    if (doc.elements.length >= options.max_elements) {
-      toast.error(`A layout holds at most ${options.max_elements} elements.`);
-      return;
-    }
-    const el = newElement(type, doc.elements, page, text, options.min_qr_mm);
-    update((els) => [...els, el]);
+  function switchSide(next: LayoutSide) {
+    setSide(next);
+    setSelected([]);
+  }
+
+  function full() {
+    if (allEls.length < options.max_elements) return false;
+    toast.error(`A layout holds at most ${options.max_elements} elements${isCard ? " across both sides" : ""}.`);
+    return true;
+  }
+
+  function place(el: LayoutElement) {
+    update((list) => [...list, el]);
     setSelected([el.id]);
     setPanel("element");
   }
 
+  function add(type: LayoutElementType, text?: string) {
+    if (full()) return;
+    place(newElement(type, allEls, page, text, minQr));
+  }
+
+  function addPhoto() {
+    if (full()) return;
+    place(newPhoto(allEls, page));
+  }
+
   function addSignature(id: number) {
     const signatory = options.signatories.find((s) => s.id === id);
-    if (!signatory) return;
-    if (doc.elements.length >= options.max_elements) {
-      toast.error(`A layout holds at most ${options.max_elements} elements.`);
-      return;
-    }
-    const el = newSignature(signatory, doc.elements, page);
-    update((els) => [...els, el]);
-    setSelected([el.id]);
-    setPanel("element");
+    if (!signatory || full()) return;
+    place(newSignature(signatory, allEls, page));
   }
 
   function removeSelected() {
     const ids = new Set(movable.map((e) => e.id));
     if (ids.size === 0) return;
-    update((els) => els.filter((e) => !ids.has(e.id)));
+    update((list) => list.filter((e) => !ids.has(e.id)));
     setSelected([]);
   }
 
   function duplicateSelected() {
     if (selectedEls.length === 0) return;
-    let all = [...doc.elements];
+    let all = [...allEls];
     const copies: LayoutElement[] = [];
     for (const el of selectedEls) {
       if (el.type === "qr") continue; // one code per layout
+      if (el.type === "image" && el.source === "photo") continue; // one photo per card
       if (all.length >= options.max_elements) break;
       const id = nextId(el.type, all);
       const box = clampToPage({ x: el.x + 5, y: el.y + 5, w: el.w, h: el.h }, page);
@@ -234,12 +270,12 @@ export function LayoutEditor({
       copies.push(copy);
     }
     if (copies.length === 0) return;
-    history.commit({ ...doc, elements: all });
+    history.commit(withSideEls(doc, back, [...els, ...copies]));
     setSelected(copies.map((c) => c.id));
   }
 
   function applyBoxes(boxes: Map<string, Box>, key?: string) {
-    update((els) => els.map((e) => (boxes.has(e.id) ? ({ ...e, ...clampToPage(boxes.get(e.id)!, page) } as LayoutElement) : e)), key);
+    update((list) => list.map((e) => (boxes.has(e.id) ? ({ ...e, ...clampToPage(boxes.get(e.id)!, page) } as LayoutElement) : e)), key);
   }
 
   function alignSelected(how: Alignment) {
@@ -255,12 +291,12 @@ export function LayoutEditor({
   }
 
   function moveLayer(id: string, direction: 1 | -1) {
-    const index = doc.elements.findIndex((e) => e.id === id);
+    const index = els.findIndex((e) => e.id === id);
     const target = index + direction;
-    if (index < 0 || target < 0 || target >= doc.elements.length) return;
-    const els = [...doc.elements];
-    [els[index], els[target]] = [els[target], els[index]];
-    history.commit({ ...doc, elements: els });
+    if (index < 0 || target < 0 || target >= els.length) return;
+    const list = [...els];
+    [list[index], list[target]] = [list[target], list[index]];
+    history.commit(withSideEls(doc, back, list));
   }
 
   function nudge(dx: number, dy: number) {
@@ -286,9 +322,10 @@ export function LayoutEditor({
     if (!editable || additive) return;
 
     const before = doc;
-    const moving = before.elements.filter((e) => ids.includes(e.id) && !e.locked);
+    const beforeEls = sideEls(before, back);
+    const moving = beforeEls.filter((e) => ids.includes(e.id) && !e.locked);
     if (moving.length === 0) return;
-    const others = before.elements.filter((e) => !ids.includes(e.id));
+    const others = beforeEls.filter((e) => !ids.includes(e.id));
     const union = {
       x: Math.min(...moving.map((e) => e.x)),
       y: Math.min(...moving.map((e) => e.y)),
@@ -315,12 +352,13 @@ export function LayoutEditor({
       setGuides(found);
       const ddx = target.x - union.x;
       const ddy = target.y - union.y;
-      last = {
-        ...before,
-        elements: before.elements.map((el) =>
+      last = withSideEls(
+        before,
+        back,
+        beforeEls.map((el) =>
           moving.some((m) => m.id === el.id) ? ({ ...el, x: mm(el.x + ddx), y: mm(el.y + ddy) } as LayoutElement) : el
-        ),
-      };
+        )
+      );
       history.preview(last, before);
     };
     const onUp = () => {
@@ -358,7 +396,7 @@ export function LayoutEditor({
         minH: el.type === "line" ? 0.2 : 1,
         snap: snap && !e.altKey,
       });
-      last = { ...before, elements: before.elements.map((x) => (x.id === el.id ? ({ ...x, ...box } as LayoutElement) : x)) };
+      last = withSideEls(before, back, sideEls(before, back).map((x) => (x.id === el.id ? ({ ...x, ...box } as LayoutElement) : x)));
       history.preview(last, before);
     };
     const onUp = () => {
@@ -387,7 +425,7 @@ export function LayoutEditor({
       if (editable) duplicateSelected();
     } else if (mod && key === "a") {
       event.preventDefault();
-      setSelected(doc.elements.map((e) => e.id));
+      setSelected(els.map((e) => e.id));
     } else if (key === "escape") {
       setSelected([]);
     } else if ((key === "delete" || key === "backspace") && editable && selected.length) {
@@ -430,7 +468,7 @@ export function LayoutEditor({
     mutationFn: () => certificatesService.saveLayout(layout.id, { ...doc, note }),
     onSuccess: (result) => {
       const v = result.version;
-      const data: LayoutData = { page: v.page, background: v.background, primary: v.primary, accent: v.accent, elements: v.elements };
+      const data = versionData(v);
       setSaved(JSON.stringify(data));
       history.commit(data);
       setNote("");
@@ -450,13 +488,41 @@ export function LayoutEditor({
   // ---------------------------------------------------------------- render
 
   const single = selectedEls.length === 1 ? selectedEls[0] : null;
-  const hasQr = doc.elements.some((e) => e.type === "qr");
+  const hasQr = allEls.some((e) => e.type === "qr");
+  const hasPhoto = allEls.some((e) => e.type === "image" && e.source === "photo");
   const handles: Handle[] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
 
   return (
     <div className="space-y-3" onKeyDown={onKeyDown}>
       {/* Toolbar */}
       <div className="flex flex-wrap items-center gap-1 rounded-md border bg-card p-1.5" role="toolbar" aria-label="Layout tools">
+        {isCard ? (
+          <>
+            <div className="flex rounded-md border p-0.5" role="group" aria-label="Side of the card">
+              {(["front", "back"] as const).map((s) => {
+                const errors = findings.filter((f) => f.severity === "error" && (f.side ?? "front") === s).length;
+                return (
+                  <button
+                    key={s}
+                    type="button"
+                    aria-pressed={side === s}
+                    onClick={() => switchSide(s)}
+                    className={cn(
+                      "rounded px-2.5 py-1 text-xs font-medium capitalize",
+                      side === s ? "bg-primary text-primary-foreground" : "hover:bg-muted",
+                      errors && side !== s && "text-destructive"
+                    )}
+                    title={errors ? `${errors} problem${errors === 1 ? "" : "s"} on the ${s}` : `Edit the ${s}`}
+                  >
+                    {s}
+                    {errors ? ` (${errors})` : ""}
+                  </button>
+                );
+              })}
+            </div>
+            <span className="mx-1 h-6 w-px bg-border" aria-hidden />
+          </>
+        ) : null}
         {editable ? (
           <>
             <Button size="sm" variant="ghost" onClick={() => add("text")} title="Add text">
@@ -476,7 +542,7 @@ export function LayoutEditor({
                 <SelectValue placeholder="Insert field…" />
               </SelectTrigger>
               <SelectContent>
-                {Object.entries(options.fields).map(([key, label]) => (
+                {Object.entries(fields).map(([key, label]) => (
                   <SelectItem key={key} value={key}>
                     {label}
                   </SelectItem>
@@ -486,6 +552,11 @@ export function LayoutEditor({
             <Button size="sm" variant="ghost" onClick={() => add("image")} title="Add the school logo">
               <ImageIcon className="size-4" aria-hidden /> Logo
             </Button>
+            {isCard ? (
+              <Button size="sm" variant="ghost" onClick={addPhoto} disabled={hasPhoto} title={hasPhoto ? "A card has one photo" : "Add the cardholder's photo"}>
+                <UserSquare className="size-4" aria-hidden /> Photo
+              </Button>
+            ) : null}
             <Select value="" onValueChange={(v) => addSignature(Number(v))} disabled={!options.signatories.length}>
               <SelectTrigger size="sm" className="h-8 w-36" aria-label="Add a signature" title={options.signatories.length ? "Add a signatory's signature" : "Add signatories under Certificates → Signatories first"}>
                 <SelectValue placeholder={options.signatories.length ? "Signature…" : "No signatories"} />
@@ -498,7 +569,7 @@ export function LayoutEditor({
                 ))}
               </SelectContent>
             </Select>
-            <Button size="sm" variant="ghost" onClick={() => add("qr")} disabled={hasQr} title={hasQr ? "A layout has one verification code" : "Add the verification code"}>
+            <Button size="sm" variant="ghost" onClick={() => add("qr")} disabled={hasQr} title={hasQr ? `A ${isCard ? "card" : "layout"} has one verification code` : "Add the verification code"}>
               <QrCode className="size-4" aria-hidden /> Code
             </Button>
             <Button size="icon" variant="ghost" className="size-8" onClick={() => add("line")} title="Add a line" aria-label="Add a line">
@@ -593,12 +664,12 @@ export function LayoutEditor({
                   if (e.target === e.currentTarget) setSelected([]);
                 }}
                 role="application"
-                aria-label={`Canvas, ${pageInfo.label}. Tab to an element, arrow keys move it, Delete removes it.`}
+                aria-label={`Canvas, ${pageInfo.label}${isCard ? `, ${side}` : ""}. Tab to an element, arrow keys move it, Delete removes it.`}
               >
                 {preview.data ? (
                   <SvgImage
-                    svg={preview.data.svg}
-                    alt="Layout preview"
+                    svg={back ? preview.data.back_svg : preview.data.svg}
+                    alt={isCard ? `Card ${side} preview` : "Layout preview"}
                     className={cn("pointer-events-none absolute inset-0 size-full select-none transition-opacity", stale && "opacity-80")}
                   />
                 ) : null}
@@ -626,7 +697,7 @@ export function LayoutEditor({
                     aria-hidden
                   />
                 ))}
-                {doc.elements.map((el) => {
+                {els.map((el) => {
                   const isSel = selected.includes(el.id);
                   const minPx = 8;
                   const h = Math.max(el.h * scale, minPx);
@@ -663,7 +734,8 @@ export function LayoutEditor({
           </div>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
             <span>
-              {pageInfo.label} · {page.width} × {page.height} mm · safe area {page.safe} mm
+              {pageInfo.label}
+              {isCard ? ` · ${side}` : ""} · {page.width} × {page.height} mm · safe area {page.safe} mm
             </span>
             {stale ? (
               <span className="inline-flex items-center gap-1">
@@ -711,11 +783,11 @@ export function LayoutEditor({
                   el={single}
                   page={page}
                   editable={editable}
-                  fields={options.fields}
+                  fields={fields}
                   fitted={preview.data?.fitted[single.id]}
                   hasLogo={options.has_logo}
                   signatories={options.signatories}
-                  minQr={options.min_qr_mm}
+                  minQr={minQr}
                   onPatch={(patch, key) => patchElement(single.id, patch, key)}
                 />
               ) : selectedEls.length > 1 ? (
@@ -723,17 +795,24 @@ export function LayoutEditor({
                   {selectedEls.length} elements selected. Drag to move them together, or use the align and spread tools.
                 </p>
               ) : (
-                <PagePanel doc={doc} pageLabel={pageInfo.label} designs={options.designs} editable={editable} onChange={(patch) => history.commit({ ...doc, ...patch }, "page")} />
+                <PagePanel
+                  doc={doc}
+                  side={isCard ? side : null}
+                  pageLabel={pageInfo.label}
+                  designs={isCard ? options.card_designs : options.designs}
+                  editable={editable}
+                  onChange={(patch) => history.commit({ ...doc, ...patch }, "page")}
+                />
               )
             ) : panel === "layers" ? (
               <LayersPanel
-                elements={doc.elements}
+                elements={els}
                 selected={selected}
                 editable={editable}
                 onSelect={(id) => setSelected([id])}
                 onMove={moveLayer}
                 onToggleLock={(id) => {
-                  const el = doc.elements.find((e) => e.id === id)!;
+                  const el = els.find((e) => e.id === id)!;
                   patchElement(id, { locked: !el.locked });
                 }}
               />
@@ -743,7 +822,9 @@ export function LayoutEditor({
               <ChecksPanel
                 findings={findings}
                 loading={preview.isLoading}
-                onSelect={(id) => {
+                twoSided={isCard}
+                onSelect={(id, s) => {
+                  if (isCard) setSide(s);
                   setSelected([id]);
                   setPanel("element");
                 }}

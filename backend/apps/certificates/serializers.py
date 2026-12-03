@@ -80,12 +80,26 @@ class CertificateTemplateSerializer(ReviewFieldsMixin, serializers.ModelSerializ
         return obj.tokens
 
 
+def _layout_info(version) -> dict | None:
+    """The pinned layout version, and whether the layout has moved on since."""
+    if version is None:
+        return None
+    latest = version.layout.versions.order_by("-number").values_list("id", "number").first()
+    return {"id": version.layout_id, "name": version.layout.name, "version": version.number,
+            "latest_version_id": latest[0], "latest_version": latest[1], "page": version.page}
+
+
 class IdCardTemplateSerializer(ReviewFieldsMixin, serializers.ModelSerializer):
     audience_display = serializers.CharField(
         source="get_audience_display", read_only=True
     )
     issue_count = serializers.IntegerField(source="issues.count", read_only=True)
     available_fields = serializers.SerializerMethodField()
+    layout_version = serializers.PrimaryKeyRelatedField(
+        queryset=CertificateLayoutVersion.objects.select_related("layout"), allow_null=True,
+        required=False,
+    )
+    layout = serializers.SerializerMethodField()
 
     class Meta:
         model = IdCardTemplate
@@ -93,9 +107,12 @@ class IdCardTemplateSerializer(ReviewFieldsMixin, serializers.ModelSerializer):
             "id", "name", "audience", "audience_display", "title",
             "visible_fields", "background_image", "signature_image",
             "header_colour", "valid_months", "is_active", "issue_count",
-            "available_fields", "design", "status", "status_display", "last_event",
+            "available_fields", "design", "layout_version", "layout", "status", "status_display", "last_event",
         )
         read_only_fields = ("is_active", "status")
+
+    def get_layout(self, obj) -> dict | None:
+        return _layout_info(obj.layout_version)
 
     def get_available_fields(self, obj) -> dict:
         """A set, not nine boolean columns."""
@@ -256,13 +273,16 @@ class LearnerDocumentRowSerializer(serializers.Serializer):
 
 class LayoutVersionSerializer(serializers.ModelSerializer):
     created_by_name = serializers.CharField(source="created_by.username", read_only=True, default="")
-    template_count = serializers.IntegerField(source="templates.count", read_only=True)
+    template_count = serializers.SerializerMethodField()
 
     class Meta:
         model = CertificateLayoutVersion
-        fields = ("id", "number", "page", "background", "primary", "accent", "elements", "note",
-                  "engine_revision", "created_by_name", "created_at", "template_count")
+        fields = ("id", "number", "page", "background", "primary", "accent", "elements", "back_background",
+                  "back_elements", "note", "engine_revision", "created_by_name", "created_at", "template_count")
         read_only_fields = fields
+
+    def get_template_count(self, obj) -> int:
+        return obj.templates.count() + obj.card_templates.count()
 
 
 class LayoutVersionSummarySerializer(LayoutVersionSerializer):
@@ -278,16 +298,17 @@ class CertificateLayoutSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = CertificateLayout
-        fields = ("id", "name", "description", "is_archived", "latest", "version_count",
+        fields = ("id", "name", "description", "kind", "is_archived", "latest", "version_count",
                   "template_count", "created_at", "updated_at")
-        read_only_fields = ("is_archived", "created_at", "updated_at")
+        read_only_fields = ("kind", "is_archived", "created_at", "updated_at")
 
     def get_latest(self, obj) -> dict | None:
         version = obj.latest_version
         return LayoutVersionSerializer(version).data if version else None
 
     def get_template_count(self, obj) -> int:
-        return CertificateTemplate.objects.filter(layout_version__layout=obj).count()
+        return (CertificateTemplate.objects.filter(layout_version__layout=obj).count()
+                + IdCardTemplate.objects.filter(layout_version__layout=obj).count())
 
 
 class CreateLayoutSerializer(serializers.Serializer):
@@ -305,6 +326,9 @@ class LayoutDataSerializer(serializers.Serializer):
     primary = serializers.CharField(max_length=7)
     accent = serializers.CharField(max_length=7)
     elements = serializers.ListField(child=serializers.DictField(), max_length=60)
+    back_background = serializers.CharField(max_length=60, required=False, allow_blank=True, default="")
+    back_elements = serializers.ListField(child=serializers.DictField(), max_length=60, required=False,
+                                          default=list)
 
 
 class SaveLayoutVersionSerializer(LayoutDataSerializer):

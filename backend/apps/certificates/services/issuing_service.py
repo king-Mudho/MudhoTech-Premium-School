@@ -100,6 +100,8 @@ def save_certificate_template(*, template=None, audience=None, body=None, **fiel
 
         if layout_version.layout.is_archived:
             raise CertificateError("layout_archived", "That layout is archived.")
+        if layout_version.layout.kind != "certificate":
+            raise CertificateError("wrong_kind", "That is an ID-card layout; choose a certificate layout.")
         layout_service.require_usable(layout_version)  # BR-CRT-015
 
     from apps.certificates.services import template_lifecycle
@@ -131,6 +133,20 @@ def save_id_card_template(*, template=None, visible_fields=None, **fields):
     """
     design = fields.get("design", template.design if template else "")
     audience = fields.get("audience", template.audience if template else Audience.LEARNER)
+    layout_version = fields.get("layout_version", template.layout_version if template else None)
+    if design and layout_version is not None:
+        raise CertificateError(
+            "design_or_layout",
+            "Use either a pack card design or an editor layout for a card, not both.",
+        )
+    if layout_version is not None and (template is None or layout_version.pk != template.layout_version_id):
+        from apps.certificates.services import layout_service
+
+        if layout_version.layout.is_archived:
+            raise CertificateError("layout_archived", "That layout is archived.")
+        if layout_version.layout.kind != "id_card":
+            raise CertificateError("wrong_kind", "That is a certificate layout; choose an ID-card layout.")
+        layout_service.require_usable(layout_version)  # BR-CRT-015, both sides
     if design:
         from apps.certificates.designs import ID_CARD_DESIGNS
 
@@ -312,9 +328,40 @@ def _role_detail(*, learner=None, staff=None) -> str:
     return " · ".join(p for p in parts if p)
 
 
+def card_layout_values(*, template, cardholder_name, role_detail, id_number, card_number,
+                       valid_until, issued_on) -> dict:
+    """BR-CRT-024. Every value an ID-card layout may print, and nothing else."""
+    return {
+        "cardholder_name": cardholder_name,
+        "role_detail": role_detail,
+        "id_number": id_number,
+        "card_number": card_number,
+        "valid_until": _display_date(valid_until) if valid_until else "No expiry",
+        "issued_on": _display_date(issued_on) if issued_on else "",
+        "card_title": template.title or template.name,
+    }
+
+
 def render_id_card_artwork(*, template, cardholder_name, role_detail, card_number,
-                           valid_until, photo=None, token="", sample=True):
-    """Finished front and back SVG for an ID card template with a pack design."""
+                           valid_until, photo=None, token="", sample=True, id_number="", issued_on=None,
+                           photo_field=None):
+    """
+    Finished front and back SVG for an ID card template with a pack design or
+    an editor layout. ``photo`` is the pack renderer's data URI; a layout
+    crops ``photo_field`` (the image) to its own photo box.
+    """
+    if template.layout_version_id:
+        from apps.certificates.services import layout_service
+
+        drawn = layout_service.render_card_for_template(
+            template=template,
+            values=card_layout_values(template=template, cardholder_name=cardholder_name,
+                                      role_detail=role_detail, id_number=id_number, card_number=card_number,
+                                      valid_until=valid_until, issued_on=issued_on),
+            photo=photo_field, verify_url=verify_url(token) if token else "", sample=sample,
+        )
+        return drawn.front, drawn.back
+
     from apps.certificates.designs import ID_CARD_DESIGNS
     from apps.certificates.designs.render import DesignError, render_id_card
 
@@ -485,8 +532,8 @@ def issue_id_card(
     # Freeze the selected information at issue time. A later edit to the
     # person or template must not silently rewrite the card that was issued.
     shown = [f for f in template.visible_fields if f in ID_CARD_FIELDS]
-    if template.design:
-        # BR-CRT-011: a designed card never prints private details.
+    if template.design or template.layout_version_id:
+        # BR-CRT-011 and BR-CRT-024: a designed card never prints private details.
         shown = [f for f in shown if f not in ID_CARD_PRIVATE_FIELDS]
     card_body = "\n".join(
         [template.title or template.name]
@@ -496,7 +543,7 @@ def issue_id_card(
     valid_until = issued_on + relativedelta(months=template.valid_months)
     token = new_verification_token()
     front = back = ""
-    if template.design:
+    if template.design or template.layout_version_id:
         from apps.certificates.designs.render import photo_data_uri
 
         person = learner if learner is not None else staff
@@ -506,7 +553,10 @@ def issue_id_card(
             role_detail=_role_detail(learner=learner, staff=staff),
             card_number=serial,
             valid_until=valid_until,
-            photo=photo_data_uri(person.photo),
+            photo=None if template.layout_version_id else photo_data_uri(person.photo),
+            photo_field=person.photo,
+            id_number=learner.admission_no if learner is not None else (staff.employee_id or ""),
+            issued_on=issued_on,
             token=token,
             sample=False,
         )
@@ -549,7 +599,7 @@ def _design_record(template) -> dict:
                   # Who signed, as they were named at issue (the images are in the artwork).
                   "signatories": [{"id": s.pk, "name": s.name, "title": s.title}
                                   for s in Signatory.objects.filter(pk__in=signatory_ids(version.as_layout()))]}
-        if template.design_title:
+        if getattr(template, "design_title", ""):
             record["design_title"] = template.design_title
         return record
     if not template.design:

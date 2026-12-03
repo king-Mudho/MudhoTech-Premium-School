@@ -699,7 +699,7 @@ class CertificateLayoutViewSet(viewsets.ModelViewSet):
         "duplicate": "add",
     }
     search_fields = ("name", "description")
-    filterset_fields = ("is_archived",)
+    filterset_fields = ("is_archived", "kind")
     ordering_fields = ("name", "updated_at")
     http_method_names = ["get", "post", "patch", "delete", "head", "options"]
 
@@ -746,16 +746,22 @@ class CertificateLayoutViewSet(viewsets.ModelViewSet):
     @action(detail=False, methods=["get"], url_path="editor-options")
     def editor_options(self, request):
         """What the editor may offer: pages, fields, starting points, limits."""
-        from apps.certificates.designs import CERTIFICATE_DESIGNS
-        from apps.certificates.layouts import FIELDS, MAX_ELEMENTS, MIN_QR_MM, PAGES, SAFE_MARGIN_MM
+        from apps.certificates.designs import CERTIFICATE_DESIGNS, ID_CARD_DESIGNS
+        from apps.certificates.layouts import CARD_FIELDS, FIELDS, MAX_ELEMENTS, MIN_QR_MM, PAGES, SAFE_MARGIN_MM
         from apps.schoolsettings.models import School
 
         return Response({
-            "pages": [{"key": p.key, "label": p.label, "width_mm": p.width_mm, "height_mm": p.height_mm}
+            "pages": [{"key": p.key, "label": p.label, "width_mm": p.width_mm, "height_mm": p.height_mm,
+                       "kind": p.kind, "safe_margin_mm": p.safe_margin_mm, "min_qr_mm": p.min_qr_mm}
                       for p in PAGES.values()],
             "fields": FIELDS,
+            # BR-CRT-024: the only values a card layout can print.
+            "card_fields": CARD_FIELDS,
             "designs": [{"key": d.key, "title": d.title, "primary": d.primary, "accent": d.accent}
                         for d in CERTIFICATE_DESIGNS.values()],
+            "card_designs": [{"key": d.key, "title": d.title, "primary": d.primary.lower(),
+                              "accent": d.accent.lower(), "audience": d.audience}
+                             for d in ID_CARD_DESIGNS.values()],
             "safe_margin_mm": SAFE_MARGIN_MM,
             "min_qr_mm": MIN_QR_MM,
             "max_elements": MAX_ELEMENTS,
@@ -775,13 +781,14 @@ class CertificateLayoutViewSet(viewsets.ModelViewSet):
         serializer.is_valid(raise_exception=True)
         data = dict(serializer.validated_data)
         options = {k: data.pop(k) for k in ("stress", "title", "wording")}
+        data.setdefault("back_elements", [])
         try:
             result = layout_service.preview(data, **options)
         except CertificateError as exc:
             return build_error(exc.code, exc.message, status_code=status.HTTP_400_BAD_REQUEST,
                                details={"element": getattr(exc, "element", None)})
-        return Response({"svg": result.svg, "findings": result.findings, "fitted": result.fitted,
-                         "width_mm": result.width_mm, "height_mm": result.height_mm})
+        return Response({"svg": result.svg, "back_svg": result.back_svg, "findings": result.findings,
+                         "fitted": result.fitted, "width_mm": result.width_mm, "height_mm": result.height_mm})
 
     @action(detail=True, methods=["get"])
     def versions(self, request, pk=None):

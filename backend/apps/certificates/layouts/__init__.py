@@ -1,5 +1,5 @@
 """
-Editable certificate layouts: bounded, structured element definitions.
+Editable certificate and ID-card layouts: bounded, structured element definitions.
 
 The template editor never stores markup. A layout is a page size, a background
 choice and a list of elements (text, logo, verification code, line, box), each
@@ -11,6 +11,12 @@ units for print layouts", "one canonical layout engine for preview and export").
 `validate_layout` is the only way data gets in. It rejects unknown element
 types, unknown fields, unknown placeholders, out-of-range numbers, colours
 that are not plain hex, and anything off the page. It returns cleaned data.
+
+A certificate layout has one side. An ID-card layout (CR80, 85.6 × 53.98 mm,
+landscape or portrait) has a front and a back; both sides share the page size,
+and element ids are unique across the card. Card layouts draw from their own
+field list (`CARD_FIELDS`), which has no home address, birth date, medical or
+guardian details at all (BR-CRT-024).
 """
 
 from __future__ import annotations
@@ -23,12 +29,29 @@ from dataclasses import dataclass
 ENGINE_REVISION = "layout-2026.1"
 
 
+#: Design standards: "Safe text area: at least 10 mm inside trim".
+SAFE_MARGIN_MM = 10
+#: Design standards: "test actual printed QR scanning". 18 mm scans reliably
+#: from a phone at reading distance; smaller codes are refused.
+MIN_QR_MM = 18
+
+#: A card is 53.98 mm tall, so the certificate's 10 mm margin cannot apply.
+#: 3 mm is the starting point the standards give for bleed and is used here as
+#: the card's safe margin; 12 mm codes are a little smaller than the pack's own
+#: (13.5 mm). Both are assumptions to confirm on the school's printer (B-12).
+CARD_SAFE_MARGIN_MM = 3
+CARD_MIN_QR_MM = 12
+
+
 @dataclass(frozen=True)
 class PageSize:
     key: str
     label: str
     width_mm: float
     height_mm: float
+    kind: str = "certificate"  # or "id_card"
+    safe_margin_mm: float = SAFE_MARGIN_MM
+    min_qr_mm: float = MIN_QR_MM
 
 
 PAGES = {
@@ -36,11 +59,14 @@ PAGES = {
     for p in (
         PageSize("a4-landscape", "A4 landscape", 297, 210),
         PageSize("a4-portrait", "A4 portrait", 210, 297),
+        PageSize("card-landscape", "ID card, landscape (CR80)", 85.6, 53.98, "id_card",
+                 CARD_SAFE_MARGIN_MM, CARD_MIN_QR_MM),
+        PageSize("card-portrait", "ID card, portrait (CR80)", 53.98, 85.6, "id_card",
+                 CARD_SAFE_MARGIN_MM, CARD_MIN_QR_MM),
     )
 }
 
-#: Design standards: "Safe text area: at least 10 mm inside trim".
-SAFE_MARGIN_MM = 10
+KINDS = ("certificate", "id_card")
 
 #: The values a text element may print, with a description for the editor.
 #: Each maps to a value the issuing service supplies; nothing else can be
@@ -76,6 +102,47 @@ STRESS_VALUES = {
     "serial": "CERT000123456",
 }
 
+#: BR-CRT-024. What an ID card may print. There is deliberately no address,
+#: birth date, phone, blood group, medical or guardian field: a card layout
+#: cannot put them on a card however it is edited.
+CARD_FIELDS = {
+    "cardholder_name": "The cardholder's full name",
+    "role_detail": "Class (learners) or job title (staff)",
+    "id_number": "Admission number (learners) or employee ID (staff)",
+    "card_number": "The card's serial number (blank in previews)",
+    "valid_until": "Expiry date, or \"No expiry\"",
+    "issued_on": "Issue date",
+    "card_title": "The card title from the ID-card design",
+    "school_name": "School name, from the school profile",
+    "school_motto": "School motto, from the school profile",
+    "school_contact": "School phone, email or website, from the school profile",
+}
+
+CARD_SAMPLE_VALUES = {
+    "cardholder_name": "Sample Cardholder",
+    "role_detail": "Form 2 A",
+    "id_number": "ADM00000",
+    "card_number": "SAMPLE",
+    "valid_until": "31 December 2026",
+    "issued_on": "1 January 2026",
+    "card_title": "Student Identity Card",
+}
+
+CARD_STRESS_VALUES = {
+    "cardholder_name": "Nokuthula Tendai Chiedza Mupfumira-Hlongwane",
+    "role_detail": "Senior Mathematics and Science Teacher, Head of Department",
+    "id_number": "EMP-2026-000123",
+    "card_number": "IDC000123456",
+    "valid_until": "30 September 2026",
+    "issued_on": "30 September 2025",
+    "card_title": "Ũtheri Staff Identity Card · 職員証",
+}
+
+
+def fields_for(kind: str) -> dict:
+    return CARD_FIELDS if kind == "id_card" else FIELDS
+
+
 TOKEN = re.compile(r"\{\{\s*([a-z_]+)\s*\}\}")
 HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 ELEMENT_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
@@ -84,9 +151,8 @@ ELEMENT_TYPES = ("text", "image", "qr", "line", "rect")
 BACKGROUNDS = ("none", "frame", "design")
 MAX_ELEMENTS = 60
 MAX_TEXT = 600
-#: Design standards: "test actual printed QR scanning". 18 mm scans reliably
-#: from a phone at reading distance; smaller codes are refused.
-MIN_QR_MM = 18
+IMAGE_SOURCES = {"certificate": ("school_logo", "signature"),
+                 "id_card": ("school_logo", "signature", "photo")}
 
 
 class LayoutError(Exception):
@@ -150,6 +216,7 @@ _DEFAULTS = {
 
 
 def _element(raw, page: PageSize) -> dict:
+    fields = fields_for(page.kind)
     if not isinstance(raw, dict):
         raise LayoutError("invalid_element", "Each element must be an object.")
     eid = raw.get("id")
@@ -182,7 +249,7 @@ def _element(raw, page: PageSize) -> dict:
             raise LayoutError("empty_text", "A text element needs some text or a field.", element=eid)
         if len(text) > MAX_TEXT:
             raise LayoutError("text_too_long", f"Text is limited to {MAX_TEXT} characters.", element=eid)
-        bad = sorted({m.group(1) for m in TOKEN.finditer(text)} - set(FIELDS))
+        bad = sorted({m.group(1) for m in TOKEN.finditer(text)} - set(fields))
         if bad:
             raise LayoutError("unknown_field", f"Unknown fields: {', '.join(bad)}.", element=eid)
         out["text"] = text.replace("\r\n", "\n")
@@ -200,7 +267,7 @@ def _element(raw, page: PageSize) -> dict:
                                            element=eid)
         out["line_height"] = _number(data["line_height"], name="Line height", lo=1, hi=2, element=eid)
     elif kind == "image":
-        out["source"] = _choice(data["source"], ("school_logo", "signature"), name="source", element=eid)
+        out["source"] = _choice(data["source"], IMAGE_SOURCES[page.kind], name="source", element=eid)
         if out["source"] == "signature":
             signatory = data.get("signatory")
             if isinstance(signatory, bool) or not isinstance(signatory, int) or signatory < 1:
@@ -211,9 +278,9 @@ def _element(raw, page: PageSize) -> dict:
     elif kind == "qr":
         if abs(out["w"] - out["h"]) > 0.01:
             raise LayoutError("qr_not_square", "The verification code must be square.", element=eid)
-        if out["w"] < MIN_QR_MM:
-            raise LayoutError("qr_too_small", f"The verification code must be at least {MIN_QR_MM} mm.",
-                              element=eid)
+        if out["w"] < page.min_qr_mm - 0.01:
+            raise LayoutError("qr_too_small",
+                              f"The verification code must be at least {page.min_qr_mm:g} mm.", element=eid)
         out["color"] = _colour(data["color"], name="Code colour", element=eid)
     elif kind == "line":
         out["color"] = _colour(data["color"], name="Line colour", element=eid)
@@ -226,43 +293,68 @@ def _element(raw, page: PageSize) -> dict:
     return out
 
 
-def validate_layout(*, page, background, primary, accent, elements) -> dict:
-    """Clean and check a whole layout. Raises LayoutError on the first problem."""
-    from apps.certificates.designs import CERTIFICATE_DESIGNS
+def _background(background, page: PageSize, *, label="Background") -> str:
+    from apps.certificates.designs import CERTIFICATE_DESIGNS, ID_CARD_DESIGNS
 
+    if not isinstance(background, str):
+        raise LayoutError("invalid_background", f"Choose a {label.lower()}.")
+    if background.startswith("design:"):
+        key = background.split(":", 1)[1]
+        designs = ID_CARD_DESIGNS if page.kind == "id_card" else CERTIFICATE_DESIGNS
+        if key not in designs:
+            raise LayoutError("invalid_background", "That design does not exist.")
+        if page.key not in ("a4-landscape", "card-landscape"):
+            raise LayoutError("invalid_background",
+                              "The pack's artwork is landscape; use the frame for portrait pages.")
+    elif background not in ("none", "frame"):
+        raise LayoutError("invalid_background", f"{label} must be none, frame or a pack design.")
+    return background
+
+
+def _side(elements, size: PageSize) -> list[dict]:
+    if not isinstance(elements, list):
+        raise LayoutError("invalid_elements", "Elements must be a list.")
+    return [_element(raw, size) for raw in elements]
+
+
+def validate_layout(*, page, background, primary, accent, elements, back_background="",
+                    back_elements=None) -> dict:
+    """Clean and check a whole layout. Raises LayoutError on the first problem."""
     if page not in PAGES:
         raise LayoutError("invalid_page", f"Page must be one of: {', '.join(PAGES)}.")
     size = PAGES[page]
-    if not isinstance(background, str):
-        raise LayoutError("invalid_background", "Choose a background.")
-    if background.startswith("design:"):
-        key = background.split(":", 1)[1]
-        if key not in CERTIFICATE_DESIGNS:
-            raise LayoutError("invalid_background", "That design does not exist.")
-        if page != "a4-landscape":
-            raise LayoutError("invalid_background",
-                              "The pack's certificate artwork is landscape; use the frame for portrait pages.")
-    elif background not in ("none", "frame"):
-        raise LayoutError("invalid_background", "Background must be none, frame or a pack design.")
+    background = _background(background, size)
     primary = _colour(primary, name="Main colour", element=None)
     accent = _colour(accent, name="Accent colour", element=None)
-    if not isinstance(elements, list):
-        raise LayoutError("invalid_elements", "Elements must be a list.")
-    if len(elements) > MAX_ELEMENTS:
+    back_elements = [] if back_elements is None else back_elements
+    if size.kind == "certificate":
+        if back_elements or back_background:
+            raise LayoutError("no_back", "A certificate has one side.")
+    else:
+        back_background = _background(back_background or "none", size, label="Back background")
+    if isinstance(elements, list) and isinstance(back_elements, list) \
+            and len(elements) + len(back_elements) > MAX_ELEMENTS:
         raise LayoutError("too_many_elements", f"A layout holds at most {MAX_ELEMENTS} elements.")
-    cleaned = [_element(raw, size) for raw in elements]
-    ids = [e["id"] for e in cleaned]
+    cleaned = _side(elements, size)
+    back = _side(back_elements, size)
+    every = cleaned + back
+    ids = [e["id"] for e in every]
     if len(ids) != len(set(ids)):
         raise LayoutError("duplicate_id", "Two elements have the same id.")
-    if sum(1 for e in cleaned if e["type"] == "qr") > 1:
+    if sum(1 for e in every if e["type"] == "qr") > 1:
         raise LayoutError("one_qr", "A layout has at most one verification code.")
+    if sum(1 for e in every if e["type"] == "image" and e["source"] == "photo") > 1:
+        raise LayoutError("one_photo", "A card has at most one photo.")
     return {"page": page, "background": background, "primary": primary, "accent": accent,
-            "elements": cleaned}
+            "elements": cleaned, "back_background": back_background if size.kind == "id_card" else "",
+            "back_elements": back}
 
 
 def starter_elements(page: str) -> list[dict]:
     """A sensible first layout, so a new layout is never a blank page."""
     p = PAGES[page]
+    if p.kind == "id_card":
+        return card_starter(page)[0]
     w, h = p.width_mm, p.height_mm
     cx = lambda width: round((w - width) / 2, 2)  # noqa: E731
     landscape = w > h
@@ -399,3 +491,125 @@ def starter_from_design(key: str) -> list[dict]:
                      "x": round(132 * k, 2), "y": round(630 * k, 2), "w": round(78 * k, 2),
                      "h": round(78 * k, 2)})
     return elements
+
+
+# ----------------------------------------------------------------- ID cards
+
+
+def _t(eid, name, text, x, y, w, h, size, minimum, **extra):
+    return {"id": eid, "type": "text", "name": name, "text": text, "x": x, "y": y, "w": w, "h": h,
+            "font": "sans", "size_pt": size, "min_size_pt": minimum, "align": "left", **extra}
+
+
+def card_starter(page: str, *, primary="#14283e", accent="#b38b42") -> tuple[list[dict], list[dict]]:
+    """A first front and back for a plain or framed card, inside the 3 mm safe area."""
+    p = PAGES[page]
+    w, h = p.width_mm, p.height_mm
+    if w > h:  # landscape: photo left, details right
+        front = [
+            {"id": "logo", "type": "image", "name": "School logo", "x": 4, "y": 4, "w": 9, "h": 9},
+            _t("school", "School name", "{{school_name}}", 15, 4.5, 66, 4.5, 9, 6, bold=True, color=primary),
+            _t("card-title", "Card title", "{{card_title}}", 15, 9, 66, 3.6, 7, 6, color=accent,
+               uppercase=True, letter_spacing_pt=0.5, essential=False),
+            {"id": "photo", "type": "image", "name": "Photo", "source": "photo", "x": 4, "y": 16, "w": 22,
+             "h": 29},
+            _t("name", "Cardholder", "{{cardholder_name}}", 29, 16, 53, 9, 11, 7, bold=True, color=primary,
+               line_height=1.1),
+            _t("role", "Class or job title", "{{role_detail}}", 29, 25.5, 53, 5.6, 8, 6, valign="top"),
+            _t("id-number", "ID number", "ID {{id_number}}", 29, 31.5, 53, 4, 8, 6),
+            _t("expiry", "Valid until", "Valid until {{valid_until}}", 29, 36, 53, 4, 7, 6),
+            _t("serial", "Card number", "Card {{card_number}}", 29, 40.5, 53, 4, 7, 6, color="#4b5563"),
+        ]
+        back = [
+            _t("back-school", "School name", "{{school_name}}", 4, 4, 52, 5, 9, 6, bold=True, color=primary),
+            _t("return", "If found", "If found, please return to the school office.", 4, 11, 52, 9, 7, 6,
+               valign="top", essential=False),
+            _t("contact", "School contact", "{{school_contact}}", 4, 21, 52, 8, 7, 6, valign="top",
+               essential=False),
+            _t("notice", "Notice", "This card does not by itself grant access.", 4, 31, 52, 7, 6.5, 6,
+               valign="top", essential=False, color="#4b5563"),
+            {"id": "qr", "type": "qr", "name": "Verification code", "x": 61, "y": 11, "w": 20, "h": 20},
+            _t("back-serial", "Card number", "{{card_number}}", 59, 33, 23.5, 4, 7, 6, align="center"),
+            {"id": "sig", "type": "line", "name": "Signature line", "x": 4, "y": 46, "w": 40, "h": 0.3},
+            _t("sig-label", "Signature label", "Authorised signature", 4, 47, 40, 3.5, 6, 6,
+               essential=False, color="#4b5563"),
+        ]
+    else:  # portrait: centred column
+        cx = lambda width: round((w - width) / 2, 2)  # noqa: E731
+        front = [
+            {"id": "logo", "type": "image", "name": "School logo", "x": cx(10), "y": 4, "w": 10, "h": 10},
+            _t("school", "School name", "{{school_name}}", cx(47), 15, 47, 5, 8, 6, bold=True, align="center",
+               color=primary),
+            _t("card-title", "Card title", "{{card_title}}", cx(47), 20.5, 47, 3.5, 6.5, 6, align="center",
+               color=accent, uppercase=True, essential=False),
+            {"id": "photo", "type": "image", "name": "Photo", "source": "photo", "x": cx(24), "y": 26,
+             "w": 24, "h": 30},
+            _t("name", "Cardholder", "{{cardholder_name}}", cx(47), 58, 47, 8, 10, 6.5, bold=True,
+               align="center", color=primary, line_height=1.1),
+            _t("role", "Class or job title", "{{role_detail}}", cx(47), 66.6, 47, 5.6, 7.5, 6, align="center",
+               valign="top"),
+            _t("id-number", "ID number", "ID {{id_number}}", cx(47), 72.6, 47, 3.8, 7, 6, align="center"),
+            _t("expiry", "Valid until", "Valid until {{valid_until}}", cx(47), 76.8, 47, 3.8, 6.5, 6,
+               align="center"),
+        ]
+        back = [
+            _t("back-school", "School name", "{{school_name}}", cx(47), 5, 47, 5, 8, 6, bold=True,
+               align="center", color=primary),
+            {"id": "qr", "type": "qr", "name": "Verification code", "x": cx(22), "y": 13, "w": 22, "h": 22},
+            _t("back-serial", "Card number", "{{card_number}}", cx(47), 36, 47, 4, 7, 6, align="center"),
+            _t("return", "If found", "If found, please return to the school office.", cx(47), 43, 47, 8, 6.5,
+               6, align="center", valign="top", essential=False),
+            _t("contact", "School contact", "{{school_contact}}", cx(47), 52, 47, 8, 6.5, 6, align="center",
+               valign="top", essential=False),
+            _t("notice", "Notice", "This card does not by itself grant access.", cx(47), 61, 47, 6, 6, 6,
+               align="center", valign="top", essential=False, color="#4b5563"),
+            {"id": "sig", "type": "line", "name": "Signature line", "x": cx(36), "y": 75, "w": 36, "h": 0.3},
+            _t("sig-label", "Signature label", "Authorised signature", cx(36), 76, 36, 3.5, 6, 6,
+               align="center", essential=False, color="#4b5563"),
+        ]
+    return front, back
+
+
+def card_starter_from_design(key: str) -> tuple[list[dict], list[dict]]:
+    """
+    Editable elements placed where a pack card's own text sits (1 pack unit is
+    0.1 mm on every card), over that card's artwork with its text removed.
+    """
+    from apps.certificates.designs import ID_CARD_DESIGNS
+
+    d = ID_CARD_DESIGNS[key]
+    navy, ink, white = d.primary.lower(), "#14283e", "#ffffff"
+    front = [
+        _t("school", "School name", "{{school_name}}", 3.2, 3, 79, 3.6, 8.5, 6, bold=True, color=white,
+           line_height=1.15),
+        _t("card-title", "Card title", "{{card_title}}", 3.2, 7.4, 79, 3.4, 6.5, 6, color=white,
+           uppercase=True, essential=False),
+        {"id": "photo", "type": "image", "name": "Photo", "source": "photo", "x": 3.2, "y": 16.2,
+         "w": 20.5, "h": 28.6},
+        _t("label", "Cardholder label", "CARDHOLDER", 26.5, 16.2, 56, 2.9, 6, 6, bold=True, color=navy,
+           essential=False),
+        _t("name", "Cardholder", "{{cardholder_name}}", 26.5, 19.3, 56, 5.6, 10, 6.5, bold=True, color=navy,
+           line_height=1.1),
+        _t("role", "Class or job title", "{{role_detail}}", 26.5, 25.1, 56, 5.6, 7, 6, color=ink, valign="top"),
+        _t("id-number", "ID number", "ID  {{id_number}}", 26.5, 30.9, 56, 3, 6.5, 6, color=ink),
+        _t("expiry", "Valid until", "Valid: {{valid_until}}", 26.5, 34.1, 56, 3, 6, 6, color=ink),
+        _t("serial", "Card number", "Card {{card_number}}", 26.5, 37.3, 56, 3, 6, 6, color=ink,
+           essential=False),
+        _t("footer", "Footer", "{{school_motto}}", 3.2, 49.6, 79.2, 3, 6, 6, align="center", color=white,
+           essential=False),
+    ]
+    back = [
+        _t("back-school", "School name", "{{school_name}}", 3.2, 3, 79, 3.6, 8.5, 6, bold=True, color=white,
+           line_height=1.15),
+        _t("back-title", "Card information", "CARD INFORMATION", 3.5, 16.3, 60, 3.2, 7, 6, bold=True,
+           color=navy, essential=False),
+        _t("return", "If found", "If found, please return to the school office.", 3.5, 21.2, 60, 3.2, 6.5, 6,
+           color=ink, essential=False),
+        _t("contact", "School contact", "Contact: {{school_contact}}", 3.5, 25.6, 60, 3, 6, 6, color=ink,
+           essential=False),
+        _t("back-serial", "Card number", "Card reference: {{card_number}}", 3.5, 29.9, 60, 3, 6, 6, color=ink),
+        _t("notice", "Notice", "This card does not by itself grant access.", 3.5, 34.7, 60, 3, 6, 6,
+           color=ink, essential=False),
+        {"id": "qr", "type": "qr", "name": "Verification code", "x": 67.5, "y": 19, "w": 13.5, "h": 13.5},
+    ]
+    return front, back

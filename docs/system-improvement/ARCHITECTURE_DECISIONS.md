@@ -86,3 +86,16 @@ submitted the design since its last approval cannot approve it. Existing designs
 marked approved by migration `certificates.0008` so nothing a school already issues from
 stopped working, and roles holding full rights on the two design modules received
 `approve` (customised roles were left alone). See open decision B-11.
+
+## ADR-013: ID cards reuse the layout engine with a back side, not a second editor
+A layout gains a `kind` (certificate or id_card), and each version gains
+`back_background` and `back_elements`. Card pages (CR80, both orientations) carry their
+own safe margin and minimum code size, so the same validator, renderer, preview and
+version history serve both kinds. The editor shows one side at a time; ids, the element
+limit, the code and the photo are counted across both sides, as the server does.
+`IdCardTemplate.layout_version` pins a version exactly as certificate templates do
+(PROTECT), and is exclusive with a pack `design`. Card fields are a separate, smaller
+registry with no private details, so the safest default is structural rather than a
+filter applied at issue (issuing still strips private fields as a second line). Print
+sheets lay landscape cards 2 × 4 and portrait cards 3 × 3 on A4; a batch with both
+orientations gets separate sheets. See open decision B-12.

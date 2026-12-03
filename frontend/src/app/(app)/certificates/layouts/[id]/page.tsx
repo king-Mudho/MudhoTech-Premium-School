@@ -64,7 +64,7 @@ export default function LayoutEditorPage() {
     <>
       <PageHeader
         title={l.name}
-        description={`Version ${l.latest?.number} · used by ${l.template_count} template${l.template_count === 1 ? "" : "s"}. Templates keep the version they were set to until you move them on the Designs page.`}
+        description={`${l.kind === "id_card" ? "ID card, front and back · " : ""}Version ${l.latest?.number} · used by ${l.template_count} template${l.template_count === 1 ? "" : "s"}. Templates keep the version they were set to until you move them on the Designs page.`}
         crumbs={[{ label: "Certificates" }, { label: "Template editor", href: "/certificates/layouts" }, { label: l.name }]}
         actions={
           <div className="flex items-center gap-2">

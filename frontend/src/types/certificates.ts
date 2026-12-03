@@ -93,6 +93,16 @@ export interface IdCardTemplate extends ReviewFields {
   is_active: boolean;
   issue_count: number;
   available_fields: Record<string, string>;
+  /** An ID-card layout version from the template editor (exclusive with `design`). */
+  layout_version: number | null;
+  layout: {
+    id: number;
+    name: string;
+    version: number;
+    latest_version_id: number;
+    latest_version: number;
+    page: LayoutPage;
+  } | null;
   /** Key of a design-pack card design; empty keeps the plain layout. */
   design: string;
 }
@@ -252,7 +262,12 @@ export const DOCUMENT_KINDS: { value: DocumentKind; label: string }[] = [
 
 /* ------------------------------------------------------------------ editor layouts */
 
-export type LayoutPage = "a4-landscape" | "a4-portrait";
+export type LayoutPage = "a4-landscape" | "a4-portrait" | "card-landscape" | "card-portrait";
+
+/** A certificate layout has one A4 side; an ID-card layout a CR80 front and back. */
+export type LayoutKind = "certificate" | "id_card";
+
+export type LayoutSide = "front" | "back";
 export type LayoutElementType = "text" | "image" | "qr" | "line" | "rect";
 
 interface LayoutElementBase {
@@ -288,7 +303,8 @@ export interface TextElement extends LayoutElementBase {
 
 export interface ImageElement extends LayoutElementBase {
   type: "image";
-  source: "school_logo" | "signature";
+  /** "photo" (the cardholder's photo) exists only on ID cards. */
+  source: "school_logo" | "signature" | "photo";
   /** Required when source is "signature". */
   signatory?: number | null;
 }
@@ -321,6 +337,10 @@ export interface LayoutData {
   primary: string;
   accent: string;
   elements: LayoutElement[];
+  /** ID cards only; "" for certificates. */
+  back_background: string;
+  /** ID cards only; empty for certificates. */
+  back_elements: LayoutElement[];
 }
 
 export interface LayoutVersion extends LayoutData {
@@ -342,6 +362,7 @@ export interface CertificateLayout {
   id: number;
   name: string;
   description: string;
+  kind: LayoutKind;
   is_archived: boolean;
   latest: LayoutVersion | null;
   version_count: number;
@@ -355,10 +376,13 @@ export interface LayoutFinding {
   message: string;
   element: string | null;
   severity: "error" | "warning";
+  side: LayoutSide;
 }
 
 export interface LayoutPreview {
   svg: string;
+  /** ID cards only: the back of the card. */
+  back_svg: string;
   findings: LayoutFinding[];
   /** Font size actually used per text element, in pt. */
   fitted: Record<string, number>;
@@ -367,9 +391,20 @@ export interface LayoutPreview {
 }
 
 export interface LayoutEditorOptions {
-  pages: { key: LayoutPage; label: string; width_mm: number; height_mm: number }[];
+  pages: {
+    key: LayoutPage;
+    label: string;
+    width_mm: number;
+    height_mm: number;
+    kind: LayoutKind;
+    safe_margin_mm: number;
+    min_qr_mm: number;
+  }[];
   fields: Record<string, string>;
+  /** What an ID-card layout may print: no private details exist here. */
+  card_fields: Record<string, string>;
   designs: { key: string; title: string; primary: string; accent: string }[];
+  card_designs: { key: string; title: string; primary: string; accent: string; audience: Audience }[];
   safe_margin_mm: number;
   min_qr_mm: number;
   max_elements: number;

@@ -13,6 +13,9 @@ BR-CRT-015  A template may only use a layout version whose sample has no
             problem, rather than printing overflowing text.
 BR-CRT-016  A layout cannot be deleted while any template uses one of its
             versions. Archive it instead.
+BR-CRT-024  An ID-card layout has a front and a back on a CR80 card and may
+            print only the card fields (no address, birth date, phone,
+            medical or guardian details). The same checks apply to both sides.
 """
 
 from __future__ import annotations
@@ -23,11 +26,15 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.certificates.layouts import (
+    CARD_SAMPLE_VALUES,
+    CARD_STRESS_VALUES,
     ENGINE_REVISION,
     PAGES,
     SAMPLE_VALUES,
     STRESS_VALUES,
     LayoutError,
+    card_starter,
+    card_starter_from_design,
     starter_elements,
     starter_from_design,
     validate_layout,
@@ -37,6 +44,8 @@ from apps.certificates.models import CertificateLayout, CertificateLayoutVersion
 from apps.certificates.services.issuing_service import CertificateError
 
 STARTS = ("blank-landscape", "blank-portrait", "frame-landscape", "frame-portrait")
+CARD_STARTS = ("card-blank-landscape", "card-blank-portrait", "card-frame-landscape", "card-frame-portrait")
+SIDES = ("front", "back")
 
 
 def _layout_error(exc: LayoutError) -> CertificateError:
@@ -51,7 +60,8 @@ def clean(data: dict) -> dict:
         return validate_layout(
             page=data.get("page"), background=data.get("background"),
             primary=data.get("primary"), accent=data.get("accent"),
-            elements=data.get("elements"),
+            elements=data.get("elements"), back_background=data.get("back_background") or "",
+            back_elements=data.get("back_elements") or [],
         )
     except LayoutError as exc:
         raise _layout_error(exc) from exc
@@ -67,8 +77,22 @@ def _display_date(value) -> str:
     return f"{value.day} {value:%B %Y}" if value else ""
 
 
-def sample_values(*, stress=False, title="", wording="") -> dict:
+def _contact(school) -> str:
+    return " · ".join(v for v in (school.phone, school.email, school.website) if v)
+
+
+def kind_of(layout: dict) -> str:
+    return PAGES[layout["page"]].kind
+
+
+def sample_values(*, stress=False, title="", wording="", kind="certificate") -> dict:
     school = _school()
+    if kind == "id_card":
+        base = dict(CARD_STRESS_VALUES if stress else CARD_SAMPLE_VALUES)
+        if title and not stress:
+            base["card_title"] = title
+        return {**base, "school_name": school.name, "school_motto": school.motto,
+                "school_contact": _contact(school) or "Phone and email from school settings"}
     base = dict(STRESS_VALUES if stress else SAMPLE_VALUES)
     if title and not stress:
         base["title"] = title
@@ -79,8 +103,8 @@ def sample_values(*, stress=False, title="", wording="") -> dict:
 
 
 def signatory_ids(layout: dict) -> list[int]:
-    return sorted({e["signatory"] for e in layout["elements"]
-                   if e["type"] == "image" and e.get("source") == "signature"})
+    every = layout["elements"] + (layout.get("back_elements") or [])
+    return sorted({e["signatory"] for e in every if e["type"] == "image" and e.get("source") == "signature"})
 
 
 def active_signatures(layout: dict) -> dict:
@@ -101,11 +125,34 @@ class Preview:
     fitted: dict
     width_mm: float
     height_mm: float
+    #: ID cards only: the back. Findings say which side they are on.
+    back_svg: str = ""
+
+
+def _draw_sides(layout: dict, **kwargs):
+    """Draw each side the layout has. Returns {side: Drawn}."""
+    sides = SIDES if kind_of(layout) == "id_card" else ("front",)
+    return {side: draw(layout, side=side, **kwargs) for side in sides}
+
+
+def _first_problem(drawn: dict):
+    for side, d in drawn.items():
+        if d.problems:
+            return side, d.problems[0]
+    return None, None
 
 
 def preview(data: dict, *, stress=False, title="", wording="") -> Preview:
     """Draw unsaved layout data with sample values. Never issues anything."""
     layout = clean(data)
+    if kind_of(layout) == "id_card":
+        drawn = _draw_sides(layout, values=sample_values(stress=stress, title=title, kind="id_card"),
+                            sample=True, logo=_school().logo, signatures=active_signatures(layout))
+        page = PAGES[layout["page"]]
+        findings = [{**f.as_dict(), "side": side} for side, d in drawn.items() for f in d.findings]
+        return Preview(svg=drawn["front"].svg, back_svg=drawn["back"].svg, findings=findings,
+                       fitted={**drawn["front"].fitted, **drawn["back"].fitted},
+                       width_mm=page.width_mm, height_mm=page.height_mm)
     if layout["background"].startswith("design:") and not (title and wording):
         # A layout on pack artwork previews with that design's own title and wording.
         from apps.certificates.designs import CERTIFICATE_DESIGNS
@@ -116,13 +163,29 @@ def preview(data: dict, *, stress=False, title="", wording="") -> Preview:
     drawn = draw(layout, values=sample_values(stress=stress, title=title, wording=wording),
                  sample=True, logo=_school().logo, signatures=active_signatures(layout))
     page = PAGES[layout["page"]]
-    return Preview(svg=drawn.svg, findings=[f.as_dict() for f in drawn.findings], fitted=drawn.fitted,
-                   width_mm=page.width_mm, height_mm=page.height_mm)
+    return Preview(svg=drawn.svg, findings=[{**f.as_dict(), "side": "front"} for f in drawn.findings],
+                   fitted=drawn.fitted, width_mm=page.width_mm, height_mm=page.height_mm)
 
 
 def _start(start: str):
-    from apps.certificates.designs import CERTIFICATE_DESIGNS
+    from apps.certificates.designs import CERTIFICATE_DESIGNS, ID_CARD_DESIGNS
 
+    if start.startswith("card-design:"):
+        key = start.split(":", 1)[1]
+        if key not in ID_CARD_DESIGNS:
+            raise CertificateError("invalid_start", "That card design does not exist.")
+        d = ID_CARD_DESIGNS[key]
+        front, back = card_starter_from_design(key)
+        return {"page": "card-landscape", "background": f"design:{key}", "primary": d.primary.lower(),
+                "accent": d.accent.lower(), "elements": front, "back_background": f"design:{key}",
+                "back_elements": back}
+    if start in CARD_STARTS:
+        _, style, orientation = start.split("-")
+        page = f"card-{orientation}"
+        front, back = card_starter(page)
+        bg = "frame" if style == "frame" else "none"
+        return {"page": page, "background": bg, "primary": "#14283e", "accent": "#b38b42",
+                "elements": front, "back_background": bg, "back_elements": back}
     if start.startswith("design:"):
         key = start.split(":", 1)[1]
         if key not in CERTIFICATE_DESIGNS:
@@ -131,7 +194,7 @@ def _start(start: str):
         return {"page": "a4-landscape", "background": start, "primary": d.primary, "accent": d.accent,
                 "elements": starter_from_design(key)}
     if start not in STARTS:
-        raise CertificateError("invalid_start", "Start from a pack design, a frame or a blank page.")
+        raise CertificateError("invalid_start", "Start from a pack design, a frame or a plain page.")
     style, orientation = start.split("-")
     page = f"a4-{orientation}"
     return {"page": page, "background": "frame" if style == "frame" else "none",
@@ -155,7 +218,7 @@ def create_layout(*, name: str, description: str = "", start: str, user=None) ->
         raise CertificateError("name_taken", "A layout with that name already exists.")
     data = clean(_start(start))
     layout = CertificateLayout.objects.create(name=name, description=description.strip()[:300],
-                                              created_by=user, updated_by=user)
+                                              kind=kind_of(data), created_by=user, updated_by=user)
     _write_version(layout, data, note="Created", user=user)
     return layout
 
@@ -170,6 +233,11 @@ def save_version(*, layout: CertificateLayout, data: dict, note: str = "", user=
     if layout.is_archived:
         raise CertificateError("layout_archived", "This layout is archived. Restore it before editing.")
     cleaned = clean(data)
+    if kind_of(cleaned) != layout.kind:
+        raise CertificateError(
+            "wrong_kind",
+            "An ID-card layout stays on a card page and a certificate layout on an A4 page.",
+        )
     latest = layout.latest_version
     if latest is not None and latest.as_layout() == cleaned:
         return latest, False
@@ -212,11 +280,12 @@ def set_archived(*, layout: CertificateLayout, archived: bool, user=None) -> Cer
 
 def delete_layout(*, layout: CertificateLayout):
     """BR-CRT-016."""
-    from apps.certificates.models import CertificateTemplate
+    from apps.certificates.models import CertificateTemplate, IdCardTemplate
 
-    in_use = CertificateTemplate.objects.filter(layout_version__layout=layout)
-    if in_use.exists():
-        names = ", ".join(in_use.values_list("name", flat=True)[:3])
+    names = list(CertificateTemplate.objects.filter(layout_version__layout=layout).values_list("name", flat=True)[:3])
+    names += list(IdCardTemplate.objects.filter(layout_version__layout=layout).values_list("name", flat=True)[:3])
+    if names:
+        names = ", ".join(names[:3])
         raise CertificateError("layout_in_use",
                                f"Templates use this layout ({names}). Archive it instead.")
     layout.delete()
@@ -225,13 +294,14 @@ def delete_layout(*, layout: CertificateLayout):
 def require_usable(version: CertificateLayoutVersion):
     """BR-CRT-015. A template may only use a version whose sample draws cleanly."""
     layout = version.as_layout()
-    drawn = draw(layout, values=sample_values(), sample=True, logo=None,
-                 show_placeholders=False, signatures=active_signatures(layout))
-    if drawn.problems:
-        first = drawn.problems[0]
+    drawn = _draw_sides(layout, values=sample_values(kind=kind_of(layout)), sample=True, logo=None,
+                        show_placeholders=False, signatures=active_signatures(layout))
+    side, first = _first_problem(drawn)
+    if first is not None:
+        where = f" ({side})" if kind_of(layout) == "id_card" else ""
         raise CertificateError(
             "layout_has_problems",
-            f"{version} has layout problems: {first.message} Fix them in the editor first.",
+            f"{version} has layout problems{where}: {first.message} Fix them in the editor first.",
         )
 
 
@@ -266,6 +336,38 @@ def render_for_template(*, template, recipient_name: str, wording: str, issued_o
     if drawn.problems:
         raise CertificateError("layout_problem", drawn.problems[0].message)
     return Rendered(svg=drawn.svg, warnings=[f.code for f in drawn.warnings])
+
+
+@dataclass
+class RenderedCard:
+    front: str
+    back: str
+    warnings: list[str]
+
+
+def render_card_for_template(*, template, values: dict, photo=None, verify_url="",
+                             sample=True) -> RenderedCard:
+    """
+    Draw an ID-card template's pinned layout version (front and back) for one
+    cardholder. ``values`` holds the card fields (BR-CRT-024); the school's
+    own details are added here.
+    """
+    version = template.layout_version
+    school = _school()
+    filled = {**{k: "" for k in CARD_SAMPLE_VALUES}, **values,
+              "school_name": school.name, "school_motto": school.motto, "school_contact": _contact(school)}
+    if sample:
+        filled["card_number"] = filled.get("card_number") or "SAMPLE"
+    elif not verify_url:
+        raise CertificateError("unissued", "An issued card needs a verification link.")
+    layout = version.as_layout()
+    drawn = _draw_sides(layout, values=filled, sample=sample, logo=school.logo, verify_url=verify_url,
+                        show_placeholders=sample, signatures=active_signatures(layout), photo=photo)
+    side, first = _first_problem(drawn)
+    if first is not None:
+        raise CertificateError("layout_problem", f"Card {side}: {first.message}")
+    return RenderedCard(front=drawn["front"].svg, back=drawn["back"].svg,
+                        warnings=[f.code for d in drawn.values() for f in d.warnings])
 
 
 def page_size(version: CertificateLayoutVersion):

@@ -45,7 +45,7 @@ import { DesignReview } from "@/features/certificates/design-review";
 import { useAuth } from "@/providers/auth-provider";
 import { certificatesService } from "@/services/certificates";
 import { ApiError } from "@/services/client";
-import { AUDIENCES, type Audience } from "@/types/certificates";
+import { AUDIENCES, type Audience, type CertificateTemplate, type IdCardTemplate } from "@/types/certificates";
 
 function designLabel(key: string) {
   return key.split("-").map((part) => part[0].toUpperCase() + part.slice(1)).join(" ");
@@ -70,6 +70,7 @@ export default function DesignsPage() {
   const [defaultWording, setDefaultWording] = useState("");
   const [defaultTitle, setDefaultTitle] = useState("");
   const [cardDesign, setCardDesign] = useState("");
+  const [cardLayoutVersion, setCardLayoutVersion] = useState("");
 
   const [cardName, setCardName] = useState("");
   const [cardTitle, setCardTitle] = useState("");
@@ -89,12 +90,19 @@ export default function DesignsPage() {
   });
 
   const layouts = useQuery({
-    queryKey: ["certificates", "layouts", false],
-    queryFn: () => certificatesService.listLayouts({ page_size: 100, is_archived: false }),
+    queryKey: ["certificates", "layouts", false, "certificate"],
+    queryFn: () => certificatesService.listLayouts({ page_size: 100, is_archived: false, kind: "certificate" }),
+  });
+  const cardLayouts = useQuery({
+    queryKey: ["certificates", "layouts", false, "id_card"],
+    queryFn: () => certificatesService.listLayouts({ page_size: 100, is_archived: false, kind: "id_card" }),
   });
 
   const moveToLatest = useMutation({
-    mutationFn: ({ id, version }: { id: number; version: number }) => certificatesService.updateDesign(id, { layout_version: version }),
+    mutationFn: ({ id, version, card }: { id: number; version: number; card?: boolean }): Promise<CertificateTemplate | IdCardTemplate> =>
+      card
+        ? certificatesService.updateIdCardDesign(id, { layout_version: version })
+        : certificatesService.updateDesign(id, { layout_version: version }),
     onSuccess: (design) => {
       toast.success(`${design.name} now uses version ${design.layout?.version}. It needs approving again before it issues.`);
       void queryClient.invalidateQueries({ queryKey: ["certificates"] });
@@ -134,16 +142,18 @@ export default function DesignsPage() {
         name: cardName,
         title: cardTitle,
         audience: cardAudience,
-        visible_fields: fields,
+        visible_fields: cardLayoutVersion ? [] : fields,
         header_colour: cardColour,
         valid_months: Number(validMonths),
-        design: cardDesign,
+        design: cardLayoutVersion ? "" : cardDesign,
+        layout_version: cardLayoutVersion ? Number(cardLayoutVersion) : null,
       }),
     onSuccess: (design) => {
       toast.success(`${design.name} added as a draft. Submit it for review before issuing.`);
       setCardName("");
       setCardTitle("");
       setCardDesign("");
+      setCardLayoutVersion("");
       void queryClient.invalidateQueries({ queryKey: ["certificates"] });
     },
     onError: (error) => toast.error(message(error, "Could not save that design.")),
@@ -274,12 +284,29 @@ export default function DesignsPage() {
                           <TableCell className="font-medium">
                             {row.name}
                             {row.design ? <span className="ms-2 text-xs font-normal text-muted-foreground">· {designLabel(row.design)} design</span> : null}
+                            {row.layout ? (
+                              <span className="ms-2 text-xs font-normal text-muted-foreground">
+                                · <Link className="hover:underline" href={`/certificates/layouts/${row.layout.id}`}>{row.layout.name}</Link> v{row.layout.version}
+                                {row.layout.latest_version > row.layout.version && can("certificates.id_card_template", "change") ? (
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    className="ms-1 h-6 px-1.5 text-xs"
+                                    disabled={moveToLatest.isPending}
+                                    onClick={() => moveToLatest.mutate({ id: row.id, version: row.layout!.latest_version_id, card: true })}
+                                    title="Cards already issued keep their artwork"
+                                  >
+                                    <ArrowUpCircle className="size-3.5" aria-hidden /> Use v{row.layout.latest_version}
+                                  </Button>
+                                ) : null}
+                              </span>
+                            ) : null}
                           </TableCell>
                           <TableCell className="text-muted-foreground">
                             {row.audience_display}
                           </TableCell>
                           <TableCell className="text-xs text-muted-foreground">
-                            {row.visible_fields.join(", ") || "—"}
+                            {row.layout ? "As laid out" : row.visible_fields.join(", ") || "—"}
                           </TableCell>
                           <TableCell className="text-end tabular-figures text-muted-foreground">
                             {row.valid_months}m
@@ -481,6 +508,33 @@ export default function DesignsPage() {
                     </Select>
                   </div>
                   <div className="space-y-2">
+                    <Label htmlFor="cd-layout">Layout from the template editor</Label>
+                    <Select
+                      value={cardLayoutVersion || "none"}
+                      onValueChange={(value) => {
+                        const v = value === "none" ? "" : value;
+                        setCardLayoutVersion(v);
+                        if (v) setCardDesign("");
+                      }}
+                    >
+                      <SelectTrigger id="cd-layout">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="none">None: use a pack design or the plain card</SelectItem>
+                        {(cardLayouts.data?.results ?? []).filter((l) => l.latest).map((l) => (
+                          <SelectItem key={l.id} value={String(l.latest!.id)}>
+                            {l.name} (version {l.latest!.number})
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    {cardLayoutVersion ? (
+                      <p className="text-xs text-muted-foreground">The layout decides what prints on the front and back. It can print only the card fields offered in the editor; home address, birth date, medical and guardian details are never available.</p>
+                    ) : null}
+                  </div>
+                  {cardLayoutVersion ? null : <>
+                  <div className="space-y-2">
                     <Label>Print design</Label>
                     <DesignPicker kind="id_card" idPrefix="cd-design" audience={cardAudience} value={cardDesign} onChange={(key) => setCardDesign(key)} />
                     {cardDesign ? (
@@ -501,6 +555,8 @@ export default function DesignsPage() {
                   </div>
                   <p className="text-xs text-muted-foreground">Check the print preview when using many fields or long values; the card is sized for 85.6 × 53.98 mm.</p>
                   </>}
+                  </>}
+                  {cardLayoutVersion ? null : (
                   <div className="space-y-2">
                     <Label>Print on the card</Label>
                     <div className="space-y-1.5">
@@ -521,6 +577,7 @@ export default function DesignsPage() {
                       Select the information to include on the card.
                     </p>
                   </div>
+                  )}
                   <div className="space-y-2">
                     <Label htmlFor="cd-valid">Valid for (months)</Label>
                     <Input

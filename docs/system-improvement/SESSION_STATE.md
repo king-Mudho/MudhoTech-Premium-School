@@ -36,10 +36,18 @@ Last updated: 2026-12-03. Branch `feat/school-pulse-shell-portal`. Tranche 1 is 
 - Dev DB now holds a signatory "TEST Signatory" (used by no layout, so it can be deleted from the Signatories page).
 - Next: T-CRT-14 (template lifecycle) or the ID-card front/back editor.
 
-## Design review (T-CRT-14), 2026-12-03, uncommitted
+## Design review (T-CRT-14), 2026-12-03, committed 331182d and pushed
 - Backend: `TemplateStatus`, `status` on both design models, `TemplateEvent`, migrations `certificates.0007_template_lifecycle` and `0008_template_lifecycle_data` (both applied to the dev DB: every existing design is now approved with an "Approved when review began" entry; admin holds `approve` on both design modules). `services/template_lifecycle.py` (BR-CRT-020..023). Endpoints `submit`, `withdraw`, `approve`, `return`, `retire`, `reinstate`, `history` on `/certificates/designs/<id>/` and `/certificates/id-card-designs/<id>/`; `?status=` filter. Tests `test_lifecycle.py` (17 pass).
 - Frontend: Review column with status badge, step menu, note dialog and history on the Designs page (both tables); the Issue page offers only approved, active designs. tsc and eslint clean.
 - Browser-checked: added "TEST review check" (draft), submitted it, my own approval refused ("someone else must approve it"), withdrew it, history shows all three steps; the Issue page does not offer it.
 - Dev DB holds the draft design "TEST review check" (nothing issued; it can be deleted).
 - Open decision B-11: single-administrator schools cannot self-approve.
 - Next: the ID-card front/back editor, or T-CRT-12 once a PDF engine is chosen (B-01).
+
+## ID-card front/back editor (T-ED-01, cards), 2026-12-03, uncommitted
+- Backend: card pages `card-landscape` and `card-portrait` (CR80) with a 3 mm safe margin and 12 mm minimum code (B-12); `CARD_FIELDS` with no private details; layout `kind`; `back_background` and `back_elements` on versions; `IdCardTemplate.layout_version`; migration `certificates.0009_id_card_layouts` (applied to the dev DB). Card starts `card-design:<key>`, `card-frame-*`, `card-blank-*`. Issuing draws both sides with the photo and a real code (BR-CRT-024..026). Tests `test_card_layouts.py` (32 pass); certificates and schoolsettings apps pass.
+- Frontend: the gallery has Certificates / ID cards, card starting points and front-and-back thumbnails; the editor has a Front/Back switch, card-sized new elements, a Photo element, card fields, per-side backgrounds and side-labelled checks (clicking one opens its side); the Designs page lets an ID-card design use a card layout and move to its latest version; the print sheet lays portrait cards 3 × 3. tsc and eslint clean.
+- Browser-checked: created "TEST card editor check" from the navy-and-gold pack card, both sides drawn; added text on the back (card-sized), overlap warning, a safe-margin problem labelled "Back" and shown on the Back switch, clicking it from the front switched sides, undo, saved version 2 (10 front, 8 back elements); added the draft ID-card design "TEST card layout design" pinned to it (no field list); gallery thumbnail shows both sides.
+- Not checked in the browser: issuing and printing a layout card, because B-11 stops the only administrator approving the TEST design. The issuing path is covered by tests (photo, decoded QR, no private details); the portrait print sheet is type-checked only.
+- Dev DB holds the layout "TEST card editor check" and the draft design "TEST card layout design" (nothing issued; both can be deleted, the design first).
+- Open decision B-12: confirm the card margin and code size on the school's printer.

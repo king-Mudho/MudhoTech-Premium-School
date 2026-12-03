@@ -106,6 +106,10 @@ def _check_ready(template):
             layout_service.require_usable(template.layout_version)
         elif not template.design and not template.body.strip():
             raise CertificateError("empty_template", "Add the certificate wording before submitting it.")
+    elif template.layout_version_id:
+        from apps.certificates.services import layout_service
+
+        layout_service.require_usable(template.layout_version)
     elif not template.design and not template.visible_fields:
         raise CertificateError("empty_template", "Choose at least one field to print before submitting it.")
 

@@ -173,8 +173,15 @@ class CertificateLayout(AuditedModel):
     someone chooses the newer version for that template.
     """
 
+    class Kind(models.TextChoices):
+        CERTIFICATE = "certificate", "Certificate"
+        ID_CARD = "id_card", "ID card"
+
     name = models.CharField(max_length=150, unique=True)
     description = models.CharField(max_length=300, blank=True)
+    #: Set when the layout is created and never changed: a certificate layout
+    #: has one A4 side, an ID-card layout a CR80 front and back.
+    kind = models.CharField(max_length=12, choices=Kind.choices, default=Kind.CERTIFICATE)
     is_archived = models.BooleanField(default=False)
 
     class Meta:
@@ -200,6 +207,9 @@ class CertificateLayoutVersion(models.Model):
     accent = models.CharField(max_length=7)
     #: Validated by `layouts.validate_layout`; never raw markup.
     elements = models.JSONField(default=list)
+    #: ID cards only: the back of the card. Empty for certificates.
+    back_background = models.CharField(max_length=60, blank=True)
+    back_elements = models.JSONField(default=list, blank=True)
     note = models.CharField(max_length=200, blank=True)
     engine_revision = models.CharField(max_length=40)
     created_by = models.ForeignKey(
@@ -227,7 +237,9 @@ class CertificateLayoutVersion(models.Model):
         import copy
 
         return {"page": self.page, "background": self.background, "primary": self.primary,
-                "accent": self.accent, "elements": copy.deepcopy(self.elements)}
+                "accent": self.accent, "elements": copy.deepcopy(self.elements),
+                "back_background": self.back_background,
+                "back_elements": copy.deepcopy(self.back_elements or [])}
 
 
 class CertificateTemplate(AuditedModel):
@@ -348,6 +360,12 @@ class IdCardTemplate(AuditedModel):
     valid_months = models.PositiveSmallIntegerField(default=12)
     #: One of the four card designs (front and back) from the design pack.
     design = models.CharField(max_length=40, choices=ID_CARD_DESIGN_CHOICES, blank=True)
+    #: An ID-card layout from the template editor, pinned to one version.
+    #: Exclusive with `design`.
+    layout_version = models.ForeignKey(
+        CertificateLayoutVersion, null=True, blank=True, on_delete=models.PROTECT,
+        related_name="card_templates",
+    )
 
     is_active = models.BooleanField(default=True)
     status = models.CharField(max_length=10, choices=TemplateStatus.choices, default=TemplateStatus.DRAFT)

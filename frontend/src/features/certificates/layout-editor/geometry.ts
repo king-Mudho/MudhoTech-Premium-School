@@ -2,7 +2,7 @@
  * Pure helpers for the layout editor. Everything is in millimetres.
  */
 
-import type { LayoutElement, LayoutElementType } from "@/types/certificates";
+import type { LayoutData, LayoutElement, LayoutElementType, LayoutVersion } from "@/types/certificates";
 
 export interface Box {
   x: number;
@@ -194,10 +194,23 @@ const TYPE_NAMES: Record<LayoutElementType, string> = {
   rect: "Box",
 };
 
+/** The editable part of a saved version. */
+export function versionData(v: LayoutVersion): LayoutData {
+  return {
+    page: v.page, background: v.background, primary: v.primary, accent: v.accent, elements: v.elements,
+    back_background: v.back_background ?? "", back_elements: v.back_elements ?? [],
+  };
+}
+
+/** Cards are about a third the width of A4, so new elements start smaller there. */
+function small(page: Page) {
+  return page.width < 150;
+}
+
 /** A signature for one signatory, sized for a signing line, in the middle of the page. */
 export function newSignature(signatory: { id: number; name: string }, existing: LayoutElement[], page: Page): LayoutElement {
-  const w = 60;
-  const h = 18;
+  const w = small(page) ? 24 : 60;
+  const h = small(page) ? 7 : 18;
   return {
     id: nextId("image", existing), name: `Signature · ${signatory.name}`.slice(0, 80), locked: false,
     type: "image", x: mm((page.width - w) / 2), y: mm((page.height - h) / 2), w, h,
@@ -205,25 +218,40 @@ export function newSignature(signatory: { id: number; name: string }, existing: 
   };
 }
 
+/** The cardholder's photo: passport proportions (35 × 45), ID cards only. */
+export function newPhoto(existing: LayoutElement[], page: Page): LayoutElement {
+  const w = 20;
+  const h = 25.7;
+  return {
+    id: nextId("image", existing), name: "Photo", locked: false,
+    type: "image", x: mm((page.width - w) / 2), y: mm((page.height - h) / 2), w, h,
+    essential: true, source: "photo",
+  };
+}
+
 /** A new element in the middle of the page, inside the safe area. */
 export function newElement(type: LayoutElementType, existing: LayoutElement[], page: Page, text = "New text", minQr = 18): LayoutElement {
   const id = nextId(type, existing);
   const base = { id, name: TYPE_NAMES[type], locked: false };
+  const card = small(page);
   const centre = (w: number, h: number) => ({ x: mm((page.width - w) / 2), y: mm((page.height - h) / 2), w, h });
   switch (type) {
     case "text":
       return {
-        ...base, type, ...centre(100, 10), essential: true, text, font: "serif", size_pt: 14, min_size_pt: 9,
+        ...base, type, ...(card ? centre(50, 5) : centre(100, 10)), essential: true, text, font: card ? "sans" : "serif",
+        size_pt: card ? 8 : 14, min_size_pt: card ? 6 : 9,
         bold: false, italic: false, align: "center", valign: "middle", color: "#1f2937", uppercase: false,
         letter_spacing_pt: 0, line_height: 1.25,
       };
     case "image":
-      return { ...base, type, ...centre(25, 25), essential: false, source: "school_logo" };
-    case "qr":
-      return { ...base, type, ...centre(Math.max(22, minQr), Math.max(22, minQr)), essential: true, color: "#111111" };
+      return { ...base, type, ...(card ? centre(12, 12) : centre(25, 25)), essential: false, source: "school_logo" };
+    case "qr": {
+      const size = card ? Math.max(14, minQr) : Math.max(22, minQr);
+      return { ...base, type, ...centre(size, size), essential: true, color: "#111111" };
+    }
     case "line":
-      return { ...base, type, ...centre(80, 0.4), essential: false, color: "#9ca3af", stroke_mm: 0.4 };
+      return { ...base, type, ...(card ? centre(40, 0.3) : centre(80, 0.4)), essential: false, color: "#9ca3af", stroke_mm: card ? 0.3 : 0.4 };
     case "rect":
-      return { ...base, type, ...centre(60, 30), essential: false, fill: "none", stroke: "#9ca3af", stroke_mm: 0.4, radius_mm: 0 };
+      return { ...base, type, ...(card ? centre(30, 15) : centre(60, 30)), essential: false, fill: "none", stroke: "#9ca3af", stroke_mm: card ? 0.3 : 0.4, radius_mm: 0 };
   }
 }

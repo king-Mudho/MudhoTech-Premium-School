@@ -24,12 +24,13 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
+import { versionData } from "@/features/certificates/layout-editor/geometry";
 import { SvgImage } from "@/features/certificates/svg-image";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/providers/auth-provider";
 import { certificatesService } from "@/services/certificates";
 import { ApiError } from "@/services/client";
-import type { CertificateLayout } from "@/types/certificates";
+import type { CertificateLayout, LayoutKind, LayoutPage } from "@/types/certificates";
 
 function message(error: unknown, fallback: string) {
   return error instanceof ApiError ? error.message : fallback;
@@ -39,10 +40,27 @@ function LayoutThumb({ layout }: { layout: CertificateLayout }) {
   const v = layout.latest;
   const preview = useQuery({
     queryKey: ["certificates", "layout-thumb", v?.id],
-    queryFn: () => certificatesService.previewLayout({ page: v!.page, background: v!.background, primary: v!.primary, accent: v!.accent, elements: v!.elements }),
+    queryFn: () => certificatesService.previewLayout(versionData(v!)),
     enabled: !!v,
     staleTime: Infinity,
   });
+  if (layout.kind === "id_card") {
+    const portrait = v?.page === "card-portrait";
+    const box = portrait ? "aspect-[54/85.6] h-56" : "aspect-[85.6/54] w-[48%]";
+    return (
+      <div className="flex h-56 items-center justify-center gap-2">
+        {(["front", "back"] as const).map((side) => (
+          <div key={side} className={cn("overflow-hidden rounded-[3px] bg-muted/50 shadow-sm", box)}>
+            {preview.data ? (
+              <SvgImage svg={side === "front" ? preview.data.svg : preview.data.back_svg} alt={`${layout.name}, ${side}`} className="size-full" />
+            ) : (
+              <Skeleton className="size-full" />
+            )}
+          </div>
+        ))}
+      </div>
+    );
+  }
   const portrait = v?.page === "a4-portrait";
   return (
     <div className={cn("mx-auto flex items-center justify-center bg-muted/50", portrait ? "aspect-[210/297] h-56" : "aspect-[297/210] w-full")}>
@@ -51,11 +69,25 @@ function LayoutThumb({ layout }: { layout: CertificateLayout }) {
   );
 }
 
+const PAGE_LABELS: Record<LayoutPage, string> = {
+  "a4-landscape": "A4 landscape",
+  "a4-portrait": "A4 portrait",
+  "card-landscape": "Card, landscape",
+  "card-portrait": "Card, portrait",
+};
+
 const STARTS = [
   { value: "frame-landscape", label: "Frame, landscape" },
   { value: "frame-portrait", label: "Frame, portrait" },
   { value: "blank-landscape", label: "Plain, landscape" },
   { value: "blank-portrait", label: "Plain, portrait" },
+];
+
+const CARD_STARTS = [
+  { value: "card-frame-landscape", label: "Colour bands, landscape" },
+  { value: "card-frame-portrait", label: "Colour bands, portrait" },
+  { value: "card-blank-landscape", label: "Plain, landscape" },
+  { value: "card-blank-portrait", label: "Plain, portrait" },
 ];
 
 export default function LayoutsPage() {
@@ -66,6 +98,7 @@ export default function LayoutsPage() {
   const canChange = can("certificates.template", "change");
   const canDelete = can("certificates.template", "delete");
   const [showArchived, setShowArchived] = useState(false);
+  const [kind, setKind] = useState<LayoutKind>("certificate");
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
   const [start, setStart] = useState("design:academic-excellence");
@@ -73,8 +106,8 @@ export default function LayoutsPage() {
   const [copyName, setCopyName] = useState("");
 
   const layouts = useQuery({
-    queryKey: ["certificates", "layouts", showArchived],
-    queryFn: () => certificatesService.listLayouts({ page_size: 100, is_archived: showArchived }),
+    queryKey: ["certificates", "layouts", showArchived, kind],
+    queryFn: () => certificatesService.listLayouts({ page_size: 100, is_archived: showArchived, kind }),
     placeholderData: keepPreviousData,
   });
   const options = useQuery({ queryKey: ["certificates", "layout-options"], queryFn: certificatesService.layoutOptions });
@@ -117,23 +150,52 @@ export default function LayoutsPage() {
   });
 
   const rows = layouts.data?.results ?? [];
+  const card = kind === "id_card";
+  const designs = (card ? options.data?.card_designs : options.data?.designs) ?? [];
+  const starts = card ? CARD_STARTS : STARTS;
+  const designPrefix = card ? "card-design:" : "design:";
+
+  function openCreate() {
+    setName("");
+    const first = designs[0];
+    setStart(first ? `${designPrefix}${first.key}` : starts[0].value);
+    setCreating(true);
+  }
 
   return (
     <>
       <PageHeader
         title="Template editor"
-        description="Lay out certificates in millimetres. The preview is drawn by the same code that draws issued certificates."
+        description="Lay out certificates and ID cards in millimetres. The preview is drawn by the same code that draws issued documents."
         crumbs={[{ label: "Certificates" }, { label: "Designs", href: "/certificates/designs" }, { label: "Template editor" }]}
         actions={
           canAdd ? (
-            <Button onClick={() => setCreating(true)}>
-              <Plus className="size-4" aria-hidden /> New layout
+            <Button onClick={openCreate}>
+              <Plus className="size-4" aria-hidden /> {card ? "New ID-card layout" : "New certificate layout"}
             </Button>
           ) : null
         }
       />
 
-      <div className="mb-4 flex items-center gap-2 text-sm">
+      <div className="mb-4 flex flex-wrap items-center gap-4 text-sm">
+        <div className="flex rounded-md border p-0.5" role="group" aria-label="Kind of layout">
+          {(
+            [
+              ["certificate", "Certificates"],
+              ["id_card", "ID cards"],
+            ] as const
+          ).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={kind === value}
+              onClick={() => setKind(value)}
+              className={cn("rounded px-3 py-1 text-sm", kind === value ? "bg-primary text-primary-foreground" : "hover:bg-muted")}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
         <label className="flex items-center gap-1.5">
           <input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />
           Show archived layouts
@@ -150,8 +212,14 @@ export default function LayoutsPage() {
         <ErrorState message="Could not load layouts." onRetry={() => layouts.refetch()} />
       ) : rows.length === 0 ? (
         <EmptyState
-          title={showArchived ? "No archived layouts" : "No layouts yet"}
-          description={canAdd && !showArchived ? "Start one from a design-pack certificate, a frame or a plain page." : "Layouts made in the template editor appear here."}
+          title={showArchived ? "No archived layouts" : card ? "No ID-card layouts yet" : "No certificate layouts yet"}
+          description={
+            canAdd && !showArchived
+              ? card
+                ? "Start one from a design-pack card, colour bands or a plain card. Each has a front and a back."
+                : "Start one from a design-pack certificate, a frame or a plain page."
+              : "Layouts made in the template editor appear here."
+          }
         />
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -167,7 +235,7 @@ export default function LayoutsPage() {
                       {layout.name}
                     </Link>
                     <p className="text-xs text-muted-foreground">
-                      Version {layout.latest?.number} · {layout.latest?.page === "a4-portrait" ? "A4 portrait" : "A4 landscape"} · used by {layout.template_count} template{layout.template_count === 1 ? "" : "s"}
+                      Version {layout.latest?.number} · {layout.latest ? PAGE_LABELS[layout.latest.page] : ""} · used by {layout.template_count} template{layout.template_count === 1 ? "" : "s"}
                     </p>
                   </div>
                   {layout.is_archived ? <Badge variant="secondary">Archived</Badge> : null}
@@ -219,25 +287,28 @@ export default function LayoutsPage() {
       <Dialog open={creating} onOpenChange={setCreating}>
         <DialogContent className="max-w-2xl">
           <DialogHeader>
-            <DialogTitle>New layout</DialogTitle>
-            <DialogDescription>Pick a starting point. Everything on it can be moved, resized, restyled or removed.</DialogDescription>
+            <DialogTitle>{card ? "New ID-card layout" : "New certificate layout"}</DialogTitle>
+            <DialogDescription>
+              Pick a starting point. Everything on it can be moved, resized, restyled or removed.
+              {card ? " Cards are CR80 size (85.6 × 54 mm) with a front and a back." : ""}
+            </DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
             <div className="space-y-1">
               <Label htmlFor="new-layout-name">Name</Label>
-              <Input id="new-layout-name" maxLength={150} value={name} onChange={(e) => setName(e.target.value)} placeholder="Prize-giving 2026" />
+              <Input id="new-layout-name" maxLength={150} value={name} onChange={(e) => setName(e.target.value)} placeholder={card ? "Learner card 2027" : "Prize-giving 2026"} />
             </div>
             <fieldset className="space-y-2">
               <legend className="text-sm font-medium">Start from</legend>
               <div className="grid max-h-72 grid-cols-2 gap-1.5 overflow-auto sm:grid-cols-3">
-                {(options.data?.designs ?? []).map((d) => (
-                  <label key={d.key} className={cn("flex cursor-pointer items-center gap-2 rounded border p-2 text-xs", start === `design:${d.key}` && "border-primary bg-primary/5")}>
-                    <input type="radio" name="layout-start" className="sr-only" checked={start === `design:${d.key}`} onChange={() => setStart(`design:${d.key}`)} />
+                {designs.map((d) => (
+                  <label key={d.key} className={cn("flex cursor-pointer items-center gap-2 rounded border p-2 text-xs", start === `${designPrefix}${d.key}` && "border-primary bg-primary/5")}>
+                    <input type="radio" name="layout-start" className="sr-only" checked={start === `${designPrefix}${d.key}`} onChange={() => setStart(`${designPrefix}${d.key}`)} />
                     <span className="size-4 shrink-0 rounded-full border" style={{ background: `linear-gradient(135deg, ${d.primary} 50%, ${d.accent} 50%)` }} aria-hidden />
                     {d.title}
                   </label>
                 ))}
-                {STARTS.map((s) => (
+                {starts.map((s) => (
                   <label key={s.value} className={cn("flex cursor-pointer items-center gap-2 rounded border p-2 text-xs", start === s.value && "border-primary bg-primary/5")}>
                     <input type="radio" name="layout-start" className="sr-only" checked={start === s.value} onChange={() => setStart(s.value)} />
                     <span className={cn("shrink-0 border border-foreground/40", s.value.endsWith("portrait") ? "h-4 w-3" : "h-3 w-4")} aria-hidden />

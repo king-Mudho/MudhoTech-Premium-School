@@ -29,6 +29,11 @@ No existing test was changed. One existing assertion (`test_issue_an_id_card`) e
 
 Existing tests: no assertion changed. Setups that issue documents now make their design approved first, the new precondition (`status="approved"` on fixtures, or `approved(...)` from conftest): conftest `transfer_template`, `staff_template`, `learner_card`; test_designs `designed_certificate`, `designed_card` and one inline design; test_layouts `layout_template` and one inline design; test_branding two templates. Certificates app: 180 existing + 17 new pass.
 
+## ID-card front/back editor (T-ED-01, cards), 2026-12-03
+`apps/certificates/tests/test_card_layouts.py`: 32 pass (CR80 pages in both orientations; every card start draws both sides cleanly with sample and long-name values; private details cannot be printed; only cards have a back and a photo; one photo, one code and unique ids across both sides; card code size and 3 mm margin; pack artwork only on landscape cards; a layout's kind never changes; templates take only their own kind; issuing a layout card with a photo and a decoded QR; no private details on a layout card; a card without a photo issues with a warning; staff cards show the employee ID; a name that cannot fit refuses to issue; a layout used by a card template cannot be deleted; the card layout API; certificate layouts unchanged). Certificates and schoolsettings apps pass with no existing assertion changed. Frontend: tsc and eslint clean.
+
+Browser: created a TEST card layout, edited the back, saw side-labelled checks, saved version 2, and pinned a draft TEST card design to it. Issuing and printing a layout card were not checked in the browser (B-11 blocks approving the TEST design with one administrator); the portrait print sheet is type-checked only. The full backend suite was still running when this was committed.
+
 ## Frontend
 - `node --test`: 9/9 pass.
 - `tsc --noEmit`: clean.

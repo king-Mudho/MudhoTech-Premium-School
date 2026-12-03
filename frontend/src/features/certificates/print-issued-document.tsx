@@ -53,33 +53,49 @@ export function PrintIssuedDocument({
 // ------------------------------------------------------------------ card sheet
 
 /** ISO/IEC 7810 ID-1 (CR80), in millimetres. */
-const CARD_W = 85.6;
-const CARD_H = 53.98;
+const CARD_LONG = 85.6;
+const CARD_SHORT = 53.98;
 const SHEET_W = 210;
 const SHEET_H = 297;
-const COLS = 2;
-const ROWS = 4;
 const GAP = 6;
-const LEFT = (SHEET_W - (COLS * CARD_W + (COLS - 1) * GAP)) / 2;
-const TOP = (SHEET_H - (ROWS * CARD_H + (ROWS - 1) * GAP)) / 2;
-const PER_SHEET = COLS * ROWS;
 
-function slot(index: number, mirrored: boolean) {
-  const row = Math.floor(index / COLS);
-  const column = index % COLS;
-  // The back of a card printed long-edge duplex lands in the mirrored column.
-  const col = mirrored ? COLS - 1 - column : column;
-  return { x: LEFT + col * (CARD_W + GAP), y: TOP + row * (CARD_H + GAP) };
+interface Grid {
+  cardW: number;
+  cardH: number;
+  cols: number;
+  rows: number;
+  left: number;
+  top: number;
 }
 
-function CutMarks({ count, mirrored }: { count: number; mirrored: boolean }) {
+function grid(cardW: number, cardH: number, cols: number, rows: number): Grid {
+  return {
+    cardW, cardH, cols, rows,
+    left: (SHEET_W - (cols * cardW + (cols - 1) * GAP)) / 2,
+    top: (SHEET_H - (rows * cardH + (rows - 1) * GAP)) / 2,
+  };
+}
+
+/** Landscape cards: 2 × 4. Portrait cards: 3 × 3. Both fit A4 portrait with 6 mm gaps. */
+const LANDSCAPE = grid(CARD_LONG, CARD_SHORT, 2, 4);
+const PORTRAIT = grid(CARD_SHORT, CARD_LONG, 3, 3);
+
+function slot(index: number, mirrored: boolean, g: Grid) {
+  const row = Math.floor(index / g.cols);
+  const column = index % g.cols;
+  // The back of a card printed long-edge duplex lands in the mirrored column.
+  const col = mirrored ? g.cols - 1 - column : column;
+  return { x: g.left + col * (g.cardW + GAP), y: g.top + row * (g.cardH + GAP) };
+}
+
+function CutMarks({ count, mirrored, g }: { count: number; mirrored: boolean; g: Grid }) {
   const lines: string[] = [];
   const off = 1;
   const len = 4;
   for (let i = 0; i < count; i += 1) {
-    const { x, y } = slot(i, mirrored);
-    for (const [cx, dx] of [[x, -1], [x + CARD_W, 1]] as const) {
-      for (const [cy, dy] of [[y, -1], [y + CARD_H, 1]] as const) {
+    const { x, y } = slot(i, mirrored, g);
+    for (const [cx, dx] of [[x, -1], [x + g.cardW, 1]] as const) {
+      for (const [cy, dy] of [[y, -1], [y + g.cardH, 1]] as const) {
         lines.push(`M${cx + dx * off} ${cy}h${dx * len}`, `M${cx} ${cy + dy * off}v${dy * len}`);
       }
     }
@@ -95,19 +111,15 @@ function CutMarks({ count, mirrored }: { count: number; mirrored: boolean }) {
   );
 }
 
-function SheetPage({
-  cards,
-  side,
-}: {
-  cards: { serial: string; artwork: DocumentArtwork }[];
-  side: "front" | "back";
-}) {
+type SheetCard = { serial: string; artwork: DocumentArtwork };
+
+function SheetPage({ cards, side, g }: { cards: SheetCard[]; side: "front" | "back"; g: Grid }) {
   const mirrored = side === "back";
   return (
     <div className="card-sheet-page" style={{ position: "relative", width: `${SHEET_W}mm`, height: `${SHEET_H}mm` }}>
-      <CutMarks count={cards.length} mirrored={mirrored} />
+      <CutMarks count={cards.length} mirrored={mirrored} g={g} />
       {cards.map((card, index) => {
-        const { x, y } = slot(index, mirrored);
+        const { x, y } = slot(index, mirrored, g);
         const svg = side === "front" ? card.artwork.front : card.artwork.back;
         if (!svg) return null;
         return (
@@ -115,7 +127,7 @@ function SheetPage({
             key={`${card.serial}-${side}`}
             svg={svg}
             alt={`ID card ${card.serial}, ${side}`}
-            style={{ position: "absolute", left: `${x}mm`, top: `${y}mm`, width: `${CARD_W}mm`, height: `${CARD_H}mm` }}
+            style={{ position: "absolute", left: `${x}mm`, top: `${y}mm`, width: `${g.cardW}mm`, height: `${g.cardH}mm` }}
           />
         );
       })}
@@ -123,22 +135,32 @@ function SheetPage({
   );
 }
 
+function isPortrait(artwork: DocumentArtwork) {
+  return artwork.height_mm > artwork.width_mm;
+}
+
 /**
- * ID cards at true CR80 size, eight to an A4 portrait sheet with corner cut
- * marks. Each sheet of fronts is followed by its backs, mirrored so a
- * long-edge duplex print lines each back up behind its front.
+ * ID cards at true CR80 size on A4 portrait sheets with corner cut marks:
+ * eight landscape cards or nine portrait cards to a sheet. A batch with both
+ * orientations gets separate sheets for each. Each sheet of fronts is
+ * followed by its backs, mirrored so a long-edge duplex print lines each back
+ * up behind its front.
  */
-export function CardSheet({ cards }: { cards: { serial: string; artwork: DocumentArtwork }[] }) {
-  const sheets: (typeof cards)[] = [];
-  for (let i = 0; i < cards.length; i += PER_SHEET) sheets.push(cards.slice(i, i + PER_SHEET));
-  return (
-    <article className="print-region print-a4-portrait hidden bg-white print:block">
-      {sheets.flatMap((sheet, index) => [
-        <SheetPage key={`${index}-front`} cards={sheet} side="front" />,
-        ...(sheet.some((card) => card.artwork.back)
-          ? [<SheetPage key={`${index}-back`} cards={sheet} side="back" />]
-          : []),
-      ])}
-    </article>
-  );
+export function CardSheet({ cards }: { cards: SheetCard[] }) {
+  const groups: [string, Grid, SheetCard[]][] = [
+    ["landscape", LANDSCAPE, cards.filter((c) => !isPortrait(c.artwork))],
+    ["portrait", PORTRAIT, cards.filter((c) => isPortrait(c.artwork))],
+  ];
+  const pages: React.ReactNode[] = [];
+  for (const [name, g, group] of groups) {
+    const per = g.cols * g.rows;
+    for (let i = 0; i < group.length; i += per) {
+      const sheet = group.slice(i, i + per);
+      pages.push(<SheetPage key={`${name}-${i}-front`} cards={sheet} side="front" g={g} />);
+      if (sheet.some((card) => card.artwork.back)) {
+        pages.push(<SheetPage key={`${name}-${i}-back`} cards={sheet} side="back" g={g} />);
+      }
+    }
+  }
+  return <article className="print-region print-a4-portrait hidden bg-white print:block">{pages}</article>;
 }
