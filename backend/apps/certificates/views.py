@@ -22,6 +22,7 @@ from apps.certificates.models import (
     IssuedDocument,
 )
 from apps.certificates.serializers import (
+    TemplateEventSerializer,
     ArtworkSerializer,
     CertificateTemplateSerializer,
     VerificationResultSerializer,
@@ -92,7 +93,62 @@ class AuditedViewSet(viewsets.ModelViewSet):
         serializer.save(updated_by=self.request.user)
 
 
-class CertificateTemplateViewSet(AuditedViewSet):
+class TemplateReviewMixin:
+    """
+    The review workflow for a design (BR-CRT-020..023). Submitting, withdrawing,
+    retiring and reinstating need `change`; approving and returning need
+    `approve`. Each step takes an optional `note` (required to return).
+    """
+
+    permission_action_map = {
+        "submit": "change", "withdraw": "change", "retire": "change", "reinstate": "change",
+        "approve": "approve", "return_for_changes": "approve", "history": "view",
+    }
+
+    def _step(self, request, step, **kwargs):
+        from apps.certificates.services import template_lifecycle
+
+        template = self.get_object()
+        note = str(request.data.get("note", "") or "")[:500]
+        try:
+            template = getattr(template_lifecycle, step)(template, user=request.user, note=note, **kwargs)
+        except CertificateError as exc:
+            return _error(exc)
+        return Response(self.get_serializer(template).data)
+
+    @action(detail=True, methods=["post"])
+    def submit(self, request, pk=None):
+        return self._step(request, "submit")
+
+    @action(detail=True, methods=["post"])
+    def withdraw(self, request, pk=None):
+        return self._step(request, "withdraw")
+
+    @action(detail=True, methods=["post"])
+    def approve(self, request, pk=None):
+        return self._step(request, "approve")
+
+    @action(detail=True, methods=["post"], url_path="return")
+    def return_for_changes(self, request, pk=None):
+        return self._step(request, "return_for_changes")
+
+    @action(detail=True, methods=["post"])
+    def retire(self, request, pk=None):
+        return self._step(request, "retire")
+
+    @action(detail=True, methods=["post"])
+    def reinstate(self, request, pk=None):
+        return self._step(request, "reinstate")
+
+    @extend_schema(responses=TemplateEventSerializer(many=True))
+    @action(detail=True, methods=["get"])
+    def history(self, request, pk=None):
+        from apps.certificates.services import template_lifecycle
+
+        return Response(TemplateEventSerializer(template_lifecycle.history(self.get_object()), many=True).data)
+
+
+class CertificateTemplateViewSet(TemplateReviewMixin, AuditedViewSet):
     """
     Certificate designs.
 
@@ -105,7 +161,7 @@ class CertificateTemplateViewSet(AuditedViewSet):
     serializer_class = CertificateTemplateSerializer
     permission_module = "certificates.template"
     search_fields = ("name", "body")
-    filterset_fields = ("audience", "is_active")
+    filterset_fields = ("audience", "is_active", "status")
     ordering_fields = ("name",)
 
     @extend_schema(responses={200: dict})
@@ -150,18 +206,18 @@ class CertificateTemplateViewSet(AuditedViewSet):
             return build_error(
                 "template_has_issues",
                 f"{template.name} has documents issued from it and cannot be "
-                "deleted. Deactivate it instead.",
+                "deleted. Retire it instead.",
                 status_code=status.HTTP_409_CONFLICT,
             )
         return super().destroy(request, *args, **kwargs)
 
 
-class IdCardTemplateViewSet(AuditedViewSet):
+class IdCardTemplateViewSet(TemplateReviewMixin, AuditedViewSet):
     queryset = IdCardTemplate.objects.all()
     serializer_class = IdCardTemplateSerializer
     permission_module = "certificates.id_card_template"
     search_fields = ("name", "title")
-    filterset_fields = ("audience", "is_active")
+    filterset_fields = ("audience", "is_active", "status")
     ordering_fields = ("name",)
 
     @extend_schema(responses={200: dict})
@@ -204,7 +260,7 @@ class IdCardTemplateViewSet(AuditedViewSet):
             return build_error(
                 "template_has_issues",
                 f"{template.name} has cards issued from it and cannot be "
-                "deleted. Deactivate it instead.",
+                "deleted. Retire it instead.",
                 status_code=status.HTTP_409_CONFLICT,
             )
         return super().destroy(request, *args, **kwargs)

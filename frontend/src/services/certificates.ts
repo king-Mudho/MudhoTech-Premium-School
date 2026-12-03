@@ -18,7 +18,10 @@ import type {
   LayoutVersionSummary,
   LearnerDocuments,
   Signatory,
+  TemplateEvent,
 } from "@/types/certificates";
+
+export type ReviewStep = "submit" | "withdraw" | "approve" | "return" | "retire" | "reinstate";
 
 type ListParams = Record<string, string | number | boolean | undefined | null>;
 
@@ -51,6 +54,19 @@ export const certificatesService = {
     api.post<IdCardTemplate>("/certificates/id-card-designs/", payload),
   updateIdCardDesign: (id: number, payload: Record<string, unknown>) =>
     api.patch<IdCardTemplate>(`/certificates/id-card-designs/${id}/`, payload),
+
+  /**
+   * Review steps for a design. `kind` picks certificate or ID-card designs.
+   * submit/withdraw/retire/reinstate need change; approve/return need approve.
+   */
+  reviewStep: <T extends CertificateTemplate | IdCardTemplate>(
+    kind: "designs" | "id-card-designs",
+    id: number,
+    step: ReviewStep,
+    note = ""
+  ) => api.post<T>(`/certificates/${kind}/${id}/${step}/`, { note }),
+  designHistory: (kind: "designs" | "id-card-designs", id: number) =>
+    api.get<TemplateEvent[]>(`/certificates/${kind}/${id}/history/`),
 
   listIssued: (params?: ListParams) =>
     api.get<Paginated<IssuedDocument>>("/certificates/issued/", { params }),

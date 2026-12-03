@@ -225,8 +225,9 @@ CATALOGUE = {
         # checks were **commented out**, so it was never created and those paths
         # ran with no gate at all. Issuing was worse: the two generate
         # controllers had one check between them across 11 methods.
-        ("certificates.template", "Certificate Designs", False),
-        ("certificates.id_card_template", "ID Card Designs", False),
+        # Designs are reviewed: `approve` lets someone else approve them (BR-CRT-021).
+        ("certificates.template", "Certificate Designs", True),
+        ("certificates.id_card_template", "ID Card Designs", True),
         # Producing a document is its own authority, and revoking one is an
         # approve.
         ("certificates.issue", "Issue Documents", True),

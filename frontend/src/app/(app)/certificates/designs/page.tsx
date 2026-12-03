@@ -19,7 +19,6 @@ import { toast } from "sonner";
 import { PageHeader } from "@/components/layout/page-header";
 import { PermissionGate } from "@/components/shared/permission-gate";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/shared/states";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -42,6 +41,7 @@ import {
 } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { DesignPicker } from "@/features/certificates/design-picker";
+import { DesignReview } from "@/features/certificates/design-review";
 import { useAuth } from "@/providers/auth-provider";
 import { certificatesService } from "@/services/certificates";
 import { ApiError } from "@/services/client";
@@ -96,7 +96,7 @@ export default function DesignsPage() {
   const moveToLatest = useMutation({
     mutationFn: ({ id, version }: { id: number; version: number }) => certificatesService.updateDesign(id, { layout_version: version }),
     onSuccess: (design) => {
-      toast.success(`${design.name} now uses version ${design.layout?.version}.`);
+      toast.success(`${design.name} now uses version ${design.layout?.version}. It needs approving again before it issues.`);
       void queryClient.invalidateQueries({ queryKey: ["certificates"] });
     },
     onError: (error) => toast.error(message(error, "Could not move that template to the newer version.")),
@@ -114,7 +114,7 @@ export default function DesignsPage() {
         layout_version: layoutVersion ? Number(layoutVersion) : null,
       }),
     onSuccess: (design) => {
-      toast.success(`${design.name} added.`);
+      toast.success(`${design.name} added as a draft. Submit it for review before issuing.`);
       setName("");
       setBody("");
       setCertificateHeader("");
@@ -140,7 +140,7 @@ export default function DesignsPage() {
         design: cardDesign,
       }),
     onSuccess: (design) => {
-      toast.success(`${design.name} added.`);
+      toast.success(`${design.name} added as a draft. Submit it for review before issuing.`);
       setCardName("");
       setCardTitle("");
       setCardDesign("");
@@ -197,7 +197,7 @@ export default function DesignsPage() {
                         <TableHead>Name</TableHead>
                         <TableHead className="w-28">For</TableHead>
                         <TableHead className="w-24 text-end">Issued</TableHead>
-                        <TableHead className="w-24">Status</TableHead>
+                        <TableHead className="w-36">Review</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -231,11 +231,7 @@ export default function DesignsPage() {
                             {row.issue_count}
                           </TableCell>
                           <TableCell>
-                            {row.is_active ? (
-                              <Badge variant="outline">Active</Badge>
-                            ) : (
-                              <Badge variant="secondary">Retired</Badge>
-                            )}
+                            <DesignReview design={row} kind="designs" module="certificates.template" />
                           </TableCell>
                         </TableRow>
                       ))}
@@ -269,6 +265,7 @@ export default function DesignsPage() {
                         <TableHead className="w-28">For</TableHead>
                         <TableHead>Prints</TableHead>
                         <TableHead className="w-24 text-end">Valid</TableHead>
+                        <TableHead className="w-36">Review</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -286,6 +283,9 @@ export default function DesignsPage() {
                           </TableCell>
                           <TableCell className="text-end tabular-figures text-muted-foreground">
                             {row.valid_months}m
+                          </TableCell>
+                          <TableCell>
+                            <DesignReview design={row} kind="id-card-designs" module="certificates.id_card_template" />
                           </TableCell>
                         </TableRow>
                       ))}

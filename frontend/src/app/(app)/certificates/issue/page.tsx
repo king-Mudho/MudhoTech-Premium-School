@@ -93,13 +93,13 @@ export default function IssueDocumentsPage() {
   const designs = useQuery({
     queryKey: ["certificates", "designs"],
     queryFn: () =>
-      certificatesService.listDesigns({ is_active: true, page_size: 100 }),
+      certificatesService.listDesigns({ is_active: true, status: "approved", page_size: 100 }),
   });
 
   const cardDesigns = useQuery({
     queryKey: ["certificates", "id-card-designs"],
     queryFn: () =>
-      certificatesService.listIdCardDesigns({ is_active: true, page_size: 100 }),
+      certificatesService.listIdCardDesigns({ is_active: true, status: "approved", page_size: 100 }),
   });
 
   const learners = useQuery({

@@ -8,7 +8,35 @@
 export type Audience = "learner" | "staff";
 export type DocumentKind = "certificate" | "id_card";
 
-export interface CertificateTemplate {
+export type TemplateStatus = "draft" | "in_review" | "approved";
+
+export type TemplateEventAction =
+  | "created" | "changed" | "submitted" | "withdrawn" | "approved" | "returned"
+  | "retired" | "reinstated" | "upgraded";
+
+export interface TemplateEvent {
+  id: number;
+  action: TemplateEventAction;
+  action_display: string;
+  /** The design's status after this step. */
+  status: TemplateStatus;
+  status_display: string;
+  note: string;
+  /** For "changed": which fields changed. */
+  fields: string[];
+  actor: number | null;
+  actor_name: string;
+  created_at: string;
+}
+
+/** Review state shared by certificate and ID-card designs (BR-CRT-020..023). */
+export interface ReviewFields {
+  status: TemplateStatus;
+  status_display: string;
+  last_event: TemplateEvent | null;
+}
+
+export interface CertificateTemplate extends ReviewFields {
   id: number;
   name: string;
   audience: Audience;
@@ -49,7 +77,7 @@ export interface CertificateTemplate {
   } | null;
 }
 
-export interface IdCardTemplate {
+export interface IdCardTemplate extends ReviewFields {
   id: number;
   name: string;
   audience: Audience;

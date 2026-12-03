@@ -15,6 +15,7 @@ from apps.certificates.layouts import LayoutError, validate_layout
 from apps.certificates.models import Signatory
 from apps.certificates.services import issuing_service, layout_service, signatory_service
 from apps.certificates.services.issuing_service import CertificateError
+from apps.certificates.tests.conftest import approved
 
 
 def _upload(img=None, *, fmt="PNG", name="sig.png", size=(400, 160), exif=None, data=None):
@@ -130,8 +131,8 @@ def test_an_active_signature_is_drawn_and_recorded(signed_layout, head, tapiwa, 
     assert 'href="data:image/png;base64,' in preview.svg
     assert not [f for f in preview.findings if f["severity"] == "error"]
 
-    template = issuing_service.save_certificate_template(name="Signed award", audience="learner", body="",
-                                                         layout_version=version)
+    template = approved(issuing_service.save_certificate_template(name="Signed award", audience="learner",
+                                                                  body="", layout_version=version))
     doc = issuing_service.issue_certificate(template=template, learner=tapiwa, issued_on=date(2026, 3, 1))
     assert doc.rendered_svg.count("data:image/png;base64,") >= 1
     assert doc.rendered_design["signatories"] == [{"id": head.pk, "name": "T. Head", "title": "Headteacher"}]
@@ -139,8 +140,8 @@ def test_an_active_signature_is_drawn_and_recorded(signed_layout, head, tapiwa, 
 
 def test_a_withdrawn_signatory_blocks_new_use_and_issuing(signed_layout, head, tapiwa, tapiwa_enrolment):
     layout, version = signed_layout
-    template = issuing_service.save_certificate_template(name="Signed award", audience="learner", body="",
-                                                         layout_version=version)
+    template = approved(issuing_service.save_certificate_template(name="Signed award", audience="learner",
+                                                                  body="", layout_version=version))
     earlier = issuing_service.issue_certificate(template=template, learner=tapiwa, issued_on=date(2026, 3, 1))
 
     signatory_service.update(signatory=head, is_active=False)

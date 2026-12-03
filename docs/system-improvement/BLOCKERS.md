@@ -12,3 +12,4 @@
 | B-08 | Guardian and learner portal access to published report cards is not decided | Published reports are visible only to staff | A decision on portal release (and any fee-clearance rule) |
 | B-09 | The annual report weights terms equally (BR-EXM-016) as an assumption | Annual scores may not match the school's policy | Confirm the annual weighting with the school |
 | B-10 | Whether class teachers may write their own comments is not decided | Teachers can view and print only; comments are entered by staff with `change` rights | A decision on the comment workflow (and any review step before publishing) |
+| B-11 | A school with one administrator cannot approve its own new designs (BR-CRT-021 forbids self-approval, with no exception) | New certificate and ID-card designs stay in review until a second person with `approve` reviews them | A decision on whether a single-administrator school may self-approve (and if so, how it is recorded) |

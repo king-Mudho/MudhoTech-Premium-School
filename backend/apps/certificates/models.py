@@ -81,6 +81,18 @@ def new_verification_token() -> str:
     return secrets.token_urlsafe(12)
 
 
+class TemplateStatus(models.TextChoices):
+    """
+    BR-CRT-020. Where a design is in review. Only an approved design issues
+    anything. Retiring is separate (`is_active`), so a retired design keeps
+    the approval it had and its history.
+    """
+
+    DRAFT = "draft", "Draft"
+    IN_REVIEW = "in_review", "In review"
+    APPROVED = "approved", "Approved"
+
+
 class Audience(models.TextChoices):
     """
     Who a template is for.
@@ -269,7 +281,10 @@ class CertificateTemplate(AuditedModel):
         related_name="templates",
     )
 
+    #: Retired designs are inactive. Retiring and reinstating go through
+    #: `template_lifecycle`, which records them.
     is_active = models.BooleanField(default=True)
+    status = models.CharField(max_length=10, choices=TemplateStatus.choices, default=TemplateStatus.DRAFT)
 
     class Meta:
         ordering = ("name",)
@@ -335,12 +350,63 @@ class IdCardTemplate(AuditedModel):
     design = models.CharField(max_length=40, choices=ID_CARD_DESIGN_CHOICES, blank=True)
 
     is_active = models.BooleanField(default=True)
+    status = models.CharField(max_length=10, choices=TemplateStatus.choices, default=TemplateStatus.DRAFT)
 
     class Meta:
         ordering = ("name",)
 
     def __str__(self):
         return self.name
+
+
+class TemplateEvent(models.Model):
+    """
+    One step in a design's review history: who did what, when, and why.
+    Never edited; deleted only with a design that never issued anything.
+    """
+
+    class Action(models.TextChoices):
+        CREATED = "created", "Created"
+        CHANGED = "changed", "Changed"
+        SUBMITTED = "submitted", "Submitted for review"
+        WITHDRAWN = "withdrawn", "Withdrawn from review"
+        APPROVED = "approved", "Approved"
+        RETURNED = "returned", "Returned for changes"
+        RETIRED = "retired", "Retired"
+        REINSTATED = "reinstated", "Reinstated"
+        UPGRADED = "upgraded", "Approved when review began"
+
+    certificate_template = models.ForeignKey(
+        CertificateTemplate, null=True, blank=True, on_delete=models.CASCADE, related_name="events",
+    )
+    id_card_template = models.ForeignKey(
+        IdCardTemplate, null=True, blank=True, on_delete=models.CASCADE, related_name="events",
+    )
+    action = models.CharField(max_length=12, choices=Action.choices)
+    #: The design's status after this step.
+    status = models.CharField(max_length=10, choices=TemplateStatus.choices)
+    note = models.CharField(max_length=500, blank=True)
+    #: For `changed`: the names of the fields that changed.
+    fields = models.JSONField(default=list, blank=True)
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("created_at", "id")
+        constraints = [
+            models.CheckConstraint(
+                name="template_event_one_template",
+                condition=(
+                    models.Q(certificate_template__isnull=False, id_card_template__isnull=True)
+                    | models.Q(certificate_template__isnull=True, id_card_template__isnull=False)
+                ),
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.get_action_display()} ({self.created_at:%Y-%m-%d})"
 
 
 class DocumentKind(models.TextChoices):

@@ -31,6 +31,7 @@ from apps.certificates.models import (
 from apps.certificates.services import issuing_service, layout_service
 from apps.certificates.services.issuing_service import CertificateError
 from apps.certificates.tests.test_designs import _decode_qr, _texts
+from apps.certificates.tests.conftest import approved
 
 VALUES = {**SAMPLE_VALUES, "school_name": "Test School", "school_motto": "Learn well"}
 
@@ -269,10 +270,10 @@ def test_duplicate_copies_the_latest_version(layout):
 
 @pytest.fixture
 def layout_template(layout):
-    return issuing_service.save_certificate_template(
+    return approved(issuing_service.save_certificate_template(
         name="Merit (editor)", audience="learner", body="for consistent effort in [class].",
         design_title="Certificate of Merit", layout_version=layout.latest_version,
-    )
+    ))
 
 
 def test_a_template_stays_on_its_version_until_moved(layout, layout_template, tapiwa, tapiwa_enrolment):
@@ -311,7 +312,7 @@ def test_a_real_name_that_cannot_fit_refuses_to_issue(layout, tapiwa, tapiwa_enr
             el["w"], el["min_size_pt"] = 60, el["size_pt"]
     v2, _ = layout_service.save_version(layout=layout, data=data)
     template = CertificateTemplate.objects.create(name="Tight", audience="learner", body="",
-                                                  layout_version=v2)
+                                                  layout_version=v2, status="approved")
     tapiwa.first_name = "Nokuthula Tendai Chiedza"
     tapiwa.save()
     before = IssuedDocument.objects.count()

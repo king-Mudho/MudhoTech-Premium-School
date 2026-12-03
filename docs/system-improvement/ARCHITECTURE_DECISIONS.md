@@ -75,3 +75,14 @@ written by `POST /settings/school/logo/`, which checks and re-encodes it. The ne
 `certificates.signatory` module was added to existing databases by a data migration
 (`certificates.0006`) that copies each role's `certificates.template` rights, rather than
 re-running the seed, so customised roles are left alone.
+
+## ADR-012: Design review is a status beside `is_active`, not instead of it
+Designs gain `status` (draft, in review, approved) while `is_active` keeps meaning
+"not retired". Keeping the two apart lets a retired design keep the approval it had,
+keeps every existing filter and test on `is_active` valid, and lets the Issue page ask
+for `is_active=true&status=approved`. Each step is a `TemplateEvent` (never edited).
+Separation of duties is computed from the history: anyone who created, changed or
+submitted the design since its last approval cannot approve it. Existing designs were
+marked approved by migration `certificates.0008` so nothing a school already issues from
+stopped working, and roles holding full rights on the two design modules received
+`approve` (customised roles were left alone). See open decision B-11.

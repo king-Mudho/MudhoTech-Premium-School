@@ -5,6 +5,7 @@
 |---|---|---|---|---|
 | Baseline before tranche 1 | — | — | 6 | 5 x `core/test_backup` (no PostgreSQL client folder, environmental), 1 x `helpdesk::test_log_a_complaint` (date-dependent) |
 | After tranche 1 | 2827 | 9 | 6 | **The same 6 failures; nothing new** |
+| After logo/signatures and design review (2026-12-03) | 2924 | 9 | 6 | **The same 6 failures; nothing new** |
 
 ## Certificates app
 121 tests pass, including 43 new ones in `apps/certificates/tests/test_designs.py`:
@@ -22,6 +23,11 @@ No existing test was changed. One existing assertion (`test_issue_an_id_card`) e
 
 ## Logo and signatures (T-CRT-13)
 `apps/certificates/tests/test_branding.py`: 13 pass (re-encoding drops EXIF, SVG/GIF/empty refused, size limits, white to transparent and trim, signature elements need a signatory, active signature drawn and recorded, withdrawn signatory blocks use and issuing while earlier artwork keeps it, in-use signatory cannot be deleted, low-resolution warning, signatory API incl. 403 for teachers, logo upload sanitised and raw logo PATCH ignored). `apps/certificates` and `apps/schoolsettings` together: all pass. No existing test changed.
+
+## Design review (T-CRT-14)
+`apps/certificates/tests/test_lifecycle.py`: 17 pass (drafts cannot issue, single or batch, certificates or cards; full review path; no self-approval including by an editor of the version; returning needs a reason; steps only from the right status; empty designs cannot be submitted; printing changes reset to draft, renames do not, unchanged saves record nothing; status and is_active cannot be set through save or PATCH; retiring keeps issued documents; in-review cannot be retired; review API and history; approve right enforced; seed offers approve; the upgrade migration marks existing designs approved; one design per event).
+
+Existing tests: no assertion changed. Setups that issue documents now make their design approved first, the new precondition (`status="approved"` on fixtures, or `approved(...)` from conftest): conftest `transfer_template`, `staff_template`, `learner_card`; test_designs `designed_certificate`, `designed_card` and one inline design; test_layouts `layout_template` and one inline design; test_branding two templates. Certificates app: 180 existing + 17 new pass.
 
 ## Frontend
 - `node --test`: 9/9 pass.

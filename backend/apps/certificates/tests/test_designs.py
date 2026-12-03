@@ -54,6 +54,7 @@ def designed_certificate(db, seeded):
     return CertificateTemplate.objects.create(
         name="Merit award", audience="learner", design="merit",
         body="for consistent effort in [class] during the year.",
+        status="approved",
     )
 
 
@@ -64,6 +65,7 @@ def designed_card(db, seeded):
         title="Student Identity Card",
         visible_fields=["admission_no", "name", "class", "dob", "blood_group", "address"],
         valid_months=12,
+        status="approved",
     )
 
 
@@ -187,7 +189,7 @@ def test_a_designed_certificate_freezes_its_artwork(designed_certificate, tapiwa
 
 def test_an_empty_body_uses_the_designs_own_wording(db, seeded, tapiwa):
     template = CertificateTemplate.objects.create(
-        name="Attendance", audience="learner", design="attendance", body=""
+        name="Attendance", audience="learner", design="attendance", body="", status="approved",
     )
     doc = issuing_service.issue_certificate(template=template, learner=tapiwa)
     assert "exemplary attendance" in doc.rendered_svg

@@ -18,6 +18,9 @@ BR-CRT-009  A repeated issue request with the same request key returns the
 BR-CRT-010  Cards and certificates are issued only to active learners and staff.
 BR-CRT-011  A designed ID card never carries address, birth date, medical or
             guardian details, whatever the template's field list says.
+
+Designs are reviewed before they issue anything: BR-CRT-020..023 in
+`template_lifecycle`.
 """
 
 from __future__ import annotations
@@ -99,16 +102,22 @@ def save_certificate_template(*, template=None, audience=None, body=None, **fiel
             raise CertificateError("layout_archived", "That layout is archived.")
         layout_service.require_usable(layout_version)  # BR-CRT-015
 
-    if template is None:
-        return CertificateTemplate.objects.create(
-            audience=audience, body=body, **fields
-        )
+    from apps.certificates.services import template_lifecycle
 
+    fields.pop("status", None)  # review status changes only through template_lifecycle
+    fields.pop("is_active", None)
+    if template is None:
+        template = CertificateTemplate.objects.create(audience=audience, body=body, **fields)
+        template_lifecycle.after_save(template, created=True, changed=[], user=fields.get("created_by"))
+        return template
+
+    changed = template_lifecycle.printing_changes(template, {"audience": audience, "body": body, **fields})
     template.audience = audience
     template.body = body
     for key, value in fields.items():
         setattr(template, key, value)
     template.save()
+    template_lifecycle.after_save(template, created=False, changed=changed, user=fields.get("updated_by"))
     return template
 
 
@@ -141,12 +150,20 @@ def save_id_card_template(*, template=None, visible_fields=None, **fields):
             )
         fields["visible_fields"] = list(visible_fields)
 
-    if template is None:
-        return IdCardTemplate.objects.create(**fields)
+    from apps.certificates.services import template_lifecycle
 
+    fields.pop("status", None)
+    fields.pop("is_active", None)
+    if template is None:
+        template = IdCardTemplate.objects.create(**fields)
+        template_lifecycle.after_save(template, created=True, changed=[], user=fields.get("created_by"))
+        return template
+
+    changed = template_lifecycle.printing_changes(template, fields)
     for key, value in fields.items():
         setattr(template, key, value)
     template.save()
+    template_lifecycle.after_save(template, created=False, changed=changed, user=fields.get("updated_by"))
     return template
 
 
@@ -362,10 +379,9 @@ def issue_certificate(
     """
     from apps.schoolsettings.services import numbering_service
 
-    if not template.is_active:
-        raise CertificateError(
-            "template_inactive", f"{template.name} is no longer in use."
-        )
+    from apps.certificates.services.template_lifecycle import require_issuable
+
+    require_issuable(template)  # BR-CRT-020
     if (learner is None) == (staff is None):
         raise CertificateError(
             "one_recipient",
@@ -438,10 +454,9 @@ def issue_id_card(
 
     from apps.schoolsettings.services import numbering_service
 
-    if not template.is_active:
-        raise CertificateError(
-            "template_inactive", f"{template.name} is no longer in use."
-        )
+    from apps.certificates.services.template_lifecycle import require_issuable
+
+    require_issuable(template)  # BR-CRT-020
     if (learner is None) == (staff is None):
         raise CertificateError(
             "one_recipient",
@@ -572,6 +587,9 @@ def issue_batch(*, template, learners, kind, issued_on=None, user=None):
     Legacy's `generatemultiple()` took a JSON array of ids from POST, produced
     the documents and recorded none of them — and had no permission check.
     """
+    from apps.certificates.services.template_lifecycle import require_issuable
+
+    require_issuable(template)  # one refusal, not one skip per learner
     issuer = issue_certificate if kind == DocumentKind.CERTIFICATE else issue_id_card
 
     issued = []

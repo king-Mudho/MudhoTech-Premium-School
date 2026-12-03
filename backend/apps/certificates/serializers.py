@@ -7,10 +7,39 @@ from apps.certificates.models import (
     CertificateTemplate,
     IdCardTemplate,
     IssuedDocument,
+    TemplateEvent,
 )
 
 
-class CertificateTemplateSerializer(serializers.ModelSerializer):
+class TemplateEventSerializer(serializers.ModelSerializer):
+    action_display = serializers.CharField(source="get_action_display", read_only=True)
+    status_display = serializers.CharField(source="get_status_display", read_only=True)
+    actor_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = TemplateEvent
+        fields = ("id", "action", "action_display", "status", "status_display", "note", "fields",
+                  "actor", "actor_name", "created_at")
+        read_only_fields = fields
+
+    def get_actor_name(self, obj) -> str:
+        if obj.actor is None:
+            return "System" if obj.action == TemplateEvent.Action.UPGRADED else ""
+        return obj.actor.full_name or obj.actor.get_username()
+
+
+class ReviewFieldsMixin(serializers.Serializer):
+    """Status, and the last review step, for the design lists."""
+
+    status_display = serializers.CharField(source="get_status_display", read_only=True)
+    last_event = serializers.SerializerMethodField()
+
+    def get_last_event(self, obj) -> dict | None:
+        event = obj.events.select_related("actor").order_by("-created_at", "-id").first()
+        return TemplateEventSerializer(event).data if event else None
+
+
+class CertificateTemplateSerializer(ReviewFieldsMixin, serializers.ModelSerializer):
     audience_display = serializers.CharField(
         source="get_audience_display", read_only=True
     )
@@ -31,7 +60,10 @@ class CertificateTemplateSerializer(serializers.ModelSerializer):
             "content_height_mm", "footer_height_mm", "content_width_mm",
             "include_photo", "photo_height_mm", "is_active", "issue_count",
             "available_tokens", "design", "design_title", "layout_version", "layout",
+            "status", "status_display", "last_event",
         )
+        # Status and retirement change only through the review actions.
+        read_only_fields = ("is_active", "status")
 
     def get_layout(self, obj) -> dict | None:
         """The pinned layout version, and whether the layout has moved on since."""
@@ -48,7 +80,7 @@ class CertificateTemplateSerializer(serializers.ModelSerializer):
         return obj.tokens
 
 
-class IdCardTemplateSerializer(serializers.ModelSerializer):
+class IdCardTemplateSerializer(ReviewFieldsMixin, serializers.ModelSerializer):
     audience_display = serializers.CharField(
         source="get_audience_display", read_only=True
     )
@@ -61,8 +93,9 @@ class IdCardTemplateSerializer(serializers.ModelSerializer):
             "id", "name", "audience", "audience_display", "title",
             "visible_fields", "background_image", "signature_image",
             "header_colour", "valid_months", "is_active", "issue_count",
-            "available_fields", "design",
+            "available_fields", "design", "status", "status_display", "last_event",
         )
+        read_only_fields = ("is_active", "status")
 
     def get_available_fields(self, obj) -> dict:
         """A set, not nine boolean columns."""

@@ -16,8 +16,8 @@ The machine-readable copy is `tasks.json`. Statuses follow the master prompt.
 | T-CRT-10 | Visual check: picker, preview, issue, print regions | VERIFIED | tranche-1 |
 | T-CRT-11 | Physical print and QR scan calibration | BLOCKED | tranche-1 |
 | T-CRT-12 | Server-side PDF export and batch PDF jobs | BLOCKED | tranche-2 |
-| T-CRT-13 | School logo and signature images on designs, with resolution warnings | DONE (uncommitted) | tranche-2 |
-| T-CRT-14 | Template lifecycle draft/review/approved/retired, kept separate from issuing | READY | tranche-2 |
+| T-CRT-13 | School logo and signature images on designs, with resolution warnings | DONE | tranche-2 |
+| T-CRT-14 | Template lifecycle draft/review/approved/retired, kept separate from issuing | DONE (uncommitted) | tranche-2 |
 | T-RC-01 | Report-card dynamic renderer (primary/secondary, term/annual) with snapshots | VERIFIED | tranche-3 |
 | T-ED-01 | Template editor (gallery, live preview, safe-area, structured elements) | IMPLEMENTED (certificates; ID-card front/back editor not yet) | tranche-4 |
 | T-AUD-01 | Deep audit of each remaining module (31 apps) | ANALYSIS_REQUIRED | tranche-5 |
