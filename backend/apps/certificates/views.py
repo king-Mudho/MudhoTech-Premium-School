@@ -80,6 +80,12 @@ def _lookup(model, pk, label):
     return obj
 
 
+def _issued(document):
+    """The new document, plus anything the issuer should check (not stored)."""
+    data = {**IssuedDocumentSerializer(document).data, "notes": getattr(document, "issue_notes", [])}
+    return Response(data, status=status.HTTP_201_CREATED)
+
+
 def _optional(model, pk, label):
     return _lookup(model, pk, label) if pk else None
 
@@ -337,9 +343,7 @@ class IssuedDocumentViewSet(viewsets.ReadOnlyModelViewSet):
             )
         except CertificateError as exc:
             return _error(exc)
-        return Response(
-            IssuedDocumentSerializer(document).data, status=status.HTTP_201_CREATED
-        )
+        return _issued(document)
 
     @extend_schema(request=IssueDocumentSerializer, responses=IssuedDocumentSerializer)
     @action(detail=False, methods=["post"], url_path="id-card")
@@ -364,9 +368,7 @@ class IssuedDocumentViewSet(viewsets.ReadOnlyModelViewSet):
             )
         except CertificateError as exc:
             return _error(exc)
-        return Response(
-            IssuedDocumentSerializer(document).data, status=status.HTTP_201_CREATED
-        )
+        return _issued(document)
 
     @extend_schema(
         parameters=[

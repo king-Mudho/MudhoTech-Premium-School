@@ -52,10 +52,17 @@ Last updated: 2026-12-03. Branch `feat/school-pulse-shell-portal`. Tranche 1 is 
 - Dev DB holds the layout "TEST card editor check" and the draft design "TEST card layout design" (nothing issued; both can be deleted, the design first).
 - Open decision B-12: confirm the card margin and code size on the school's printer.
 
-## Follow-up fixes after the ID-card editor, 2026-12-03, committed and pushed
+## Follow-up fixes after the ID-card editor, 2026-12-03, committed c71926c and pushed
 - Fixed: copying an ID-card layout made a certificate-kind layout on a card page (`duplicate_layout` now keeps `kind`).
 - Added: an ID-card preview on the Issue page (front and back, any card kind) through `POST /certificates/issued/preview-card/`; nothing is issued or numbered. Previews of certificates and cards now list warnings as sentences (`notes`), so the missing-photo warning of BR-CRT-026 reaches the issuer.
 - Changed: a cardholder without a photo is warned about in previews too; the editor's sample (no cardholder) is not.
 - Added: the print-sheet geometry moved to `features/certificates/card-sheet-layout.mjs` with node tests (8), covering portrait cards 3 × 3, gaps, margins, mirrored backs and mixed batches.
 - Browser-checked: the TEST pack card previewed for a learner with no photo (both sides and the warning); the draft layout card previewed through the API with the warning and no document issued; a card layout copied (kind kept) and the copy deleted; the Register card sheet still prints the front at 16.4 / 31.54 mm and the back at 108 mm.
 - Left as is: "not found" errors from the certificates API return 409, which an existing test (`test_parity`) asserts.
+
+## Issuer notes and whole-class issuing, 2026-12-03, committed and pushed
+- Added (BR-CRT-027): a text whose field is empty (school contact, motto, a learner's class) now gives a plain warning in the editor, the preview and on issuing, saying what prints and where to fix it. This makes B-07 visible instead of silent.
+- Added: issuing one document returns `notes`; a batch returns `warnings` (per learner, with serial) and `documents` (ids). The Issue page shows the notes after issuing.
+- Added: the Issue page can issue a learner design to a whole class (confirmation first), lists what was skipped and what is worth a look, and prints the new ID cards on A4 sheets.
+- Tests: 4 more in `test_card_layouts.py` (41 pass); certificates app passes with no existing assertion changed.
+- Browser-checked: the whole-class switch, Form 1 A counted as 8 learners, the confirmation text, and that cancelling issues nothing (4 documents before and after). Not checked in the browser: the result panel and printing after a real batch, because that would issue 8 documents to real dev learners; it is covered by backend tests and type-checked.

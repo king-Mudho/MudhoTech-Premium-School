@@ -480,12 +480,15 @@ def issue_certificate(
         body = CERTIFICATE_DESIGNS[template.design].default_wording
     if template.design or template.layout_version_id:
         recipient = learner.full_name if learner is not None else staff.full_name
-        front = render_certificate_artwork(
+        rendered = render_certificate_artwork(
             template=template, recipient_name=recipient, wording=body,
             issued_on=issued_on, serial=serial, token=token, sample=False,
-        ).svg
+        )
+        front, notes = rendered.svg, notes_for(rendered)
+    else:
+        notes = []
 
-    return _create_once(
+    return _with_notes(_create_once(
         request_key,
         serial=serial,
         verification_token=token,
@@ -505,7 +508,7 @@ def issue_certificate(
         note=note,
         created_by=user,
         updated_by=user,
-    )
+    ), notes)
 
 
 @transaction.atomic
@@ -547,11 +550,12 @@ def issue_id_card(
     valid_until = issued_on + relativedelta(months=template.valid_months)
     token = new_verification_token()
     front = back = ""
+    notes = []
     if template.design or template.layout_version_id:
-        front, back = _card_artwork(template, learner=learner, staff=staff, card_number=serial,
-                                    valid_until=valid_until, issued_on=issued_on, token=token,
-                                    sample=False)[:2]
-    return _create_once(
+        front, back, notes = _card_artwork(template, learner=learner, staff=staff, card_number=serial,
+                                           valid_until=valid_until, issued_on=issued_on, token=token,
+                                           sample=False)
+    return _with_notes(_create_once(
         request_key,
         serial=serial,
         verification_token=token,
@@ -571,7 +575,7 @@ def issue_id_card(
         note=note,
         created_by=user,
         updated_by=user,
-    )
+    ), notes)
 
 
 def _card_body(template, *, learner=None, staff=None, issued_on) -> str:
@@ -685,6 +689,15 @@ def _design_record(template) -> dict:
     return record
 
 
+def _with_notes(document: IssuedDocument, notes: list[str]) -> IssuedDocument:
+    """
+    Carry what the issuer should know (a missing photo, an empty school
+    contact) back with the new document. Not stored: the artwork is the record.
+    """
+    document.issue_notes = list(notes)
+    return document
+
+
 def _create_once(request_key, **fields) -> IssuedDocument:
     """
     Create the document. With a request key, a concurrent duplicate request
@@ -717,6 +730,7 @@ def issue_batch(*, template, learners, kind, issued_on=None, user=None):
 
     issued = []
     skipped = []
+    warnings = []
     for learner in learners:
         try:
             issued.append(
@@ -732,7 +746,13 @@ def issue_batch(*, template, learners, kind, issued_on=None, user=None):
                     "reason": exc.message,
                 }
             )
-    return {"issued": len(issued), "serials": [d.serial for d in issued], "skipped": skipped}
+            continue
+        notes = getattr(issued[-1], "issue_notes", [])
+        if notes:
+            # Issued, but someone should look: a missing photo, an empty field.
+            warnings.append({"learner": learner.full_name, "serial": issued[-1].serial, "notes": notes})
+    return {"issued": len(issued), "serials": [d.serial for d in issued],
+            "documents": [d.pk for d in issued], "skipped": skipped, "warnings": warnings}
 
 
 @transaction.atomic

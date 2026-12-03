@@ -364,3 +364,56 @@ def layout_template_with_logo_gap(db, seeded):
     version, _ = layout_service.save_version(layout=layout, data=data)
     return issuing_service.save_certificate_template(name="Logo gap cert", audience="learner", body="",
                                                      layout_version=version)
+
+
+# ------------------------------------------------------------ telling the issuer
+
+
+def _school_without_contact():
+    school = layout_service._school()
+    school.phone = school.email = school.website = ""
+    school.save()
+    return school
+
+
+def test_an_empty_field_is_explained_not_printed_silently(card_template, tapiwa, tapiwa_enrolment):
+    """B-07: with no school contact, the card back says "Contact:" and nothing more. Say so."""
+    _school_without_contact()
+    notes = issuing_service.preview_id_card(template=card_template, learner=tapiwa)["notes"]
+    contact = [n for n in notes if "school phone, email and website are empty" in n]
+    assert contact, notes
+    assert "Fill them in under school settings." in contact[0]
+
+
+def test_empty_field_names_a_missing_class(card_layout, tapiwa):
+    """A learner with no class this year: the role line is blank, and the issuer is told."""
+    template = issuing_service.save_id_card_template(name="No class", audience="learner", title="Card",
+                                                     layout_version=card_layout.latest_version)
+    notes = issuing_service.preview_id_card(template=template, learner=tapiwa)["notes"]
+    assert any("the class or job title is empty" in n for n in notes), notes
+
+
+def test_issuing_returns_what_to_check(admin_client, card_template, tapiwa, tapiwa_enrolment):
+    response = admin_client.post("/api/v1/certificates/issued/id-card/",
+                                 {"template": card_template.pk, "learner": tapiwa.pk}, format="json")
+    assert response.status_code == 201, response.data
+    assert response.data["serial"]
+    assert any("no usable photo" in n for n in response.data["notes"])
+
+
+def test_a_batch_lists_the_cards_that_need_a_look(card_template, tapiwa, tapiwa_enrolment, settings, tmp_path,
+                                                   year, grade4):
+    from apps.learners.models import Enrolment, Learner
+
+    settings.MEDIA_ROOT = tmp_path
+    rudo = Learner.objects.create(admission_no="ADM01102", first_name="Rudo", last_name="Banda", gender="female",
+                                  date_of_birth=date(2014, 3, 2), admitted_on=date(2020, 1, 13),
+                                  photo=_photo_upload())
+    Enrolment.objects.create(learner=rudo, academic_year=year, class_section=grade4)
+    result = issuing_service.issue_batch(template=card_template, learners=[tapiwa, rudo], kind="id_card")
+    assert result["issued"] == 2 and not result["skipped"]
+    flagged = {w["learner"]: w for w in result["warnings"]}
+    assert "Tapiwa Ncube" in flagged and any("photo" in n for n in flagged["Tapiwa Ncube"]["notes"])
+    assert not any("photo" in n for n in flagged.get("Rudo Banda", {"notes": []})["notes"])
+    assert flagged["Tapiwa Ncube"]["serial"] in result["serials"]
+    assert len(result["documents"]) == 2, "ids, so the new cards can be printed together"

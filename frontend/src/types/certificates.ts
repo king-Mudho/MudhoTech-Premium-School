@@ -144,6 +144,8 @@ export interface IssuedDocument {
   /** True when finished print artwork was frozen at issue. */
   has_artwork: boolean;
   artwork_sha256: string;
+  /** Returned only by the issue calls: anything the issuer should check. Not stored. */
+  notes?: string[];
 }
 
 /** Finished print artwork, frozen at issue. SVG, shown only through `<img>`. */
@@ -246,7 +248,11 @@ export interface LearnerDocuments {
 export interface IssueBatchResult {
   issued: number;
   serials: string[];
+  /** Ids of the documents issued, in the same order as `serials`. */
+  documents: number[];
   skipped: { learner: string; code: string; reason: string }[];
+  /** Issued, but worth a look: a missing photo, an empty field. */
+  warnings: { learner: string; serial: string; notes: string[] }[];
 }
 
 export const AUDIENCES: { value: Audience; label: string }[] = [

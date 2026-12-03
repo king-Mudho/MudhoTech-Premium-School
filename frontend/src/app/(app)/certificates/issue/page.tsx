@@ -11,7 +11,7 @@
  */
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Eye, FileCheck, Printer } from "lucide-react";
+import { AlertTriangle, Eye, FileCheck, IdCard, Printer } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { toast } from "sonner";
@@ -41,12 +41,20 @@ import {
 } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { certificatesService } from "@/services/certificates";
-import { PrintIssuedDocument } from "@/features/certificates/print-issued-document";
+import { CardSheet, PrintIssuedDocument } from "@/features/certificates/print-issued-document";
 import { printWhenImagesReady, SvgImage } from "@/features/certificates/svg-image";
 import { ApiError } from "@/services/client";
+import { academicsService } from "@/services/academics";
 import { learnersService } from "@/services/learners";
+import { settingsService } from "@/services/settings";
 import { staffService } from "@/services/staff";
-import { DOCUMENT_KINDS, type DocumentArtwork, type DocumentKind, type IssuedDocument } from "@/types/certificates";
+import {
+  DOCUMENT_KINDS,
+  type DocumentArtwork,
+  type DocumentKind,
+  type IssueBatchResult,
+  type IssuedDocument,
+} from "@/types/certificates";
 
 function message(error: unknown, fallback: string) {
   return error instanceof ApiError ? error.message : fallback;
@@ -68,11 +76,18 @@ export default function IssueDocumentsPage() {
   const [previewNotes, setPreviewNotes] = useState<string[]>([]);
 
   function clearPreview() {
+    setBatchResult(null);
     setPreview("");
     setPreviewSvg("");
     setPreviewBack("");
     setPreviewNotes([]);
   }
+  /** One person, or every learner in a class (learner designs only). */
+  const [mode, setMode] = useState<"one" | "class">("one");
+  const [classId, setClassId] = useState("");
+  const [batchResult, setBatchResult] = useState<IssueBatchResult | null>(null);
+  const [cardSheet, setCardSheet] = useState<{ serial: string; artwork: DocumentArtwork }[] | null>(null);
+  const [sheetLoading, setSheetLoading] = useState(false);
   const [printDocument, setPrintDocument] = useState<IssuedDocument | null>(null);
   const [printArtwork, setPrintArtwork] = useState<DocumentArtwork | null>(null);
   /** One key per issue attempt: a retried request cannot issue twice. */
@@ -81,7 +96,10 @@ export default function IssueDocumentsPage() {
     requestKey.current = null;
   }, [kind, templateId, recipientId, issuedOn]);
   useEffect(() => {
-    const clear = () => setPrintDocument(null);
+    const clear = () => {
+      setPrintDocument(null);
+      setCardSheet(null);
+    };
     window.addEventListener("afterprint", clear);
     return () => window.removeEventListener("afterprint", clear);
   }, []);
@@ -101,6 +119,33 @@ export default function IssueDocumentsPage() {
       setPrintDocument(document);
     });
     await printWhenImagesReady();
+  }
+
+  /** The cards just issued to a class, on A4 sheets. */
+  async function printBatchCards(result: IssueBatchResult) {
+    setSheetLoading(true);
+    try {
+      const loaded = await Promise.all(
+        result.documents.map((id, i) =>
+          certificatesService
+            .artwork(id)
+            .then((artwork) => ({ serial: result.serials[i], artwork }))
+            .catch(() => null)
+        )
+      );
+      const printable = loaded.filter((item): item is { serial: string; artwork: DocumentArtwork } => item !== null);
+      if (printable.length === 0) {
+        toast.error("These cards use the plain layout, which has no print artwork; print them from the register.");
+        return;
+      }
+      flushSync(() => {
+        setPrintDocument(null);
+        setCardSheet(printable);
+      });
+      await printWhenImagesReady();
+    } finally {
+      setSheetLoading(false);
+    }
   }
 
   const designs = useQuery({
@@ -139,6 +184,48 @@ export default function IssueDocumentsPage() {
     kind === "certificate" ? designs.data?.results : cardDesigns.data?.results;
   const selectedTemplate = templates?.find((template) => String(template.id) === templateId);
   const isStaff = selectedTemplate?.audience === "staff";
+  const wholeClass = mode === "class" && !isStaff;
+
+  const context = useQuery({ queryKey: ["settings", "current-context"], queryFn: settingsService.currentContext, staleTime: 5 * 60_000 });
+  const yearId = context.data?.academic_year?.id;
+  const classes = useQuery({
+    queryKey: ["academics", "class-sections", "active"],
+    queryFn: () => academicsService.listClassSections({ is_active: true, page_size: 200 }),
+    enabled: wholeClass,
+  });
+  const classLearners = useQuery({
+    queryKey: ["learners", "for-certificates", "class", classId, yearId],
+    queryFn: () => learnersService.list({ class_section: classId, academic_year: yearId, is_active: true, page_size: 500 }),
+    enabled: wholeClass && classId !== "" && yearId !== undefined,
+  });
+  const classLabel = classes.data?.results.find((c) => String(c.id) === classId)?.label ?? "";
+  const classCount = classLearners.data?.results.length ?? 0;
+
+  const issueBatch = useMutation({
+    mutationFn: () =>
+      certificatesService.issueBatch(
+        {
+          template: Number(templateId),
+          learners: (classLearners.data?.results ?? []).map((l) => l.id),
+          issued_on: issuedOn || undefined,
+        },
+        kind
+      ),
+    onSuccess: (result) => {
+      clearPreview();
+      setBatchResult(result);
+      toast.success(`${result.issued} issued${result.skipped.length ? `, ${result.skipped.length} skipped` : ""}.`);
+      void queryClient.invalidateQueries({ queryKey: ["certificates"] });
+    },
+    onError: (error) => toast.error(message(error, "Could not issue to that class.")),
+  });
+
+  function confirmBatch() {
+    const what = kind === "certificate" ? "a certificate" : "an ID card";
+    if (window.confirm(`Issue ${what} to each of the ${classCount} learners in ${classLabel}? Each gets its own serial. Documents issued in error can be revoked, not deleted.`)) {
+      issueBatch.mutate();
+    }
+  }
 
   const issue = useMutation({
     mutationFn: () => {
@@ -158,6 +245,7 @@ export default function IssueDocumentsPage() {
       toast.success(`${document.serial} issued to ${document.recipient_name}.`);
       clearPreview();
       setPreview(document.rendered_body);
+      setPreviewNotes(document.notes ?? []);
       void queryClient.invalidateQueries({ queryKey: ["certificates"] });
     },
     onError: (error) => toast.error(message(error, "Could not issue that.")),
@@ -271,6 +359,49 @@ export default function IssueDocumentsPage() {
                   </SelectContent>
                 </Select>
               </div>
+              {selectedTemplate && !isStaff ? (
+                <div className="flex rounded-md border p-0.5 text-sm" role="group" aria-label="Issue to">
+                  {(
+                    [
+                      ["one", "One learner"],
+                      ["class", "A whole class"],
+                    ] as const
+                  ).map(([value, label]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      aria-pressed={mode === value}
+                      onClick={() => {
+                        setMode(value);
+                        clearPreview();
+                      }}
+                      className={cn("flex-1 rounded px-2 py-1", mode === value ? "bg-primary text-primary-foreground" : "hover:bg-muted")}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+              {wholeClass ? (
+                <div className="space-y-2">
+                  <Label htmlFor="is-class">Class</Label>
+                  <Select value={classId} onValueChange={(value) => { setClassId(value); clearPreview(); }}>
+                    <SelectTrigger id="is-class">
+                      <SelectValue placeholder="Choose a class" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {(classes.data?.results ?? []).map((c) => (
+                        <SelectItem key={c.id} value={String(c.id)}>{c.label}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {classId ? (
+                    <p className="text-xs text-muted-foreground">
+                      {classLearners.isLoading ? "Counting learners…" : `${classCount} active learner${classCount === 1 ? "" : "s"} this year.`}
+                    </p>
+                  ) : null}
+                </div>
+              ) : (
               <div className="space-y-2">
                 <Label htmlFor="is-recipient">{isStaff ? "Staff member" : "Learner"}</Label>
                 <Select value={recipientId} onValueChange={(value) => { setRecipientId(value); clearPreview(); }} disabled={!selectedTemplate}>
@@ -289,6 +420,7 @@ export default function IssueDocumentsPage() {
                   </SelectContent>
                 </Select>
               </div>
+              )}
               <div className="space-y-2">
                 <Label htmlFor="is-date">Issued on</Label>
                 <Input
@@ -298,6 +430,15 @@ export default function IssueDocumentsPage() {
                   onChange={(event) => setIssuedOn(event.target.value)}
                 />
               </div>
+              {wholeClass ? (
+                <Button
+                  className="w-full"
+                  onClick={confirmBatch}
+                  disabled={templateId === "" || classId === "" || classCount === 0 || issueBatch.isPending}
+                >
+                  {issueBatch.isPending ? "Issuing…" : `Issue to ${classCount || "the"} learner${classCount === 1 ? "" : "s"}`}
+                </Button>
+              ) : (
               <div className="flex gap-2">
                 <Button
                   variant="outline"
@@ -319,6 +460,7 @@ export default function IssueDocumentsPage() {
                   Issue
                 </Button>
               </div>
+              )}
               <p className="text-xs text-muted-foreground">
                 A preview shows what will print, and anything to check first, without issuing anything.
               </p>
@@ -327,6 +469,49 @@ export default function IssueDocumentsPage() {
         </PermissionGate>
 
         <div className="space-y-6">
+          {batchResult ? (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">
+                  {batchResult.issued} issued{classLabel ? ` to ${classLabel}` : ""}
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3 text-sm">
+                {batchResult.warnings.length ? (
+                  <div className="space-y-1 rounded-md border border-amber-500/40 bg-amber-50 p-3 text-amber-900" role="status">
+                    <p className="font-medium">Issued, but worth a look ({batchResult.warnings.length})</p>
+                    <ul className="space-y-1">
+                      {batchResult.warnings.map((w) => (
+                        <li key={w.serial} className="flex items-start gap-2">
+                          <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
+                          <span>
+                            <span className="font-medium">{w.learner}</span> ({w.serial}): {w.notes.join(" ")}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+                {batchResult.skipped.length ? (
+                  <div className="space-y-1">
+                    <p className="font-medium">Not issued ({batchResult.skipped.length})</p>
+                    <ul className="list-disc space-y-0.5 ps-5 text-muted-foreground">
+                      {batchResult.skipped.map((s) => (
+                        <li key={`${s.learner}-${s.code}`}>
+                          {s.learner}: {s.reason}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+                {kind === "id_card" && batchResult.issued > 0 ? (
+                  <Button variant="outline" onClick={() => void printBatchCards(batchResult)} disabled={sheetLoading}>
+                    <IdCard className="size-4" aria-hidden /> {sheetLoading ? "Preparing…" : "Print these cards"}
+                  </Button>
+                ) : null}
+              </CardContent>
+            </Card>
+          ) : null}
           {preview || previewSvg ? (
             <Card>
               <CardHeader>
@@ -447,6 +632,7 @@ export default function IssueDocumentsPage() {
         </div>
       </div>
       {printDocument ? <PrintIssuedDocument document={printDocument} artwork={printArtwork} /> : null}
+      {cardSheet ? <CardSheet cards={cardSheet} /> : null}
     </>
   );
 }

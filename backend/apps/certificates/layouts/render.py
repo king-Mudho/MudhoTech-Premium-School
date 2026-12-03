@@ -259,6 +259,40 @@ def _substitute(text: str, values: dict) -> str:
     return TOKEN.sub(lambda m: str(values.get(m.group(1), "") or ""), text)
 
 
+#: How each field is named in a warning.
+FIELD_NAMES = {
+    "recipient_name": "the recipient's name", "title": "the title", "wording": "the wording",
+    "award_date": "the award date", "serial": "the serial number",
+    "cardholder_name": "the cardholder's name", "role_detail": "the class or job title",
+    "id_number": "the ID number", "card_number": "the card number", "valid_until": "the expiry date",
+    "issued_on": "the issue date", "card_title": "the card title",
+    "school_name": "the school name", "school_motto": "the school motto",
+    "school_contact": "the school phone, email and website",
+}
+
+
+def _field_name(key: str) -> str:
+    return FIELD_NAMES.get(key, key.replace("_", " "))
+
+
+#: School-profile fields: an empty one is fixed in school settings, not on the layout.
+SCHOOL_FIELDS = {"school_name", "school_motto", "school_contact"}
+
+
+def _empty_fields(el: dict, values: dict, text: str, out: Drawn):
+    """Warn when a field this text uses has no value, so nobody is surprised by a blank."""
+    empty = [k for k in dict.fromkeys(TOKEN.findall(el["text"])) if not str(values.get(k) or "").strip()]
+    if not empty:
+        return
+    names = " and ".join(_field_name(k) for k in empty)
+    plural = len(empty) > 1 or empty == ["school_contact"]  # "phone, email and website" is several
+    verb = "are" if plural else "is"
+    where = f" Fill {'them' if plural else 'it'} in under school settings." if set(empty) <= SCHOOL_FIELDS else ""
+    shown = f"prints as “{text}”" if text else "prints nothing"
+    out.findings.append(Finding("empty_field", f"{el['name'] or el['id']}: {names} {verb} empty, so it {shown}.{where}",
+                                el["id"]))
+
+
 def draw(layout: dict, *, values: dict, sample: bool, logo=None, verify_url: str = "",
          show_placeholders: bool = True, signatures: dict | None = None, side: str = "front",
          photo=None) -> Drawn:
@@ -407,6 +441,7 @@ def _text(el: dict, values: dict, out: Drawn) -> str:
     text = "\n".join(" ".join(line.split()) for line in raw.split("\n")).strip()
     if el["uppercase"]:
         text = text.upper()
+    _empty_fields(el, values, text, out)
     if not text:
         return ""
     fitted = fit_text(text, el)

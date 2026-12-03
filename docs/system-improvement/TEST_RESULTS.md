@@ -8,6 +8,7 @@
 | After logo/signatures and design review (2026-12-03) | 2924 | 9 | 6 | **The same 6 failures; nothing new** |
 | After the ID-card front/back editor (2026-12-03) | 2958 | 9 | 6 | **The same 6 failures; nothing new** (first recorded as 2975 by a miscount; corrected) |
 | After the card preview and copy fixes (2026-12-03) | 2963 | 9 | 6 | **The same 6 failures; nothing new** |
+| After issuer notes and whole-class issuing (2026-12-03) | 2967 | 9 | 6 | **The same 6 failures; nothing new** |
 
 ## Certificates app
 121 tests pass, including 43 new ones in `apps/certificates/tests/test_designs.py`:
@@ -37,6 +38,8 @@ Existing tests: no assertion changed. Setups that issue documents now make their
 Browser: created a TEST card layout, edited the back, saw side-labelled checks, saved version 2, and pinned a draft TEST card design to it. Issuing and printing a layout card were not checked in the browser (B-11 blocks approving the TEST design with one administrator); the portrait print sheet is type-checked only. Full backend suite afterwards: 2958 passed, 9 skipped, the same 6 known failures.
 
 Follow-up fixes (card preview on the Issue page, readable warnings, copying keeps the kind): 5 more backend tests in `test_card_layouts.py` (37 pass) and 8 node tests in `tests/card-sheet-layout.test.mjs` (frontend `npm test` 17/17). Full backend suite: 2963 passed, 9 skipped, the same 6 known failures.
+
+Issuer notes and whole-class issuing (BR-CRT-027): 4 more tests in `test_card_layouts.py` (41 pass); certificates app passes with no existing assertion changed. Full backend suite: 2967 passed, 9 skipped, the same 6 known failures. Browser: the whole-class switch, class count, confirmation text, and cancelling issues nothing; the result panel after a real batch was not exercised (it would issue to real dev learners).
 
 ## Frontend
 - `node --test`: 9/9 pass.
