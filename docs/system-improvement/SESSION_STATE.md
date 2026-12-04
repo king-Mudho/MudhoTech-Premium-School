@@ -85,4 +85,10 @@ Last updated: 2026-12-03. Branch `feat/school-pulse-shell-portal`. Tranche 1 is 
 - Migration `billing.0013_online_attempt_failed_status` (choice and constraint only) applied to the dev database.
 - Docker Desktop was not running on 2026-12-04; it was started to bring back the dev database.
 - Full backend suite: 2984 passed, 9 skipped, 0 failed. Frontend 18/18, tsc clean.
-- Next in T-AUD-01: finance, payroll, accounts, learners, medical.
+
+## Finance audit and Educlass theme, 2026-12-04, committed
+- D-014/D-015 (BR-FIN-017): fiscal periods cannot overlap, closed periods' dates cannot change, periods cannot shrink away from their entries, and posting locks the period against a concurrent close.
+- D-016 (BR-FIN-034): bank reconciliations after the first now balance; earlier-cleared lines count as cleared.
+- ADR-014: on-screen theme uses the Educlass palette sampled from its public previews (no kit downloaded: no subscription); print keeps the logo blue.
+- Full backend suite: 2991 passed, 9 skipped, 0 failed.
+- In progress, not committed: payroll audit (BR-PAY-011 to 013, tests written but not yet run). Then accounts, learners, medical.

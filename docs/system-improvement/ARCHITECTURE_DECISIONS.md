@@ -99,3 +99,16 @@ registry with no private details, so the safest default is structural rather tha
 filter applied at issue (issuing still strips private fields as a second line). Print
 sheets lay landscape cards 2 × 4 and portrait cards 3 × 3 on A4; a batch with both
 orientations gets separate sheets. See open decision B-12.
+
+## ADR-014: The on-screen theme takes the Educlass palette; printed documents keep the logo blue
+2026-12-04. The school chose the look of the "Educlass – Education Management Dashboard"
+UI kit (Envato, by illiyinstudio). The kit itself was not downloaded (no subscription), so
+the colours were sampled from its public preview images and only the theme tokens in
+`frontend/src/app/globals.css` changed: soft-blue page `#e7f1ff`, white cards and a white
+navigation panel, navy text `#063852`, amber accent `#ffb700`, borders `#e0ecfc`, radius
+0.75rem. Buttons and links use `#1f66d6` rather than the sampled `#2374ee`, because white
+text on the sampled blue is 4.4:1, below WCAG AA; `#2374ee` remains for focus rings, the
+active-navigation marker and the first chart colour. No kit artwork is used. Printed
+receipts, report cards and certificates keep the logo blue `#0466c1`. Dark mode is
+unchanged. Type sizes and spacing were not changed, since they cannot be read reliably
+from a preview image.

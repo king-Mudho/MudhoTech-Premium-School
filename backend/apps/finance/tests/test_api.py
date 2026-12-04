@@ -383,3 +383,44 @@ def test_finance_settings_can_be_switched_on(admin_client):
         reverse("v1:finance:settings"), {"auto_post_billing": True}, format="json"
     )
     assert r.status_code == 200 and r.data["auto_post_billing"] is True
+
+
+# ------------------------------------------------------ period boundaries (BR-FIN-017)
+
+
+def test_a_period_cannot_overlap_another(accountant_client, period):
+    """
+    Two periods covering the same day would let a posting land in the open one
+    while the other is closed, so closing the books would not hold.
+    """
+    url = reverse("v1:finance:period-list")
+    r = accountant_client.post(url, {"name": "Dec 2026", "start_date": "2026-12-01", "end_date": "2027-01-31"}, format="json")
+    assert r.status_code == 400
+    assert "overlap" in str(r.data).lower() and "2026" in str(r.data)
+    ok = accountant_client.post(url, {"name": "2027", "start_date": "2027-01-01", "end_date": "2027-12-31"}, format="json")
+    assert ok.status_code == 201
+
+
+def test_moving_a_period_onto_another_is_refused(accountant_client, period, prior_period):
+    r = accountant_client.patch(reverse("v1:finance:period-detail", args=[prior_period.pk]),
+                                {"end_date": "2026-01-31"}, format="json")
+    assert r.status_code == 400 and "overlap" in str(r.data).lower()
+
+
+def test_a_closed_period_dates_cannot_change(accountant_client, period):
+    accountant_client.post(reverse("v1:finance:period-close", args=[period.pk]))
+    r = accountant_client.patch(reverse("v1:finance:period-detail", args=[period.pk]),
+                                {"end_date": "2026-06-30"}, format="json")
+    assert r.status_code == 400
+    period.refresh_from_db()
+    assert period.end_date == date(2026, 12, 31)
+
+
+def test_a_period_cannot_shrink_away_from_its_entries(accountant_client, chart, period):
+    accountant_client.post(reverse("v1:finance:entry-list"), _payload(chart, on="2026-11-15"), format="json")
+    r = accountant_client.patch(reverse("v1:finance:period-detail", args=[period.pk]),
+                                {"end_date": "2026-10-31"}, format="json")
+    assert r.status_code == 400 and "entries" in str(r.data).lower()
+    renamed = accountant_client.patch(reverse("v1:finance:period-detail", args=[period.pk]),
+                                      {"name": "FY 2026"}, format="json")
+    assert renamed.status_code == 200

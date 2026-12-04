@@ -29,5 +29,12 @@ Read: `billing/services/invoicing_service.py`, `payment_service.py`, the invoice
 - Noted, not changed: no scheduled job polls waiting attempts (`poll_attempt` and `trace_attempt` have no caller), so a lost callback needs finance to act from the review queue; a ledger error while posting a confirmed payment answers the callback with 500 rather than 503 (the confirmation is kept either way). Online checkout is off by default.
 - Not yet read: receipts and allocation history in the API, and the frontend billing pages.
 
+## Finance: audit of posting, periods and bank reconciliation (2026-12-04)
+Read: `finance/services/posting_service.py`, `reconciliation_service.py`, the period endpoints in `views.py` and `serializers.py`, and the report functions' signatures in `ledger_service.py`.
+- Sound: entries balanced, at least two lines, leaf accounts only, written whole in one transaction, numbered from a sequence; posted entries are reversed, never edited or deleted; reports read only posted lines by date; a reconciliation completes only at a zero difference.
+- Defects found and fixed: D-014 (overlapping or edited periods), D-015 (closing raced with posting), D-016 (a reconciliation after the first could never balance). Rules BR-FIN-017 and BR-FIN-034.
+- Noted, not changed: two people creating overlapping periods at the same instant are not prevented by the database (the check is in the serializer); a database exclusion constraint would need the `btree_gist` extension.
+- Not yet read: `ledger_service` report arithmetic in detail, cost centres, and the frontend finance pages.
+
 ## Known pre-existing test failures (baseline, 2026-12-03)
 See `TEST_RESULTS.md`. None are in the certificates app.

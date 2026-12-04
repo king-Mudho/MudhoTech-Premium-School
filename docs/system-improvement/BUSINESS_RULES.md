@@ -45,6 +45,12 @@ Rules are also documented where they are enforced, in
 
 | BR-BIL-024 | An online (PayNow) attempt ends when the provider sends a signed "Cancelled" or "Failed" status before any money is confirmed: it becomes "failed" (shown to the guardian as "Not paid: cancelled or declined"), and a new payment for the learner can start. A signed paid status arriving after that is never posted automatically: it is held for finance review. An attempt still awaiting an outcome 30 minutes after it was sent appears in the PayNow review queue, because it blocks the learner's next online payment. | `paynow_reconciliation.confirm_status`, `paynow_review.AWAITING_REVIEW_AFTER`, `guardian-payment-state.mjs` | `test_a_declined_prompt_closes_the_attempt_and_a_new_payment_can_start`, `test_a_cancelled_attempt_is_closed_and_a_later_paid_status_is_held_for_review`, `test_an_attempt_left_awaiting_with_no_outcome_is_listed_for_review`, node `a cancelled or declined payment…` |
 
+## Finance rules added by the audit
+| ID | Rule | Code | Tests |
+|---|---|---|---|
+| BR-FIN-017 | Fiscal periods never overlap, so every date belongs to exactly one period. A closed period's dates cannot change (reopen it first), and a period cannot be shrunk so that any of its entries falls outside it. Posting, reversing and closing lock the period, so nothing posts into a period while it is being closed. | `FiscalPeriodSerializer.validate`, `posting_service.period_for(lock=…)`, `close_period` | `test_a_period_cannot_overlap_another`, `test_moving_a_period_onto_another_is_refused`, `test_a_closed_period_dates_cannot_change`, `test_a_period_cannot_shrink_away_from_its_entries`, `test_nothing_posts_into_a_period_while_it_is_being_closed` |
+| BR-FIN-034 | In a bank reconciliation, a line cleared on an earlier statement of the same account counts as cleared; a line first cleared on a later statement was still outstanding at this one. | `reconciliation_service.summary` | `test_the_next_months_reconciliation_counts_last_months_cleared_lines_as_cleared`, `test_a_line_cleared_in_a_later_month_was_still_outstanding_earlier` |
+
 Plain (design-less) ID-card templates still print the fields the school chose, including
 date of birth and blood group. Existing tests assert that behaviour, and changing it would
 change a requirement the school set. See ADR-004.

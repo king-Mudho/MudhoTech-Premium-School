@@ -15,6 +15,7 @@ BR-FIN-030  A reconciliation stores inputs; the difference is derived.
 BR-FIN-031  Only posted lines on that bank account can be cleared.
 BR-FIN-032  A line clears against at most one reconciliation.
 BR-FIN-033  A reconciliation completes only when the difference is zero.
+BR-FIN-034  Lines cleared on an earlier statement of the account count as cleared.
 """
 
 from __future__ import annotations
@@ -132,11 +133,17 @@ def summary(reconciliation: BankReconciliation) -> dict:
     account = reconciliation.account
     book = account_balance(account, as_of=reconciliation.statement_date)["balance"]
 
+    # BR-FIN-034. A line the bank already showed on an earlier statement of
+    # this account is not outstanding now; it cannot be cleared twice, so
+    # counting it as uncleared would stop every later month from balancing. A
+    # line first cleared on a later statement was still outstanding here.
     cleared_ids = set(
         ReconciliationLine.objects.filter(
-            reconciliation=reconciliation
+            reconciliation__account=account,
+            reconciliation__statement_date__lte=reconciliation.statement_date,
         ).values_list("line_id", flat=True)
     )
+    cleared_here = ReconciliationLine.objects.filter(reconciliation=reconciliation).count()
 
     uncleared_rows = []
     uncleared_total = ZERO
@@ -176,7 +183,7 @@ def summary(reconciliation: BankReconciliation) -> dict:
         "statement_balance": reconciliation.statement_balance,
         "status": reconciliation.status,
         "book_balance": book,
-        "cleared_count": len(cleared_ids),
+        "cleared_count": cleared_here,
         "uncleared_total": uncleared_total,
         "uncleared": uncleared_rows,
         "expected_bank_balance": expected_bank_balance,

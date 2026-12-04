@@ -1,3 +1,4 @@
+from django.db import models
 from rest_framework import serializers
 
 from apps.finance.models import (
@@ -97,6 +98,34 @@ class FiscalPeriodSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 {"end_date": ["The period ends before it starts."]}
             )
+        instance = self.instance
+        moved = instance is not None and (start, end) != (instance.start_date, instance.end_date)
+        # BR-FIN-017. A closed period's dates are part of what was signed off.
+        if moved and instance.is_closed:
+            raise serializers.ValidationError(
+                {"end_date": [f"{instance.name} is closed, so its dates cannot change. Reopen it first."]}
+            )
+        # BR-FIN-017. Every entry must stay inside its own period.
+        if moved:
+            outside = instance.entries.filter(
+                models.Q(entry_date__lt=start) | models.Q(entry_date__gt=end)
+            ).count()
+            if outside:
+                raise serializers.ValidationError({"end_date": [
+                    f"{outside} journal {'entry falls' if outside == 1 else 'entries fall'} outside "
+                    "those dates. A period cannot shrink away from its entries."
+                ]})
+        # BR-FIN-017. One day, one period: otherwise a posting could land in an
+        # open period while an overlapping one is closed.
+        if start and end:
+            clash = FiscalPeriod.objects.filter(start_date__lte=end, end_date__gte=start)
+            if instance is not None:
+                clash = clash.exclude(pk=instance.pk)
+            clash = clash.order_by("start_date").first()
+            if clash:
+                raise serializers.ValidationError({"start_date": [
+                    f"Those dates overlap {clash.name} ({clash.start_date} to {clash.end_date})."
+                ]})
         return attrs
 
 
