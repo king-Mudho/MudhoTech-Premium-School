@@ -89,3 +89,15 @@ def test_finance_queue_includes_uncertain_attempts_without_retry_or_settlement(c
     assert cashier_client.get(url, {"search": str(stale.reference)}).data["count"] == 1
     assert teacher_client.get(url).status_code == 403
     assert APIClient().get(url).status_code in (401, 403)
+
+
+def test_an_attempt_left_awaiting_with_no_outcome_is_listed_for_review(cashier_client, learner):
+    """BR-BIL-024. A lost callback must not leave the learner blocked where staff cannot see it."""
+    poll = "https://www.paynow.co.zw/Interface/CheckPayment/?guid=9f24be04-f4a6-4dff-8ab5-455263ba7b6b"
+    old = OnlinePaymentAttempt.objects.create(learner=learner, amount=Decimal("25"), currency_code="USD",
+        initiation_state="awaiting", initiation_started_at=timezone.now() - timedelta(minutes=31), poll_url=poll)
+    OnlinePaymentAttempt.objects.create(learner=learner, amount=Decimal("25"), currency_code="USD",
+        initiation_state="awaiting", initiation_started_at=timezone.now() - timedelta(minutes=5), poll_url=poll)
+    rows = cashier_client.get(reverse("v1:billing:paynow-review")).data["results"]
+    assert [row["reference"] for row in rows] == [str(old.reference)]
+    assert rows[0]["review_reason"] == "provider_outcome_unknown"

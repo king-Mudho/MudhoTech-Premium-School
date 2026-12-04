@@ -79,4 +79,10 @@ Last updated: 2026-12-03. Branch `feat/school-pulse-shell-portal`. Tranche 1 is 
   - D-011: cancelling now locks the invoice (billing and partners).
   - D-012: a discount can no longer take an invoice below what has been paid.
 - Rules BR-BIL-022 and BR-BIL-023. 6 new tests; full backend suite 2979 passed, 9 skipped, 0 failed.
-- Next in T-AUD-01: the PayNow modules, then the other high-risk apps (finance, payroll, accounts, learners, medical).
+
+## PayNow audit, 2026-12-04, not yet committed
+- D-013 fixed (BR-BIL-024): a signed cancelled or failed status now closes the attempt ("failed"), so a declined EcoCash prompt no longer blocks the learner's online payments. A paid status arriving afterwards is held for finance review. Attempts awaiting an outcome for 30 minutes are listed in the review queue. The guardian screen says "Not paid: cancelled or declined" and allows a new payment.
+- Migration `billing.0013_online_attempt_failed_status` (choice and constraint only) applied to the dev database.
+- Docker Desktop was not running on 2026-12-04; it was started to bring back the dev database.
+- Full backend suite: 2984 passed, 9 skipped, 0 failed. Frontend 18/18, tsc clean.
+- Next in T-AUD-01: finance, payroll, accounts, learners, medical.

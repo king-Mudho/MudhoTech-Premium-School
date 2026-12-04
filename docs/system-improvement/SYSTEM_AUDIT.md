@@ -25,7 +25,9 @@ See `IMPLEMENTATION_TRACKER.md` tranche 1.
 Read: `billing/services/invoicing_service.py`, `payment_service.py`, the invoice actions in `billing/views.py`, and the billing postings in `finance/services/billing_posting_service.py`.
 - Sound: receipt numbering from a sequence; payments locked before invoices in every allocation path; allocations bounded by both the receipt and the invoice; totals always recomputed from rows; foreign-currency receipts pinned to the day's rate; ledger posting inside the same transaction.
 - Defects found and fixed: D-010 (cancelled invoices stayed in the ledger), D-011 (cancel raced with allocation; also in partners), D-012 (a discount could go below what was paid). Rules BR-BIL-022 and BR-BIL-023.
-- Not yet read: the PayNow modules (initiation, callback, verification, reconciliation, recovery), receipts and allocation history in the API, and the frontend billing pages.
+- PayNow (2026-12-04): read initiation, transport-facing verification, callback, reconciliation, recovery, checkout and the review queue. Sound: signed responses verified in field order and bound to the stored reference and amount; a send is recorded before the provider is called and never repeated; one receipt per attempt; disputes and refunds are held for review, never reversed automatically; guardians see only their own linked learners' attempts, with no poll URL, phone or email returned. Defect found and fixed: D-013 (a declined prompt blocked the learner's online payments for good). Rule BR-BIL-024.
+- Noted, not changed: no scheduled job polls waiting attempts (`poll_attempt` and `trace_attempt` have no caller), so a lost callback needs finance to act from the review queue; a ledger error while posting a confirmed payment answers the callback with 500 rather than 503 (the confirmation is kept either way). Online checkout is off by default.
+- Not yet read: receipts and allocation history in the API, and the frontend billing pages.
 
 ## Known pre-existing test failures (baseline, 2026-12-03)
 See `TEST_RESULTS.md`. None are in the certificates app.

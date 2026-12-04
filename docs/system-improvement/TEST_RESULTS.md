@@ -11,6 +11,7 @@
 | After issuer notes and whole-class issuing (2026-12-03) | 2967 | 9 | 6 | **The same 6 failures; nothing new** |
 | After fixing T-DEF-04 and T-DEF-05 (2026-12-03) | 2973 | 9 | 0 | **No failures.** The 6 known failures now pass; no assertion was changed |
 | After the billing audit fixes (2026-12-03) | 2979 | 9 | 0 | **No failures.** 6 new tests (BR-BIL-022, BR-BIL-023) |
+| After the PayNow fix (2026-12-04) | 2984 | 9 | 0 | **No failures.** 5 new tests (BR-BIL-024) |
 
 ## Certificates app
 121 tests pass, including 43 new ones in `apps/certificates/tests/test_designs.py`:
@@ -46,6 +47,8 @@ Issuer notes and whole-class issuing (BR-CRT-027): 4 more tests in `test_card_la
 Maintenance (T-DEF-04, T-DEF-05): the helpdesk test now sets its due date a week after today instead of a fixed date that had passed. The backup tests no longer take `POSTGRES_CLIENT_BIN` from the developer's `.env`: an autouse fixture sets it to empty (tools from PATH), and the tests about that setting still set it themselves. No assertion changed. `test_backup.py`: 34 pass, 8 skip (the real-database drills need `pg_*` tools on PATH). Full backend suite: 2973 passed, 9 skipped, 0 failed.
 
 Billing audit (D-010 to D-012): 6 new tests, 3 in `billing/tests/test_billing.py`, 1 in `test_allocation_concurrency.py`, 2 in `finance/tests/test_billing_integration.py`. Three of them failed before the fix. The concurrency test can pass by chance without the lock and guards against regressions. Billing, finance and partners: 459 passed. Full backend suite: 2979 passed, 9 skipped, 0 failed. No existing assertion changed.
+
+PayNow (D-013, BR-BIL-024): 5 new backend tests (checkout journey for "Cancelled" and "Failed", reconciliation after a cancellation, and the review queue) and 1 node test; 4 of the backend tests failed before the fix. Billing app: 251 passed. Frontend `npm test`: 18/18; `tsc` clean. Migration `billing.0013` applied to the dev database; `makemigrations --check` clean. Full backend suite: 2984 passed, 9 skipped, 0 failed.
 
 ## Frontend
 - `node --test`: 9/9 pass.

@@ -49,6 +49,9 @@ def confirm_status(*, attempt_id, response_body, integration_key):
         provider_status = verified["status"].strip().lower()
         adverse = provider_status in {"disputed", "refunded", "reversed", "chargeback"}
         adverse = adverse or (provider_status in {"cancelled", "failed"} and attempt.status in ("confirmed", "posted"))
+        # BR-BIL-024: money reported after the attempt was closed is real money,
+        # but never posted automatically; finance decides.
+        adverse = adverse or (attempt.status == "failed" and verified["paid"])
         if adverse:
             OnlinePaymentReviewEvent.objects.get_or_create(
                 attempt=attempt, payload_digest=hashlib.sha256(response_body.encode("utf-8")).hexdigest(),
@@ -58,7 +61,19 @@ def confirm_status(*, attempt_id, response_body, integration_key):
                 attempt.requires_review = True
                 attempt.save(update_fields=["requires_review", "updated_at"])
             return attempt
-        if not verified["paid"] or attempt.requires_review:
+        if attempt.requires_review or attempt.status == "failed":
+            return attempt
+        if provider_status in {"cancelled", "failed"} and attempt.status == "pending":
+            # BR-BIL-024: a signed cancelled or failed status ends the attempt
+            # without money, so the learner is not blocked from paying again.
+            attempt.status = "failed"
+            attempt.provider_reference = attempt.provider_reference or verified["provider_reference"]
+            try:
+                attempt.save(update_fields=["status", "provider_reference", "updated_at"])
+            except IntegrityError as exc:
+                raise ValueError("Provider reference has already been used") from exc
+            return attempt
+        if not verified["paid"]:
             return attempt
         attempt.provider_reference = verified["provider_reference"]
         if attempt.status == "pending":
