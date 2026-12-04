@@ -92,8 +92,14 @@ Last updated: 2026-12-03. Branch `feat/school-pulse-shell-portal`. Tranche 1 is 
 - ADR-014: on-screen theme uses the Educlass palette sampled from its public previews (no kit downloaded: no subscription); print keeps the logo blue.
 - Full backend suite: 2991 passed, 9 skipped, 0 failed.
 
-## Payroll audit, 2026-12-04, not yet committed
+## Payroll audit, 2026-12-04, committed 751b258
 - D-017 to D-020 fixed: leave across periods split (BR-PAY-011), former staff excluded (BR-PAY-012), overlapping runs refused (BR-PAY-013), run locked for approval, payment and payslip changes (BR-PAY-009).
 - Full backend suite: 2997 passed, 9 skipped, 0 failed.
 - Open policy point: pro-rating pay for joiners and leavers.
 - Next in T-AUD-01: accounts, learners, medical.
+
+## Accounts audit, 2026-12-04, not yet committed
+- D-021 fixed (BR-AUTH-003): failed sign-ins are counted with an atomic database update, so parallel wrong passwords all count and the lockout holds.
+- Full backend suite: 2999 passed, 9 skipped, 0 failed.
+- Noted, not changed: `X-Forwarded-For` trusted for the client IP; reset confirmation validates the password without the user.
+- Next in T-AUD-01: learners, medical.

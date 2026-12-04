@@ -43,5 +43,11 @@ Read: `payroll/services/payroll_service.py`, the run actions in `views.py`, and 
 - Noted, not changed: joiners and leavers are paid a full period (pro-rating is a policy decision); `joined_on` defaults to the day a record is created, so it is not used to decide eligibility.
 - Not yet read: `leave_service` balances in detail, and the frontend payroll pages.
 
+## Accounts: audit of sign-in, lockout and user administration (2026-12-04)
+Read: `accounts/models.py` (User), `services/auth_service.py`, the auth views, and `services/user_admin_service.py`.
+- Sound: the session is renewed at sign-in; changing a password keeps only the current session; reset tokens are stored hashed, single-use and expiring; neither sign-in nor reset reveals whether an account exists; users are deactivated, never deleted; nobody can deactivate themselves or remove their own last administrative role; role changes are audited.
+- Defect found and fixed: D-021 (parallel wrong passwords lost from the failed-login count). BR-AUTH-003 strengthened.
+- Noted, not changed: the client IP is taken from `X-Forwarded-For` without checking a trusted proxy, so it can be spoofed in audit records unless the deployment's proxy overwrites that header; the password-reset confirmation validates the new password without the user, so similarity-to-username checks do not run there.
+
 ## Known pre-existing test failures (baseline, 2026-12-03)
 See `TEST_RESULTS.md`. None are in the certificates app.

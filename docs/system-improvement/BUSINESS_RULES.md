@@ -59,6 +59,11 @@ Rules are also documented where they are enforced, in
 | BR-PAY-012 | Nobody who left before a pay period starts is paid for it, and a whole-staff run does not list former staff as skipped. Leaving during the period is still paid; any pro-rating for joiners and leavers is a school policy decision not yet made. | `payroll_service.generate_payslip`, `generate_run` | `test_staff_who_left_before_the_period_are_not_paid`, `test_staff_who_leave_during_the_period_are_still_paid` |
 | BR-PAY-013 | Pay runs never overlap, so no day is paid twice. | `payroll_service.create_run` | `test_pay_runs_cannot_overlap` |
 
+## Accounts rules added by the audit
+| ID | Rule | Code | Tests |
+|---|---|---|---|
+| BR-AUTH-003 (strengthened) | Every failed sign-in is counted in the database itself, so wrong passwords tried in parallel, or from a stale copy of the account, are all counted and the lockout still applies at the threshold. | `User.register_failed_login` | `test_failed_logins_counted_from_stale_copies_are_not_lost`, `test_parallel_wrong_passwords_still_lock_the_account` |
+
 Plain (design-less) ID-card templates still print the fields the school chose, including
 date of birth and blood group. Existing tests assert that behaviour, and changing it would
 change a requirement the school set. See ADR-004.

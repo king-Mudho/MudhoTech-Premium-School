@@ -22,3 +22,4 @@
 | D-018 | 2026-12-04 | payroll | A whole-staff pay run included staff who had already left, paying them again if a salary structure remained | FIXED (BR-PAY-012) |
 | D-019 | 2026-12-04 | payroll | Overlapping pay runs were allowed (only identical periods were refused), so the same days could be paid twice | FIXED (BR-PAY-013) |
 | D-020 | 2026-12-04 | payroll | Approving a run twice at the same moment posted the payroll to the ledger twice (reproduced in a test) | FIXED (BR-PAY-009 locking) |
+| D-021 | 2026-12-04 | accounts | Failed sign-ins were counted on the in-memory copy of the user, so wrong passwords tried in parallel overwrote each other's count (5 at once counted as 1) and the lockout could be outrun | FIXED (BR-AUTH-003 strengthened) |

@@ -14,6 +14,7 @@
 | After the PayNow fix (2026-12-04) | 2984 | 9 | 0 | **No failures.** 5 new tests (BR-BIL-024) |
 | After the finance fixes and the Educlass theme (2026-12-04) | 2991 | 9 | 0 | **No failures.** 7 new tests (BR-FIN-017, BR-FIN-034). An earlier run that day was invalid: a second pytest run was started against the same test database while it ran |
 | After the payroll fixes (2026-12-04) | 2997 | 9 | 0 | **No failures.** 6 new tests (BR-PAY-009, 011 to 013) |
+| After the accounts lockout fix (2026-12-04) | 2999 | 9 | 0 | **No failures.** 2 new tests (BR-AUTH-003) |
 
 ## Certificates app
 121 tests pass, including 43 new ones in `apps/certificates/tests/test_designs.py`:
@@ -55,6 +56,8 @@ PayNow (D-013, BR-BIL-024): 5 new backend tests (checkout journey for "Cancelled
 Finance (D-014 to D-016): 7 new tests (4 period rules through the API, 1 close-versus-post concurrency test, 2 multi-month bank reconciliations); 6 failed before the fix (the concurrency test can pass by chance). Finance app: 130 passed. Full backend suite: 2991 passed, 9 skipped, 0 failed. The Educlass theme (ADR-014) changes CSS tokens only; checked in the browser on the dashboard and invoices pages with no new console errors.
 
 Payroll (D-017 to D-020): 6 new tests, 5 in `test_payroll.py` and 1 in `test_run_concurrency.py`; 4 failed on the original code, including the concurrency test (both approvals succeeded). Payroll app: 103 passed. Full backend suite: 2997 passed, 9 skipped, 0 failed.
+
+Accounts (D-021): 2 new tests in `test_auth.py`, one with stale copies of the user and one with 5 wrong passwords in parallel threads (it counted 1 of 5 on the original code). Accounts app: 114 passed, 1 skipped. Full backend suite: 2999 passed, 9 skipped, 0 failed.
 
 ## Frontend
 - `node --test`: 9/9 pass.
