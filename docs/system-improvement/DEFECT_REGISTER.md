@@ -18,3 +18,7 @@
 | D-014 | 2026-12-04 | finance | Fiscal periods could overlap, and a closed period's dates could be edited, so postings could land in an open period covering days that had been closed | FIXED (BR-FIN-017) |
 | D-015 | 2026-12-04 | finance | A period could be closed while an entry was being posted into it (no lock) | FIXED (BR-FIN-017) |
 | D-016 | 2026-12-04 | finance | Bank reconciliation counted lines cleared on an earlier statement as outstanding, and they cannot be cleared twice, so the second month's reconciliation of any account could never balance | FIXED (BR-FIN-034) |
+| D-017 | 2026-12-04 | payroll | Unpaid leave crossing into the next pay period was deducted in full in both periods | FIXED (BR-PAY-011) |
+| D-018 | 2026-12-04 | payroll | A whole-staff pay run included staff who had already left, paying them again if a salary structure remained | FIXED (BR-PAY-012) |
+| D-019 | 2026-12-04 | payroll | Overlapping pay runs were allowed (only identical periods were refused), so the same days could be paid twice | FIXED (BR-PAY-013) |
+| D-020 | 2026-12-04 | payroll | Approving a run twice at the same moment posted the payroll to the ledger twice (reproduced in a test) | FIXED (BR-PAY-009 locking) |

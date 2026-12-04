@@ -51,6 +51,14 @@ Rules are also documented where they are enforced, in
 | BR-FIN-017 | Fiscal periods never overlap, so every date belongs to exactly one period. A closed period's dates cannot change (reopen it first), and a period cannot be shrunk so that any of its entries falls outside it. Posting, reversing and closing lock the period, so nothing posts into a period while it is being closed. | `FiscalPeriodSerializer.validate`, `posting_service.period_for(lock=…)`, `close_period` | `test_a_period_cannot_overlap_another`, `test_moving_a_period_onto_another_is_refused`, `test_a_closed_period_dates_cannot_change`, `test_a_period_cannot_shrink_away_from_its_entries`, `test_nothing_posts_into_a_period_while_it_is_being_closed` |
 | BR-FIN-034 | In a bank reconciliation, a line cleared on an earlier statement of the same account counts as cleared; a line first cleared on a later statement was still outstanding at this one. | `reconciliation_service.summary` | `test_the_next_months_reconciliation_counts_last_months_cleared_lines_as_cleared`, `test_a_line_cleared_in_a_later_month_was_still_outstanding_earlier` |
 
+## Payroll rules added by the audit
+| ID | Rule | Code | Tests |
+|---|---|---|---|
+| BR-PAY-009 (strengthened) | Approving, paying, generating and deleting payslips lock the run, so a run approved twice at once posts to the ledger once, and no payslip joins a run while it is being approved. | `payroll_service.approve_run`, `mark_paid`, `generate_payslip`, `delete_payslip` | `test_a_run_approved_twice_at_once_posts_once` |
+| BR-PAY-011 | Unpaid leave is charged to the pay period its working days fall in. A request that crosses into the next period is split in proportion to its working days on each side; a half day stays a half day. | `payroll_service.unpaid_leave_days` | `test_unpaid_leave_across_two_pay_periods_is_split_between_them`, `test_a_half_day_inside_the_period_still_counts_as_a_half` |
+| BR-PAY-012 | Nobody who left before a pay period starts is paid for it, and a whole-staff run does not list former staff as skipped. Leaving during the period is still paid; any pro-rating for joiners and leavers is a school policy decision not yet made. | `payroll_service.generate_payslip`, `generate_run` | `test_staff_who_left_before_the_period_are_not_paid`, `test_staff_who_leave_during_the_period_are_still_paid` |
+| BR-PAY-013 | Pay runs never overlap, so no day is paid twice. | `payroll_service.create_run` | `test_pay_runs_cannot_overlap` |
+
 Plain (design-less) ID-card templates still print the fields the school chose, including
 date of birth and blood group. Existing tests assert that behaviour, and changing it would
 change a requirement the school set. See ADR-004.

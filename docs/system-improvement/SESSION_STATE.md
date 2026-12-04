@@ -91,4 +91,9 @@ Last updated: 2026-12-03. Branch `feat/school-pulse-shell-portal`. Tranche 1 is 
 - D-016 (BR-FIN-034): bank reconciliations after the first now balance; earlier-cleared lines count as cleared.
 - ADR-014: on-screen theme uses the Educlass palette sampled from its public previews (no kit downloaded: no subscription); print keeps the logo blue.
 - Full backend suite: 2991 passed, 9 skipped, 0 failed.
-- In progress, not committed: payroll audit (BR-PAY-011 to 013, tests written but not yet run). Then accounts, learners, medical.
+
+## Payroll audit, 2026-12-04, not yet committed
+- D-017 to D-020 fixed: leave across periods split (BR-PAY-011), former staff excluded (BR-PAY-012), overlapping runs refused (BR-PAY-013), run locked for approval, payment and payslip changes (BR-PAY-009).
+- Full backend suite: 2997 passed, 9 skipped, 0 failed.
+- Open policy point: pro-rating pay for joiners and leavers.
+- Next in T-AUD-01: accounts, learners, medical.

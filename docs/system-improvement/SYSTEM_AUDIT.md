@@ -36,5 +36,12 @@ Read: `finance/services/posting_service.py`, `reconciliation_service.py`, the pe
 - Noted, not changed: two people creating overlapping periods at the same instant are not prevented by the database (the check is in the serializer); a database exclusion constraint would need the `btree_gist` extension.
 - Not yet read: `ledger_service` report arithmetic in detail, cost centres, and the frontend finance pages.
 
+## Payroll: audit of payslip calculation and runs (2026-12-04)
+Read: `payroll/services/payroll_service.py`, the run actions in `views.py`, and the leave-request entry point in `leave_service.py`.
+- Sound: every figure is computed on the server (nothing accepted from the caller but who and when); percent-of-gross items resolve after earnings in a fixed order; net pay can never be negative; one payslip per person per run; the structure in force on the pay date is used; approval posts gross, deductions and net to the ledger.
+- Defects found and fixed: D-017 (leave across two periods deducted twice), D-018 (former staff paid), D-019 (overlapping runs), D-020 (double approval posted twice). Rules BR-PAY-011 to BR-PAY-013; BR-PAY-009 strengthened.
+- Noted, not changed: joiners and leavers are paid a full period (pro-rating is a policy decision); `joined_on` defaults to the day a record is created, so it is not used to decide eligibility.
+- Not yet read: `leave_service` balances in detail, and the frontend payroll pages.
+
 ## Known pre-existing test failures (baseline, 2026-12-03)
 See `TEST_RESULTS.md`. None are in the certificates app.
