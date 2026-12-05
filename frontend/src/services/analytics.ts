@@ -1,6 +1,9 @@
 import { API_BASE_URL, api } from "./client";
 import type {
   AttendanceVsPerformance,
+  Breakdown,
+  BreakdownLevel,
+  BreakdownMeasures,
   Dashboard,
   SeriesDescriptor,
   Trend,
@@ -33,6 +36,17 @@ export const analyticsService = {
   trend: (params: { series: string; date_from: string; date_to: string }) =>
     api.get<Trend>("/analytics/trend/", { params }),
   trendCsvUrl: (params: ListParams) => csvUrl("/analytics/trend/", params),
+
+  breakdownMeasures: () => api.get<BreakdownMeasures>("/analytics/breakdown/measures/"),
+  /** One measure at the school, grade or class level, plus its make-up. */
+  breakdown: (params: {
+    measure: string;
+    level: BreakdownLevel;
+    grade?: number | null;
+    date_from: string;
+    date_to: string;
+  }) => api.get<Breakdown>("/analytics/breakdown/", { params }),
+  breakdownCsvUrl: (params: ListParams) => csvUrl("/analytics/breakdown/", params),
 
   attendanceVsPerformance: (params: {
     date_from: string;

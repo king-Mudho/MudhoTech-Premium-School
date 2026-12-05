@@ -320,7 +320,8 @@ def test_parity_there_is_no_dead_second_copy_of_the_views():
     services = sorted(p.name for p in (root / "services").glob("*.py"))
 
     assert services == [
-        "__init__.py", "insight_service.py", "kpi_service.py", "trend_service.py"
+        "__init__.py", "breakdown_service.py", "insight_service.py",
+        "kpi_service.py", "trend_service.py",
     ]
     assert not any(p.is_dir() and " " in p.name for p in root.rglob("*"))
 

@@ -157,14 +157,18 @@ def _billing_kpis(*, year, date_from, date_to):
     ).aggregate(total=Coalesce(Sum("amount"), Value(ZERO), output_field=MONEY))["total"]
 
     # `balance` is a property, not a column, so outstanding is aggregated as
-    # invoiced less allocated rather than summed off the model.
-    totals = live.aggregate(
-        billed=Coalesce(Sum("total"), Value(ZERO), output_field=MONEY),
-        allocated=Coalesce(
-            Sum("allocations__amount"), Value(ZERO), output_field=MONEY
-        ),
-    )
-    outstanding = totals["billed"] - totals["allocated"]
+    # invoiced less allocated rather than summed off the model. D-026: the two
+    # sums are separate queries. Summed in one, across the join to the
+    # allocations, an invoice's total counted once per payment against it.
+    from apps.billing.models import PaymentAllocation
+
+    billed = live.aggregate(
+        total=Coalesce(Sum("total"), Value(ZERO), output_field=MONEY)
+    )["total"]
+    allocated = PaymentAllocation.objects.filter(invoice__in=live).aggregate(
+        total=Coalesce(Sum("amount"), Value(ZERO), output_field=MONEY)
+    )["total"]
+    outstanding = billed - allocated
 
     return [
         Kpi(

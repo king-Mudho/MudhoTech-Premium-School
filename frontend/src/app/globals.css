@@ -108,6 +108,21 @@
   --chart-4: oklch(0.62 0.12 158);
   --chart-5: oklch(0.60 0.16 26);
 
+  /* Data-viz roles (validated: categorical adjacent and first-three all-pairs
+     CVD-safe on #ffffff; ordinal ramp monotone with a 2:1 light end). Text in
+     charts uses the text tokens, never these. */
+  --viz-1: #2374ee;
+  --viz-2: #f47230;
+  --viz-3: #00b894;
+  --viz-4: #f2a600;
+  --viz-ord-1: #84b9f3;
+  --viz-ord-2: #338ced;
+  --viz-ord-3: #2370cd;
+  --viz-ord-4: #0f4a96;
+  --viz-grid: #e7eef8;
+  --viz-axis: #c2cfdf;
+  --viz-surface: #ffffff;
+
   --radius: 0.75rem;
 
   /* Educlass uses a white navigation panel; the active item gets a pale blue
@@ -155,6 +170,19 @@
   --chart-3: oklch(0.70 0.10 268);
   --chart-4: oklch(0.72 0.11 158);
   --chart-5: oklch(0.70 0.15 26);
+
+  /* Data-viz roles, stepped for the dark card (#161f26), validated separately. */
+  --viz-1: #338ced;
+  --viz-2: #e76624;
+  --viz-3: #00a888;
+  --viz-4: #d28e05;
+  --viz-ord-1: #9dc8f7;
+  --viz-ord-2: #519ced;
+  --viz-ord-3: #257de0;
+  --viz-ord-4: #1757ac;
+  --viz-grid: #26313b;
+  --viz-axis: #3e4a55;
+  --viz-surface: #161f26;
 
   --sidebar: oklch(0.205 0.016 244);
   --sidebar-foreground: oklch(0.90 0.008 225);

@@ -20,7 +20,6 @@ import {
   CalendarDays,
   ClipboardCheck,
   FileBadge,
-  Gauge,
   Gavel,
   GraduationCap,
   ReceiptText,
@@ -36,6 +35,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { NAVIGATION } from "@/lib/navigation";
 import { formatDecimal } from "@/lib/format-decimal.mjs";
 import { cn } from "@/lib/utils";
+import { Globe } from "@/components/illustrations/globe";
+import { DashboardCharts } from "@/features/analytics/dashboard-charts";
 import { useAuth } from "@/providers/auth-provider";
 import { analyticsService } from "@/services/analytics";
 import { api } from "@/services/client";
@@ -205,7 +206,7 @@ export default function DashboardPage() {
 
       {/* ------------------------------------------------ hero */}
       <section className="relative mb-8 overflow-hidden rounded-2xl bg-[#0b2344] px-6 py-7 text-white shadow-lg sm:px-8 sm:py-8">
-        <div aria-hidden className="pointer-events-none absolute -right-16 -top-28 size-72 rounded-full border-[48px] border-white/[0.04]" />
+        <div aria-hidden className="pointer-events-none absolute -right-16 -top-28 size-72 rounded-full bg-sky-400/[0.07] blur-2xl" />
         <div className="relative">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
@@ -218,9 +219,7 @@ export default function DashboardPage() {
                 <span className="rounded-full border border-white/15 bg-white/10 px-3 py-1.5">{term?.name ?? "Current term not set"}</span>
               </div>
             </div>
-            <span className="grid size-10 place-items-center rounded-xl bg-white/10 text-amber-300">
-              <Gauge className="size-5" aria-hidden />
-            </span>
+            <Globe className="-mr-2 -mt-3 size-24 shrink-0 drop-shadow-[0_10px_24px_rgba(0,0,0,0.35)] sm:-mr-1 sm:-mt-4 sm:size-32" />
           </div>
 
           <div className="mt-6 grid gap-3 sm:grid-cols-3">
@@ -258,6 +257,9 @@ export default function DashboardPage() {
           ) : null}
         </div>
       </section>
+
+      {/* ------------------------------------------------ charts */}
+      {can("reporting.bi") ? <DashboardCharts /> : null}
 
       {/* ------------------------------------------------ module cards */}
       <div className="mb-4">

@@ -31,7 +31,13 @@ from apps.analytics.serializers import (
     SeriesSerializer,
     TrendSerializer,
 )
-from apps.analytics.services import insight_service, kpi_service, trend_service
+from apps.analytics.services import (
+    breakdown_service,
+    insight_service,
+    kpi_service,
+    trend_service,
+)
+from apps.analytics.services.breakdown_service import BreakdownError
 from apps.analytics.services.insight_service import InsightError
 from apps.analytics.services.kpi_service import KpiError
 from apps.analytics.services.trend_service import TrendError
@@ -177,6 +183,94 @@ class TrendView(APIView):
                     [point["month"]] + [point[m] for m in measures]
                     for point in result["points"]
                 ],
+            )
+        return Response(stringify_decimals(result))
+
+
+class BreakdownMeasuresView(APIView):
+    """Which measures this person may break down by grade and class."""
+
+    permission_classes = [HasModulePermission]
+    permission_module = "reporting.bi"
+    permission_action_map = {"get": "view"}
+
+    @extend_schema(responses=dict)
+    def get(self, request):
+        from apps.academics.models import ClassLevel
+
+        return Response({
+            "measures": [
+                {
+                    "key": key,
+                    "label": breakdown_service.MEASURES[key]["label"],
+                    "unit": breakdown_service.MEASURES[key]["unit"],
+                    "module": breakdown_service.MEASURES[key]["module"],
+                }
+                for key in breakdown_service.available_to(request.user)
+            ],
+            "grades": [
+                {"id": pk, "label": name}
+                for pk, name in ClassLevel.objects.filter(is_active=True)
+                .order_by("sequence", "name")
+                .values_list("pk", "name")
+            ],
+        })
+
+
+class BreakdownView(APIView):
+    """
+    One measure at the school, grade or class level (BR-BI-006 to BR-BI-008),
+    plus how its parts make up the whole.
+    """
+
+    permission_classes = [HasModulePermission]
+    permission_module = "reporting.bi"
+    permission_action_map = {"get": "view"}
+
+    @extend_schema(
+        parameters=[
+            OpenApiParameter("measure", str, required=True),
+            OpenApiParameter("level", str, description="school, grade or class"),
+            OpenApiParameter("grade", int, description="Class level id, with level=class"),
+            OpenApiParameter("date_from", str, required=True),
+            OpenApiParameter("date_to", str, required=True),
+            OpenApiParameter("export", str),
+        ],
+        responses=dict,
+    )
+    def get(self, request):
+        date_from, error = _date(request, "date_from", required=True)
+        if error:
+            return error
+        date_to, error = _date(request, "date_to", required=True)
+        if error:
+            return error
+        raw_grade = request.query_params.get("grade") or None
+        try:
+            grade = int(raw_grade) if raw_grade is not None else None
+        except ValueError:
+            return build_error("invalid_grade", "grade must be a number.")
+
+        try:
+            result = breakdown_service.breakdown(
+                request.user,
+                measure=request.query_params.get("measure", ""),
+                level=request.query_params.get("level", "grade"),
+                grade=grade,
+                date_from=date_from,
+                date_to=date_to,
+            )
+        except BreakdownError as exc:
+            if exc.code == "not_permitted":
+                return build_error(exc.code, exc.message, status_code=status.HTTP_403_FORBIDDEN)
+            return _bad_request(exc)
+
+        if request.query_params.get("export") == "csv":
+            fields = result["fields"]
+            return _csv_response(
+                f"breakdown-{result['measure']}-{result['level']}.csv",
+                ["Group"] + [f.replace("_", " ").title() for f in fields],
+                [[row["label"]] + [row[f] for f in fields] for row in result["groups"]],
             )
         return Response(stringify_decimals(result))
 
