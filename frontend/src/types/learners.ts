@@ -168,4 +168,6 @@ export interface PromotionResult {
   skipped: number;
   promoted_learners: number[];
   skipped_details: { learner: number; reason: string }[];
+  /** Learners placed without their old roll number because it was taken. */
+  roll_numbers_cleared: { learner: number; roll_no: string }[];
 }

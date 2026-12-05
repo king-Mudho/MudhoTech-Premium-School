@@ -6,10 +6,14 @@ BR-LRN-011  A learner is enrolled at most once per academic year.
 BR-LRN-013  Promotion creates NEXT year's enrolment; it never edits the current one.
 BR-LRN-014  Only active learners are promoted.
 BR-LRN-015  Promotion is idempotent — re-running skips learners already enrolled.
+BR-LRN-016  Promotion checks every target class first, and a roll number already
+            taken in the target class is cleared rather than failing the run.
+BR-LRN-017  A transfer refuses a roll number already taken in the new class.
 """
 
 from django.db import transaction
 
+from apps.academics.models import ClassSection
 from apps.learners.models import Enrolment, Learner
 
 
@@ -52,9 +56,22 @@ def transfer(*, enrolment, class_section, roll_no=None, user=None):
     `section_id` in place. Preserved — a mid-year move is a correction to the
     current placement, not a new enrolment.
     """
+    enrolment = Enrolment.objects.select_for_update().get(pk=enrolment.pk)
+    new_roll = enrolment.roll_no if roll_no is None else roll_no
+    # BR-LRN-017. Checked here so the clerk gets a message, not a server error;
+    # the database constraint remains the backstop.
+    if new_roll and Enrolment.objects.filter(
+        academic_year_id=enrolment.academic_year_id,
+        class_section=class_section,
+        roll_no=new_roll,
+    ).exclude(pk=enrolment.pk).exists():
+        raise EnrolmentError(
+            "roll_no_taken",
+            f"Roll number {new_roll} is already used in {class_section} this year. "
+            "Choose another roll number or leave it blank.",
+        )
     enrolment.class_section = class_section
-    if roll_no is not None:
-        enrolment.roll_no = roll_no
+    enrolment.roll_no = new_roll
     enrolment.updated_by = user
     enrolment.save(
         update_fields=["class_section", "roll_no", "updated_by", "updated_at"]
@@ -92,12 +109,46 @@ def promote(*, from_year, to_year, mapping, learner_ids=None, user=None):
     if learner_ids is not None:
         source = source.filter(learner_id__in=learner_ids)
 
-    promoted, skipped = [], []
+    source = list(source)
 
-    for enrolment in source:
-        target_id = mapping.get(str(enrolment.class_section_id)) or mapping.get(
+    def target_for(enrolment):
+        return mapping.get(str(enrolment.class_section_id)) or mapping.get(
             enrolment.class_section_id
         )
+
+    # BR-LRN-016. Check every target a learner would go into before inserting
+    # anything: an unknown id used to surface as a foreign-key error at commit,
+    # a server error. Mapping entries for classes with nobody in them are
+    # ignored, as before.
+    target_ids = set()
+    for enrolment in source:
+        value = target_for(enrolment)
+        if not value:
+            continue
+        try:
+            target_ids.add(int(value))
+        except (TypeError, ValueError):
+            raise EnrolmentError("unknown_class_section", f"{value!r} is not a class.")
+    known = set(ClassSection.objects.filter(pk__in=target_ids).values_list("pk", flat=True))
+    missing = sorted(target_ids - known)
+    if missing:
+        raise EnrolmentError(
+            "unknown_class_section",
+            f"No class with id {', '.join(map(str, missing))}. Nothing was promoted.",
+        )
+
+    # Roll numbers already used in each target class next year, kept up to date
+    # as this run inserts, so two classes merging into one cannot collide.
+    taken = {}
+    for cs_id, roll in Enrolment.objects.filter(
+        academic_year=to_year, class_section_id__in=target_ids
+    ).exclude(roll_no="").values_list("class_section_id", "roll_no"):
+        taken.setdefault(cs_id, set()).add(roll)
+
+    promoted, skipped, cleared = [], [], []
+
+    for enrolment in source:
+        target_id = target_for(enrolment)
         if not target_id:
             skipped.append(
                 {"learner": enrolment.learner_id, "reason": "no_mapping"}
@@ -118,11 +169,19 @@ def promote(*, from_year, to_year, mapping, learner_ids=None, user=None):
             )
             continue
 
+        target_id = int(target_id)
+        roll_no = enrolment.roll_no
+        if roll_no and roll_no in taken.setdefault(target_id, set()):
+            cleared.append({"learner": enrolment.learner_id, "roll_no": roll_no})
+            roll_no = ""
+        elif roll_no:
+            taken[target_id].add(roll_no)
+
         Enrolment.objects.create(
             learner=enrolment.learner,
             academic_year=to_year,
             class_section_id=target_id,
-            roll_no=enrolment.roll_no,
+            roll_no=roll_no,
             created_by=user,
             updated_by=user,
         )
@@ -133,6 +192,8 @@ def promote(*, from_year, to_year, mapping, learner_ids=None, user=None):
         "skipped": len(skipped),
         "promoted_learners": promoted,
         "skipped_details": skipped,
+        # Learners placed without their old roll number because it was taken.
+        "roll_numbers_cleared": cleared,
     }
 
 
