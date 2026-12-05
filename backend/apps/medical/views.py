@@ -264,7 +264,14 @@ class MedicalRecordViewSet(viewsets.ModelViewSet):
     http_method_names = ["get", "post", "patch", "head", "options"]
 
     def perform_update(self, serializer):
-        serializer.save(updated_by=self.request.user)
+        record = serializer.save(updated_by=self.request.user)
+        # BR-MED-003. The response carries the whole record back.
+        medical_service.log_access(
+            user=self.request.user,
+            learner=record.learner,
+            action=AccessAction.EDIT_RECORD,
+            record=record,
+        )
 
     def list(self, request, *args, **kwargs):
         queryset = self.filter_queryset(self.get_queryset())
