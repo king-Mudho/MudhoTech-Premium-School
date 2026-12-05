@@ -23,3 +23,11 @@
 | D-019 | 2026-12-04 | payroll | Overlapping pay runs were allowed (only identical periods were refused), so the same days could be paid twice | FIXED (BR-PAY-013) |
 | D-020 | 2026-12-04 | payroll | Approving a run twice at the same moment posted the payroll to the ledger twice (reproduced in a test) | FIXED (BR-PAY-009 locking) |
 | D-021 | 2026-12-04 | accounts | Failed sign-ins were counted on the in-memory copy of the user, so wrong passwords tried in parallel overwrote each other's count (5 at once counted as 1) and the lockout could be outrun | FIXED (BR-AUTH-003 strengthened) |
+| D-022 | 2026-12-04 | learners | Promoting two classes into one (for example 4 A and 4 B into 5 A) failed with a server error, and promoted nobody, whenever the two classes shared a roll number | FIXED (BR-LRN-016) |
+| D-023 | 2026-12-04 | learners | A promotion mapping to a class that does not exist failed with a server error instead of a message | FIXED (BR-LRN-016) |
+| D-024 | 2026-12-04 | learners | Transferring a learner onto a roll number already used in the new class failed with a server error | FIXED (BR-LRN-017) |
+| D-025 | 2026-12-04 | learners | Deleting a learner left them active with a working portal login | FIXED (BR-LRN-018) |
+| D-026 | 2026-12-04 | analytics | The dashboard's "Outstanding" fees summed invoice totals across a join to their payment allocations, so an invoice paid in parts was counted once per payment (300 invoiced, paid 100 + 50, showed 450 outstanding instead of 150) | FIXED (BR-BI-001 strengthened) |
+| D-027 | 2026-12-04 | medical | The staff alert list filtered by class (or "mine") matched any enrolment ever, so a class's list showed alerts for learners who were in it in earlier years | FIXED (BR-MED-007) |
+| D-028 | 2026-12-04 | medical | A learner who had left stayed on the staff alert list | FIXED (BR-MED-007) |
+| D-029 | 2026-12-04 | medical | Editing a clinical record returned the whole record without logging the read | FIXED (BR-MED-003 strengthened; migration `medical.0002`) |

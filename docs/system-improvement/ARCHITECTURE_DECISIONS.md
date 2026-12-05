@@ -112,3 +112,24 @@ active-navigation marker and the first chart colour. No kit artwork is used. Pri
 receipts, report cards and certificates keep the logo blue `#0466c1`. Dark mode is
 unchanged. Type sizes and spacing were not changed, since they cannot be read reliably
 from a preview image.
+
+## ADR-015: Charts are drawn in plain SVG with validated colour roles, not a chart library
+
+2026-12-04. The dashboard and analytics pages needed line, area, bar, stacked and segmented
+charts. They are drawn by small SVG components in `frontend/src/components/charts/`
+instead of adding a chart library, so they follow the theme tokens, render the
+same in light and dark mode, and add no dependency. Every chart has a hover and
+keyboard readout and a "Show as table" view, so no value depends on colour or on
+hovering.
+
+Colours are theme variables (`--viz-1` to `--viz-4` for categories, `--viz-ord-1`
+to `--viz-ord-4` for ordered parts such as score bands), checked with a palette
+validator: the categorical order passes colour-blind separation for adjacent
+series in both modes and for any pair among the first three; the ordinal ramp is
+one hue, light to dark. Four light-mode slots are below 3:1 against white, which
+the table view and legends make up for. A fifth category is never given a new
+colour: it folds into "Other".
+
+Analytics gains a breakdown endpoint, `/analytics/breakdown/`, giving one measure
+for the whole school, by grade, or for the classes of one grade, with the make-up
+of the whole (BR-BI-006 to BR-BI-008).

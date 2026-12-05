@@ -98,8 +98,28 @@ Last updated: 2026-12-03. Branch `feat/school-pulse-shell-portal`. Tranche 1 is 
 - Open policy point: pro-rating pay for joiners and leavers.
 - Next in T-AUD-01: accounts, learners, medical.
 
-## Accounts audit, 2026-12-04, not yet committed
+## Accounts audit, 2026-12-04, committed 29197cd
 - D-021 fixed (BR-AUTH-003): failed sign-ins are counted with an atomic database update, so parallel wrong passwords all count and the lockout holds.
 - Full backend suite: 2999 passed, 9 skipped, 0 failed.
 - Noted, not changed: `X-Forwarded-For` trusted for the client IP; reset confirmation validates the password without the user.
 - Next in T-AUD-01: learners, medical.
+
+## Learners audit, 2026-12-04, not yet committed
+- D-022 to D-025 fixed: promotion of merging classes no longer fails on shared roll numbers, and unknown target classes are refused (BR-LRN-016); transfer refuses a taken roll number (BR-LRN-017); deleting a learner disables their portal login (BR-LRN-018).
+- `roll_numbers_cleared` added to the promotion result and its frontend type.
+- Full backend suite: 3003 passed, 9 skipped, 0 failed.
+- Next in T-AUD-01: medical.
+
+## Dashboard and analytics charts, 2026-12-04, not yet committed
+- Full backend suite: 3015 passed, 9 skipped, 0 failed.
+- Chart components (`frontend/src/components/charts/charts.tsx`): trend line/area, bar list with drill-down, stacked columns, segmented bar, each with a hover/keyboard readout and a table view. Colour roles `--viz-*` in `globals.css` (ADR-015).
+- Dashboard: "The last twelve months" row (fees invoiced and collected, attendance rate, learners by grade with girls and boys), shown only to holders of `reporting.bi` and each chart only with its module permission.
+- Analytics: "Where it happens" explorer, five measures at school, grade and class level; clicking a grade opens its classes.
+- Backend: `/analytics/breakdown/` and `/analytics/breakdown/measures/` (BR-BI-006..008); D-026 fixed (outstanding fees double-counted).
+- Browser-checked on the dev data: all charts, hover readout, drill from Form 1 to its classes, all five measures; no new console errors.
+- Dashboard panel decoration: an original SVG globe (`frontend/src/components/illustrations/globe.tsx`), drawn for the project. The Envato "Earth 3D Icon" was not used: downloading it needs a subscription, which was not bought.
+
+## Medical audit, 2026-12-04, not yet committed
+- D-027 to D-029 fixed: staff alert lists by class use this year's enrolments and drop learners who have left (BR-MED-007); editing a clinical record is logged (BR-MED-003, migration `medical.0002`, applied to the dev database).
+- Full backend suite: 3018 passed, 9 skipped, 0 failed.
+- Next in T-AUD-01: the remaining 24 apps.

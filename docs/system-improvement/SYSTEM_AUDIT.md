@@ -49,5 +49,17 @@ Read: `accounts/models.py` (User), `services/auth_service.py`, the auth views, a
 - Defect found and fixed: D-021 (parallel wrong passwords lost from the failed-login count). BR-AUTH-003 strengthened.
 - Noted, not changed: the client IP is taken from `X-Forwarded-For` without checking a trusted proxy, so it can be spoofed in audit records unless the deployment's proxy overwrites that header; the password-reset confirmation validates the new password without the user, so similarity-to-username checks do not run there.
 
+## Learners: audit of admission, enrolment, transfer and promotion (2026-12-04)
+Read: `learners/services/admission_service.py`, `services/enrolment_service.py`, `views.py`, and the promotion serializer.
+- Sound: admission numbers come from a sequence; portal logins get a random hashed temporary password that must be changed, and provisioning locks the record so it happens once; one primary guardian per learner; one enrolment per learner per year (also a database constraint); promotion only inserts, skips inactive and already-enrolled learners, and needs the approve grant; withdrawing a learner disables their login.
+- Defects found and fixed: D-022 to D-025. Rules BR-LRN-016 to BR-LRN-018.
+- Noted, not changed: `set-active` reads `is_active` with `bool()`, so a form-encoded "false" counts as true (the app sends JSON, where it works); a plain PATCH on an enrolment can change its year or learner without the service's checks; no screen calls promotion yet.
+
+## Medical: audit of alerts, clinical records and access logging (2026-12-04)
+Read: `medical/services/medical_service.py`, `views.py`, `serializers.py`.
+- Sound: alerts and clinical records are separate grants, and a teacher sees only severe and life-threatening alerts for this year's own pupils; every list, view and export of clinical records is logged per learner; edits to alerts and records apply the same checks as creating them; alerts and records cannot be deleted, and practitioners or allergies in use cannot be removed.
+- Defects found and fixed: D-027 to D-029. Rule BR-MED-007; BR-MED-003 strengthened.
+- Noted, not changed: creating a record also returns it unlogged (the writer typed it, so nothing new is disclosed); the access report shows the newest 500 rows with the full count.
+
 ## Known pre-existing test failures (baseline, 2026-12-03)
 See `TEST_RESULTS.md`. None are in the certificates app.

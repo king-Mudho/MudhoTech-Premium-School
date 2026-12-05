@@ -15,6 +15,9 @@
 | After the finance fixes and the Educlass theme (2026-12-04) | 2991 | 9 | 0 | **No failures.** 7 new tests (BR-FIN-017, BR-FIN-034). An earlier run that day was invalid: a second pytest run was started against the same test database while it ran |
 | After the payroll fixes (2026-12-04) | 2997 | 9 | 0 | **No failures.** 6 new tests (BR-PAY-009, 011 to 013) |
 | After the accounts lockout fix (2026-12-04) | 2999 | 9 | 0 | **No failures.** 2 new tests (BR-AUTH-003) |
+| After the learners fixes (2026-12-04) | 3003 | 9 | 0 | **No failures.** 4 new tests (BR-LRN-016 to 018) |
+| After the analytics breakdowns and charts (2026-12-04) | 3015 | 9 | 0 | **No failures.** 12 new tests (BR-BI-006 to 008, D-026) |
+| After the medical fixes (2026-12-04) | 3018 | 9 | 0 | **No failures.** 3 new tests (BR-MED-003, BR-MED-007) |
 
 ## Certificates app
 121 tests pass, including 43 new ones in `apps/certificates/tests/test_designs.py`:
@@ -58,6 +61,12 @@ Finance (D-014 to D-016): 7 new tests (4 period rules through the API, 1 close-v
 Payroll (D-017 to D-020): 6 new tests, 5 in `test_payroll.py` and 1 in `test_run_concurrency.py`; 4 failed on the original code, including the concurrency test (both approvals succeeded). Payroll app: 103 passed. Full backend suite: 2997 passed, 9 skipped, 0 failed.
 
 Accounts (D-021): 2 new tests in `test_auth.py`, one with stale copies of the user and one with 5 wrong passwords in parallel threads (it counted 1 of 5 on the original code). Accounts app: 114 passed, 1 skipped. Full backend suite: 2999 passed, 9 skipped, 0 failed.
+
+Learners (D-022 to D-025): 4 new API tests in `test_api.py`; all 4 failed on the original code (three server errors and a login left active). One existing test, `test_unmapped_classes_are_left_alone`, shaped the fix: only target classes someone is promoted into are checked. Learners app: 133 passed. Full backend suite: 3003 passed, 9 skipped, 0 failed.
+
+Analytics (BR-BI-006 to 008, D-026): 12 new tests in `test_breakdown.py`. The outstanding-fees test failed on the original code (450 instead of 150). The parity test listing the analytics service files now includes `breakdown_service.py`; its purpose (no dead duplicate copies) is unchanged. Analytics app: all pass. Full backend suite: 3015 passed, 9 skipped, 0 failed. Frontend: `npm test` 18/18, `tsc` and eslint clean on the changed files. Browser-checked on the dev data: dashboard charts and hover readout, the globe at 789 and 1280 px, drill from Form 1 to its classes, all five measures, no new console errors.
+
+Medical (D-027 to D-029): 3 new tests in `medical/tests/test_api.py`; all 3 failed on the original code. Medical app: all pass. Migration `medical.0002` (choices only) applied to the dev database; `makemigrations --check` clean. Full backend suite: 3018 passed, 9 skipped, 0 failed.
 
 ## Frontend
 - `node --test`: 9/9 pass.

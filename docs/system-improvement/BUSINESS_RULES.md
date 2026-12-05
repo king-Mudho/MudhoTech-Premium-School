@@ -64,6 +64,27 @@ Rules are also documented where they are enforced, in
 |---|---|---|---|
 | BR-AUTH-003 (strengthened) | Every failed sign-in is counted in the database itself, so wrong passwords tried in parallel, or from a stale copy of the account, are all counted and the lockout still applies at the threshold. | `User.register_failed_login` | `test_failed_logins_counted_from_stale_copies_are_not_lost`, `test_parallel_wrong_passwords_still_lock_the_account` |
 
+## Analytics rules added with the breakdowns
+| ID | Rule | Code | Tests |
+|---|---|---|---|
+| BR-BI-006 | A breakdown lists every active grade, or every active class of the chosen grade, including those with nothing recorded. | `breakdown_service.breakdown` | `test_enrolment_by_grade_lists_every_grade`, `test_class_level_lists_the_classes_of_one_grade` |
+| BR-BI-007 | A rate with no denominator is empty in a breakdown, never 0%. | `breakdown_service._attendance`, `_results` | `test_attendance_rate_per_grade_and_none_without_registers` |
+| BR-BI-008 | Each measure is gated by its own module's permission, as its headline figure is; the BI grant alone breaks nothing down. | `breakdown_service.available_to` | `test_the_bi_grant_alone_breaks_nothing_down` |
+| BR-BI-001 (strengthened) | Outstanding fees are billed less paid, each summed on its own, so an invoice counts once however many payments it has. | `kpi_service._billing_kpis`, `breakdown_service._fees` | `test_outstanding_counts_an_invoice_once_however_many_payments`, `test_fees_by_class_count_each_invoice_once` |
+
+## Medical rules added by the audit
+| ID | Rule | Code | Tests |
+|---|---|---|---|
+| BR-MED-007 | Staff alert lists show learners on roll now: filtering by class means this year's class, and a learner who has left drops off the list while their alerts are kept. | `medical_service.staff_alerts`, `follow_ups_due` | `test_a_class_lists_only_this_years_learners`, `test_a_learner_who_has_left_is_not_on_the_staff_list` |
+| BR-MED-003 (strengthened) | Editing a clinical record is logged as an access ("Edited a record"), because the response carries the whole record. | `MedicalRecordViewSet.perform_update` | `test_editing_a_record_logs_the_record_it_returns` |
+
+## Learners rules added by the audit
+| ID | Rule | Code | Tests |
+|---|---|---|---|
+| BR-LRN-016 | Promotion checks every class it would place a learner in before inserting anything. Where a learner's roll number is already taken in the target class (two classes merging), the learner is promoted without one and listed in `roll_numbers_cleared`. | `enrolment_service.promote` | `test_two_classes_merging_on_promotion_keep_every_learner`, `test_promotion_into_a_class_that_does_not_exist_is_refused` |
+| BR-LRN-017 | A transfer refuses a roll number already used in the new class that year. | `enrolment_service.transfer` | `test_transfer_onto_a_taken_roll_number_is_refused` |
+| BR-LRN-018 | Deleting a learner also withdraws them and disables their portal login. | `LearnerViewSet.destroy` | `test_deleting_a_learner_closes_their_portal_login` |
+
 Plain (design-less) ID-card templates still print the fields the school chose, including
 date of birth and blood group. Existing tests assert that behaviour, and changing it would
 change a requirement the school set. See ADR-004.
