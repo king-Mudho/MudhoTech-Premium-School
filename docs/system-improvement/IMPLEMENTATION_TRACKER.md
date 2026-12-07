@@ -20,7 +20,7 @@ The machine-readable copy is `tasks.json`. Statuses follow the master prompt.
 | T-CRT-14 | Template lifecycle draft/review/approved/retired, kept separate from issuing | DONE | tranche-2 |
 | T-RC-01 | Report-card dynamic renderer (primary/secondary, term/annual) with snapshots | VERIFIED | tranche-3 |
 | T-ED-01 | Template editor (gallery, live preview, safe-area, structured elements) | IMPLEMENTED (certificates and ID-card front/back; card print margins unconfirmed, B-12) | tranche-4 |
-| T-AUD-01 | Deep audit of each remaining module (31 apps) | IN_PROGRESS (billing, finance, payroll, accounts, learners, analytics, medical and examinations audited, D-010 to D-031 fixed; the other 23 apps not yet) | tranche-5 |
+| T-AUD-01 | Deep audit of each remaining module (31 apps) | IN_PROGRESS (billing, finance, payroll, accounts, learners, analytics, medical, examinations and attendance audited, D-010 to D-034 fixed; the other 22 apps not yet) | tranche-5 |
 | T-DEF-04 | Backup tests need a valid POSTGRES_CLIENT_BIN locally | VERIFIED | maintenance |
 | T-DEF-05 | Helpdesk test uses a fixed date that has passed | VERIFIED | maintenance |
 

@@ -56,6 +56,8 @@ export interface ClassAttendanceDay {
   total: number;
   present: number;
   absent: number;
+  /** Marks excluded from the rate (holidays); not counted as present. */
+  holiday: number;
 }
 
 /** One staff member's mark for one day. Legacy had no staff register at all. */

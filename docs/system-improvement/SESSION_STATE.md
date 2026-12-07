@@ -124,8 +124,15 @@ Last updated: 2026-12-03. Branch `feat/school-pulse-shell-portal`. Tranche 1 is 
 - Full backend suite: 3018 passed, 9 skipped, 0 failed.
 - Next in T-AUD-01: the remaining 24 apps.
 
-## Examinations audit, 2026-12-07, not yet committed
+## Examinations audit, 2026-12-07, committed 6e07f5a and pushed
 - D-030 (tied class positions now shared, BR-EXM-011) and D-031 (no grade between whole-number bands, BR-EXM-012) fixed in `marks_service`.
 - Full backend suite: 3021 passed, 9 skipped, 0 failed.
 - Docker Desktop had stopped again (database connection timeouts); it was restarted, which also starts the yaita containers.
 - Next in T-AUD-01: the remaining 23 apps.
+
+## Attendance audit, 2026-12-07, not yet committed
+- D-032 (a teacher takes only their own classes' registers, BR-ATT-008), D-033 (withdrawn learners cannot be marked) and D-034 (holidays not counted as present in the daily report) fixed.
+- Migration `attendance.0002` (learner attendance supports `approve`; roles with full rights gain it) applied to the dev database; `makemigrations --check` clean.
+- Frontend: the class report shows a Holiday column and leaves holidays out of its rate; the register says "Not your class" with the reason instead of offering a retry.
+- Full backend suite: 3025 passed, 9 skipped, 0 failed. Frontend: tsc, eslint and `npm test` (18/18) clean.
+- Next in T-AUD-01: the remaining 22 apps.

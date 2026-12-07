@@ -38,6 +38,19 @@ def _resolve(year_id, class_section_id):
     return year, class_section, None
 
 
+def _not_your_class(request, year, class_section):
+    """BR-ATT-008. None when this user may take the register, else a 403."""
+    if attendance_service.may_take_register(
+        request.user, academic_year=year, class_section=class_section
+    ):
+        return None
+    return build_error(
+        "not_your_class",
+        "You can take the register only for a class you teach this year.",
+        status_code=status.HTTP_403_FORBIDDEN,
+    )
+
+
 class AttendanceTypeViewSet(viewsets.ModelViewSet):
     queryset = AttendanceType.objects.all()
     serializer_class = AttendanceTypeSerializer
@@ -80,6 +93,9 @@ class LearnerRegisterView(APIView):
         year, class_section, error = _resolve(year_id, class_section_id)
         if error:
             return error
+        denied = _not_your_class(request, year, class_section)
+        if denied:
+            return denied
 
         rows = attendance_service.class_register(
             academic_year=year, class_section=class_section, date=date
@@ -122,6 +138,9 @@ class MarkRegisterView(APIView):
         )
         if error:
             return error
+        denied = _not_your_class(request, year, class_section)
+        if denied:
+            return denied
 
         try:
             result = attendance_service.mark_learner_register(
@@ -159,6 +178,9 @@ class MarkHolidayView(APIView):
         )
         if error:
             return error
+        denied = _not_your_class(request, year, class_section)
+        if denied:
+            return denied
 
         try:
             result = attendance_service.mark_class_holiday(

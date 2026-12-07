@@ -247,6 +247,11 @@ export function AttendanceRegister() {
         <div className="rounded-2xl border bg-card p-4">
           <TableSkeleton rows={8} columns={3} />
         </div>
+      ) : register.error instanceof ApiError && register.error.code === "not_your_class" ? (
+        // BR-ATT-008: retrying cannot help; say why instead.
+        <div className="rounded-2xl border bg-card">
+          <EmptyState title="Not your class" description={register.error.message} />
+        </div>
       ) : register.isError ? (
         <ErrorState message="Could not load the register." onRetry={() => register.refetch()} />
       ) : rows.length === 0 ? (

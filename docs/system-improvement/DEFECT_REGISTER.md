@@ -33,3 +33,6 @@
 | D-029 | 2026-12-04 | medical | Editing a clinical record returned the whole record without logging the read | FIXED (BR-MED-003 strengthened; migration `medical.0002`) |
 | D-030 | 2026-12-07 | examinations | Learners on the same percentage were given different class positions (1st and 2nd) by list order | FIXED (BR-EXM-011) |
 | D-031 | 2026-12-07 | examinations | With grade bands typed as whole numbers (B 70-79, A 80-100), a percentage such as 79.5 matched no band and the report showed no grade; report cards round to one decimal place, so this happens in practice | FIXED (BR-EXM-012) |
+| D-032 | 2026-12-07 | attendance | Any teacher with the register grant could open and save any class's register, and saving an absence sends the guardian a notice, so a teacher could record absences, and trigger messages, for pupils they do not teach | FIXED (BR-ATT-008; migration `attendance.0002`) |
+| D-033 | 2026-12-07 | attendance | A withdrawn learner's enrolment could still be marked, and was included when a class was marked as a holiday | FIXED (BR-ATT-003 strengthened) |
+| D-034 | 2026-12-07 | attendance | The daily class report counted holiday marks as present, so a holiday showed the whole class present at 100% | FIXED (BR-ATT-005 strengthened) |

@@ -67,5 +67,12 @@ Read: `examinations/services/marks_service.py`, and where `report_card_service.p
 - Defects found and fixed: D-030 (tied positions), D-031 (no grade between whole-number bands). Rules BR-EXM-011 and BR-EXM-012.
 - Noted, not changed: marks can still be corrected after an exam is published (published report cards keep their frozen values, and a correction reaches them only when republished); the settings screen accepts band edges with gaps.
 
+## Attendance: audit of registers, holidays and the class report (2026-12-07)
+Read: `attendance/services/attendance_service.py`, `views.py`, the register and report screens.
+- Sound: one mark per learner per day, re-marking corrects it (BR-ATT-002); learners from another class are refused (BR-ATT-003); a guardian is told once, only when a learner newly becomes absent; holiday marks are left out of rates in analytics.
+- Defects found and fixed: D-032 (any teacher could take any class's register), D-033 (withdrawn learners could be marked), D-034 (holidays counted as present in the daily report). Rule BR-ATT-008; BR-ATT-003 and BR-ATT-005 strengthened. Migration `attendance.0002` marks learner attendance as supporting `approve` and gives it to roles with full rights on the module (administrators), so they can still cover any class.
+- Policy point for the school: a cover teacher now needs either an assignment to the class (class teacher or subject allocation) or the `approve` right on learner attendance.
+- Noted, not changed: the daily class report (counts only, no names) is still open to any holder of the report grant.
+
 ## Known pre-existing test failures (baseline, 2026-12-03)
 See `TEST_RESULTS.md`. None are in the certificates app.

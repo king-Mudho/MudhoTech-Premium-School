@@ -68,7 +68,8 @@ CATALOGUE = {
         ("staff.designation", "Designations", False),
     ]),
     "attendance": ("Attendance", 50, [
-        ("attendance.learner", "Learner Attendance", False),
+        # BR-ATT-008: approve = taking any class's register (cover), not just your own.
+        ("attendance.learner", "Learner Attendance", True),
         ("attendance.staff", "Staff Attendance", False),
         ("attendance.report", "Attendance Reports", False),
     ]),

@@ -240,7 +240,12 @@ def test_attendance_type_rejects_html_short_code(admin_client, types):
 def test_teacher_can_take_a_register(
     teacher_client, year, grade4, enrolments, types, today
 ):
-    """Taking the register is a teacher's core daily task."""
+    """Taking the register is a teacher's core daily task — for their own class."""
+    from apps.academics.models import ClassTeacher
+
+    ClassTeacher.objects.create(
+        academic_year=year, class_section=grade4, teacher=teacher_client.handler._force_user
+    )
     response = teacher_client.post(
         reverse("v1:attendance:mark-register"),
         {
@@ -292,3 +297,94 @@ def test_anonymous_access_is_refused():
     response = APIClient().get(reverse("v1:attendance:learner-mark-list"))
     assert response.status_code in (401, 403)
     assert "error" in response.data
+
+
+
+# ------------------------------------------------------- audit, 2026-12-07
+
+
+def _register_payload(year, class_section, enrolment, attendance_type, day):
+    return {
+        "academic_year": year.id,
+        "class_section": class_section.id,
+        "date": str(day),
+        "entries": [{"enrolment": enrolment.id, "attendance_type": attendance_type.id}],
+    }
+
+
+@pytest.mark.django_db
+def test_a_teacher_cannot_take_another_classs_register(
+    teacher_client, year, grade4, enrolments, types, today
+):
+    """
+    BR-ATT-008. Any teacher could open and save any class's register, and an
+    absence they saved notified that class's guardians.
+    """
+    read = teacher_client.get(
+        reverse("v1:attendance:register"),
+        {"academic_year": year.id, "class_section": grade4.id, "date": str(today)},
+    )
+    save = teacher_client.post(
+        reverse("v1:attendance:mark-register"),
+        _register_payload(year, grade4, enrolments[0], types["absent"], today),
+        format="json",
+    )
+    holiday = teacher_client.post(
+        reverse("v1:attendance:mark-holiday"),
+        {"academic_year": year.id, "class_section": grade4.id, "date": str(today)},
+        format="json",
+    )
+    assert (read.status_code, save.status_code, holiday.status_code) == (403, 403, 403)
+    assert save.data["error"]["code"] == "not_your_class"
+    assert not LearnerAttendance.objects.exists()
+
+
+@pytest.mark.django_db
+def test_a_subject_teacher_may_take_the_register(
+    teacher_client, year, grade4, enrolments, types, today
+):
+    """BR-ATT-008. Teaching a subject in the class is enough."""
+    from apps.academics.models import Subject, SubjectAllocation
+
+    SubjectAllocation.objects.create(
+        academic_year=year, class_section=grade4,
+        subject=Subject.objects.create(name="Mathematics", code="MATH"),
+        teacher=teacher_client.handler._force_user,
+    )
+    response = teacher_client.post(
+        reverse("v1:attendance:mark-register"),
+        _register_payload(year, grade4, enrolments[0], types["present"], today),
+        format="json",
+    )
+    assert response.status_code == 200
+
+
+@pytest.mark.django_db
+def test_a_withdrawn_learner_cannot_be_marked(admin_client, year, grade4, enrolments, types, today):
+    """BR-ATT-003. The sheet hides a withdrawn learner; saving must refuse them too."""
+    from apps.learners.services import admission_service
+
+    admission_service.set_learner_active(learner=enrolments[0].learner, is_active=False)
+    response = admin_client.post(
+        reverse("v1:attendance:mark-register"),
+        _register_payload(year, grade4, enrolments[0], types["absent"], today),
+        format="json",
+    )
+    assert response.status_code == 400
+    assert response.data["error"]["code"] == "enrolment_not_in_class"
+
+
+@pytest.mark.django_db
+def test_the_daily_report_does_not_count_a_holiday_as_present(
+    admin_client, year, grade4, enrolments, types, yesterday
+):
+    """BR-ATT-005. A class holiday showed every learner present."""
+    from apps.attendance.services import attendance_service
+
+    attendance_service.mark_class_holiday(academic_year=year, class_section=grade4, date=yesterday)
+
+    rows = attendance_service.class_attendance_summary(
+        academic_year=year, class_section=grade4, date_from=yesterday, date_to=yesterday
+    )
+    assert len(rows) == 1
+    assert (rows[0]["present"], rows[0]["absent"], rows[0]["holiday"]) == (0, 0, len(enrolments))

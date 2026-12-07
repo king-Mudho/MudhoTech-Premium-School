@@ -78,6 +78,13 @@ Rules are also documented where they are enforced, in
 | BR-EXM-011 | Learners on the same percentage share a class position, and the next position skips (1, 1, 3). | `marks_service.class_results` | `test_learners_with_the_same_percentage_share_a_position` |
 | BR-EXM-012 | A percentage between whole-number bands gets the band it has reached (79.5 with B 70-79 and A 80-100 is a B). A gap of a whole mark or more is a mistake in the scale and gives no grade. | `marks_service.grade_for` | `test_a_percentage_between_whole_number_bands_gets_the_band_reached`, `test_a_real_gap_in_the_scale_still_gives_no_grade` |
 
+## Attendance rules added by the audit
+| ID | Rule | Code | Tests |
+|---|---|---|---|
+| BR-ATT-008 | A teacher opens, saves or marks a holiday on the register only for a class they teach this year (class teacher, or a current subject allocation). Covering another class needs `approve` on learner attendance, which roles with full rights on it hold. | `attendance_service.may_take_register`, `views._not_your_class`; migration `attendance.0002` | `test_a_teacher_cannot_take_another_classs_register`, `test_a_subject_teacher_may_take_the_register`, `test_teacher_can_take_a_register` |
+| BR-ATT-003 (strengthened) | Only learners still on the roll can be marked: a withdrawn learner's old enrolment is refused, and is left out of a class holiday. | `mark_learner_register`, `mark_class_holiday` | `test_a_withdrawn_learner_cannot_be_marked` |
+| BR-ATT-005 (strengthened) | The daily class report counts holiday marks on their own, never as present, and its rate leaves them out. | `class_attendance_summary`; report page | `test_the_daily_report_does_not_count_a_holiday_as_present` |
+
 ## Medical rules added by the audit
 | ID | Rule | Code | Tests |
 |---|---|---|---|
