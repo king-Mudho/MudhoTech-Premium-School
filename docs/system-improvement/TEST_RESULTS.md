@@ -22,6 +22,7 @@
 | After the attendance fixes (2026-12-07) | 3025 | 9 | 0 | **No failures.** 4 new tests (BR-ATT-008, BR-ATT-003, BR-ATT-005) |
 | After the discipline fixes (2026-12-07) | 3029 | 9 | 0 | **No failures.** 4 new tests (BR-DIS-005, BR-DIS-007, BR-DIS-008) |
 | After the staff fixes (2026-12-07) | 3033 | 9 | 0 | **No failures.** 4 new tests (BR-STF-006, BR-STF-007) |
+| After the messaging fixes (2026-12-07) | 3037 | 9 | 0 | **No failures.** 4 new tests (BR-MSG-007, BR-MSG-009, BR-MSG-010) |
 
 ## Certificates app
 121 tests pass, including 43 new ones in `apps/certificates/tests/test_designs.py`:
@@ -79,6 +80,8 @@ Attendance (D-032 to D-034): 4 new tests in `attendance/tests/test_api.py`; the 
 Discipline (D-035 to D-038): 4 new tests in `discipline/tests/test_api.py`; all 4 failed on the original code. No existing test changed. Discipline app: all pass. Full backend suite: 3029 passed, 9 skipped, 0 failed.
 
 Staff (D-039 to D-042): 4 new tests in `staff/tests/test_api.py`; all 4 failed on the original code. No existing test changed. Staff app: all pass. Frontend: tsc, eslint and `npm test` (18/18) clean. Full backend suite: 3033 passed, 9 skipped, 0 failed.
+
+Messaging (D-043 to D-046): 4 new tests in `messaging/tests/test_api.py`; all 4 failed on the original code. No existing test changed. Run on the test settings; no message left the machine. Messaging app: all pass. Frontend: tsc, eslint and `npm test` (18/18) clean. Full backend suite: 3037 passed, 9 skipped, 0 failed.
 
 ## Frontend
 - `node --test`: 9/9 pass.

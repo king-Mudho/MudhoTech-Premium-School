@@ -44,3 +44,7 @@
 | D-040 | 2026-12-07 | staff | Deleting a staff record left their login working | FIXED (BR-STF-006 strengthened) |
 | D-041 | 2026-12-07 | staff | Editing a staff record could set "serving" off without closing the login, or back on while the login stayed closed | FIXED (BR-STF-006 strengthened) |
 | D-042 | 2026-12-07 | staff | Set-active read the text "false" as true, a malformed leaving date caused a server error, an administrator could switch off their own login, and nothing recorded who switched a login off | FIXED (BR-STF-006 strengthened) |
+| D-043 | 2026-12-07 | messaging | A message or notice to a class's learners or guardians also reached everyone who had been in that class in earlier years, because promotion keeps last year's enrolment active | FIXED (BR-MSG-009) |
+| D-044 | 2026-12-07 | messaging | A teacher could edit, take down, or see the readership of any notice posted to them, such as the head's all-staff notice, not only their own | FIXED (BR-MSG-010) |
+| D-045 | 2026-12-07 | messaging | Editing a notice skipped the posting rules, so it could be set to come down before it went up | FIXED (BR-MSG-010) |
+| D-046 | 2026-12-07 | messaging | Two workers that picked up the same queued campaign could both send it, because the status check and the switch to "sending" were separate steps | FIXED (BR-MSG-007 strengthened) |

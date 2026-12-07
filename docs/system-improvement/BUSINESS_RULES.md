@@ -78,6 +78,13 @@ Rules are also documented where they are enforced, in
 | BR-EXM-011 | Learners on the same percentage share a class position, and the next position skips (1, 1, 3). | `marks_service.class_results` | `test_learners_with_the_same_percentage_share_a_position` |
 | BR-EXM-012 | A percentage between whole-number bands gets the band it has reached (79.5 with B 70-79 and A 80-100 is a B). A gap of a whole mark or more is a mistake in the scale and gives no grade. | `marks_service.grade_for` | `test_a_percentage_between_whole_number_bands_gets_the_band_reached`, `test_a_real_gap_in_the_scale_still_gives_no_grade` |
 
+## Messaging rules added by the audit
+| ID | Rule | Code | Tests |
+|---|---|---|---|
+| BR-MSG-009 | A class audience (a class's learners or guardians) means the class in the current academic year, for messages and for who sees a notice. | `audience_service._learners`, `_guardians`; `announcement_service._audience_filter` | `test_a_class_audience_is_this_years_class` |
+| BR-MSG-010 | A notice is edited, taken down or its readership read only by whoever posted it or someone who runs the board; an edit keeps the posting rules (a title and body, not ending before it starts). | `announcement_service.may_manage`, `check_edit`; `AnnouncementViewSet` | `test_a_teacher_manages_only_their_own_notices`, `test_editing_a_notice_keeps_the_rules_of_posting` |
+| BR-MSG-007 (strengthened) | A queued campaign is claimed by exactly one worker before anything is sent. | `campaign_service.deliver` | `test_a_campaign_is_delivered_by_one_worker_only` |
+
 ## Staff rules added by the audit
 | ID | Rule | Code | Tests |
 |---|---|---|---|

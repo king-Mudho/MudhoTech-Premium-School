@@ -255,16 +255,20 @@ def deliver(campaign_id) -> dict:
     """
     from apps.messaging.services import gateways
 
-    campaign = Campaign.objects.filter(pk=campaign_id).first()
-    if campaign is None:
+    # BR-MSG-007. Claim the run in one statement: only the worker whose update
+    # moves it from queued to sending goes on. Reading the status and then
+    # saving it let two workers both see "queued" and both send.
+    now = timezone.now()
+    claimed = Campaign.objects.filter(
+        pk=campaign_id, status=CampaignStatus.QUEUED
+    ).update(status=CampaignStatus.SENDING, started_at=now, updated_at=now)
+    try:
+        campaign = Campaign.objects.get(pk=campaign_id)
+    except Campaign.DoesNotExist:
         return {"error": "not_found"}
-    if campaign.status != CampaignStatus.QUEUED:
+    if not claimed:
         # Re-delivery is not a retry mechanism; it would double-send.
         return {"error": "not_queued", "status": campaign.status}
-
-    campaign.status = CampaignStatus.SENDING
-    campaign.started_at = timezone.now()
-    campaign.save(update_fields=["status", "started_at", "updated_at"])
 
     row = channel_settings()
     pending = campaign.recipients.filter(status=DeliveryStatus.PENDING)

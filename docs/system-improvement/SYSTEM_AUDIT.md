@@ -67,6 +67,12 @@ Read: `examinations/services/marks_service.py`, and where `report_card_service.p
 - Defects found and fixed: D-030 (tied positions), D-031 (no grade between whole-number bands). Rules BR-EXM-011 and BR-EXM-012.
 - Noted, not changed: marks can still be corrected after an exam is published (published report cards keep their frozen values, and a correction reaches them only when republished); the settings screen accepts band edges with gaps.
 
+## Messaging: audit of notices, campaigns and delivery (2026-12-07)
+Read: `messaging/services/` (audience, announcement, campaign, gateways), `views.py`, `serializers.py`, `tasks.py`, the notice board screen. Tests ran on the test settings only; no message left the machine.
+- Sound: sending needs `approve`; a draft is locked once queued; recipients are deduplicated by person and by address; every recipient's outcome is recorded; gateway errors are caught per recipient; the inbox and read marks are the user's own; channel settings hold no credentials.
+- Defects found and fixed: D-043 (class audiences reached earlier years' classes), D-044 (teachers could manage notices posted to them), D-045 (edits skipped the posting rules), D-046 (a campaign could be sent twice). Rules BR-MSG-009 and BR-MSG-010; BR-MSG-007 strengthened. The board now shows Readership and Take down only where the reader may use them.
+- Noted, not changed: with no current academic year set, class audiences reach nobody; a campaign whose worker dies mid-run stays "sending" and is re-sent by hand from its failure list.
+
 ## Staff: audit of onboarding, roles and leaving (2026-12-07)
 Read: `staff/services/staff_service.py`, `views.py`, `serializers.py`, the seed grants, the staff screens.
 - Sound: employee IDs are unique and allocated; onboarding creates the login and profile together with a random password that must be changed; departments and designations in use cannot be deleted; staff are soft-deleted.

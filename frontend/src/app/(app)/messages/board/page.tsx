@@ -18,7 +18,11 @@ import { toast } from "sonner";
 import { PageHeader } from "@/components/layout/page-header";
 import { AudiencePicker } from "@/components/shared/audience-picker";
 import { PermissionGate } from "@/components/shared/permission-gate";
-import { EmptyState, ErrorState, TableSkeleton } from "@/components/shared/states";
+import {
+  EmptyState,
+  ErrorState,
+  TableSkeleton,
+} from "@/components/shared/states";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -72,14 +76,16 @@ export default function NoticeBoardPage() {
       setPublishUntil("");
       void queryClient.invalidateQueries({ queryKey: ["messaging"] });
     },
-    onError: (error) => toast.error(message(error, "Could not post that notice.")),
+    onError: (error) =>
+      toast.error(message(error, "Could not post that notice.")),
   });
 
   const markRead = useMutation({
     mutationFn: (id: number) => messagingService.markAnnouncementRead(id),
     onSuccess: () =>
       void queryClient.invalidateQueries({ queryKey: ["messaging"] }),
-    onError: (error) => toast.error(message(error, "Could not mark that read.")),
+    onError: (error) =>
+      toast.error(message(error, "Could not mark that read.")),
   });
 
   const withdraw = useMutation({
@@ -88,11 +94,13 @@ export default function NoticeBoardPage() {
       toast.success("Notice taken down.");
       void queryClient.invalidateQueries({ queryKey: ["messaging"] });
     },
-    onError: (error) => toast.error(message(error, "Could not take that down.")),
+    onError: (error) =>
+      toast.error(message(error, "Could not take that down.")),
   });
 
   const rows = announcements.data?.results ?? [];
-  const canPost = title.trim() !== "" && body.trim() !== "" && segments.length > 0;
+  const canPost =
+    title.trim() !== "" && body.trim() !== "" && segments.length > 0;
 
   return (
     <>
@@ -170,31 +178,34 @@ export default function NoticeBoardPage() {
                           <Check className="size-4" aria-hidden /> Mark read
                         </Button>
                       ) : null}
-                      <PermissionGate module="messaging.announcement" action="change">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => setShowing(row.id)}
-                        >
-                          <Eye className="size-4" aria-hidden /> Readership
-                        </Button>
-                        {row.is_active ? (
+                      {row.can_manage ? (
+                        <>
                           <Button
                             variant="ghost"
                             size="sm"
-                            disabled={withdraw.isPending}
-                            onClick={() => withdraw.mutate(row.id)}
+                            onClick={() => setShowing(row.id)}
                           >
-                            <Ban className="size-4" aria-hidden /> Take down
+                            <Eye className="size-4" aria-hidden /> Readership
                           </Button>
-                        ) : null}
-                      </PermissionGate>
+                          {row.is_active ? (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              disabled={withdraw.isPending}
+                              onClick={() => withdraw.mutate(row.id)}
+                            >
+                              <Ban className="size-4" aria-hidden /> Take down
+                            </Button>
+                          ) : null}
+                        </>
+                      ) : null}
                     </div>
 
                     {showing === row.id && readership.data ? (
                       <p className="mt-2 text-xs text-muted-foreground">
                         Read by {readership.data.read} of{" "}
-                        {readership.data.with_logins} ({readership.data.read_pct}%).
+                        {readership.data.with_logins} (
+                        {readership.data.read_pct}%).
                         {readership.data.audience >
                         readership.data.with_logins ? (
                           <>

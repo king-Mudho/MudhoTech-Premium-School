@@ -51,15 +51,27 @@ class AnnouncementSerializer(serializers.ModelSerializer):
     is_published = serializers.BooleanField(read_only=True)
     #: Present only on the reader's list, where it is annotated.
     is_read = serializers.BooleanField(read_only=True, required=False)
+    #: BR-MSG-010. Whether the person asking may edit, take down or see the
+    #: readership of this notice: its poster, or whoever runs the board.
+    can_manage = serializers.SerializerMethodField()
 
     class Meta:
         model = Announcement
         fields = (
             "id", "title", "body", "notice_date", "publish_from", "publish_until",
             "is_active", "is_published", "is_read", "audience", "posted_by_name",
-            "created_at",
+            "created_at", "can_manage",
         )
         read_only_fields = ("is_active", "created_at")
+
+    def get_can_manage(self, obj) -> bool:
+        from apps.messaging.services import announcement_service
+
+        request = self.context.get("request")
+        user = getattr(request, "user", None)
+        if user is None or not user.is_authenticated:
+            return False
+        return announcement_service.may_manage(user, obj)
 
 
 class PostAnnouncementSerializer(serializers.Serializer):

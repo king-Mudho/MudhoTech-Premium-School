@@ -103,6 +103,31 @@ def add_segment(
     return segment
 
 
+def may_manage(user, announcement) -> bool:
+    """
+    BR-MSG-010. Editing, withdrawing and reading the readership of a notice is
+    for whoever posted it, or for somebody who runs the board. A notice posted
+    to you is yours to read, not to change.
+    """
+    return manages_board(user) or (
+        announcement.created_by_id is not None and announcement.created_by_id == user.pk
+    )
+
+
+def check_edit(*, announcement, changes):
+    """BR-MSG-010. An edit keeps the rules a notice was posted under."""
+    if "title" in changes and not changes["title"].strip():
+        raise AnnouncementError("title_required", "A notice needs a title.")
+    if "body" in changes and not changes["body"].strip():
+        raise AnnouncementError("body_required", "A notice needs a body.")
+    publish_from = changes.get("publish_from", announcement.publish_from)
+    publish_until = changes.get("publish_until", announcement.publish_until)
+    if publish_until and publish_from and publish_until < publish_from:
+        raise AnnouncementError(
+            "until_before_from", "A notice cannot come down before it goes up."
+        )
+
+
 def withdraw(*, announcement, user=None) -> Announcement:
     """Take a notice down without destroying the record that it was posted."""
     if not announcement.is_active:
@@ -143,7 +168,10 @@ def _audience_filter(user) -> Q:
     if learner is not None:
         clauses |= Q(audience__kind=AudienceKind.ALL_LEARNERS)
         section_ids = list(
-            learner.enrolments.filter(is_active=True).values_list(
+            # BR-MSG-009: this year's class only, not every class ever joined.
+            learner.enrolments.filter(
+                is_active=True, academic_year__is_current=True
+            ).values_list(
                 "class_section_id", flat=True
             )
         )
@@ -157,7 +185,9 @@ def _audience_filter(user) -> Q:
         clauses |= Q(audience__kind=AudienceKind.ALL_GUARDIANS)
         section_ids = list(
             guardian.learner_links.filter(
-                learner__is_active=True, learner__enrolments__is_active=True
+                learner__is_active=True,
+                learner__enrolments__is_active=True,
+                learner__enrolments__academic_year__is_current=True,
             ).values_list("learner__enrolments__class_section_id", flat=True)
         )
         if section_ids:

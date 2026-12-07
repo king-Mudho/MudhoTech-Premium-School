@@ -7,6 +7,8 @@ that renders the compose form, while the three that email and text the school
 had none at all.
 """
 
+from datetime import date
+
 import pytest
 from django.core import mail
 
@@ -630,3 +632,124 @@ def test_a_rule_cannot_be_created_or_deleted(admin_client):
 
     assert admin_client.post(f"{BASE}/rules/", {}, format="json").status_code == 405
     assert admin_client.delete(f"{BASE}/rules/{rule_id}/").status_code == 405
+
+
+# ------------------------------------------------- audit 2026-12-07 (D-043..D-046)
+
+
+@pytest.fixture
+def last_year_of_grade4(db, seeded, year, grade4, grade5):
+    """
+    A learner who was in Grade 4 A last year and is in Grade 5 B now, with a
+    guardian. Promotion only adds next year's enrolment; last year's stays.
+    """
+    from apps.accounts.models import Role, User
+    from apps.learners.models import Enrolment, Guardian, Learner, LearnerGuardian
+    from apps.schoolsettings.models import AcademicYear
+
+    last_year = AcademicYear.objects.create(
+        name="2025", start_date=date(2025, 1, 6), end_date=date(2025, 12, 5)
+    )
+    user = User.objects.create_user(username="msg-old", password="x", user_type="learner")
+    user.roles.add(Role.objects.get(code="learner"))
+    learner = Learner.objects.create(
+        admission_no="ADM-M009", first_name="Kuda", last_name="Old",
+        gender="male", email="kuda@school.test", user=user,
+    )
+    Enrolment.objects.create(learner=learner, academic_year=last_year, class_section=grade4, roll_no="09")
+    Enrolment.objects.create(learner=learner, academic_year=year, class_section=grade5, roll_no="09")
+    guardian = Guardian.objects.create(first_name="Nyasha", last_name="Old", email="nyasha@home.test")
+    LearnerGuardian.objects.create(learner=learner, guardian=guardian, relationship="mother", is_primary=True)
+    return learner
+
+
+def test_a_class_audience_is_this_years_class(rudo, farai, last_year_of_grade4, grade4):
+    """
+    D-043, BR-MSG-009. "Grade 4 A guardians" reached the families of everyone
+    who was ever in Grade 4 A, and last year's pupils still saw its notices.
+    """
+    from types import SimpleNamespace
+
+    from apps.messaging.models import AudienceKind
+    from apps.messaging.services import announcement_service, audience_service
+
+    learners = audience_service.resolve(
+        [SimpleNamespace(kind=AudienceKind.CLASS_LEARNERS, class_section=grade4, role=None)]
+    )
+    guardians = audience_service.resolve(
+        [SimpleNamespace(kind=AudienceKind.CLASS_GUARDIANS, class_section=grade4, role=None)]
+    )
+    assert [p.name for p in learners] == ["Rudo Chikafu"]
+    assert [p.name for p in guardians] == ["Farai Chikafu"]
+
+    notice = announcement_service.post(
+        title="Grade 4 A trip",
+        body="<p>x</p>",
+        segments=[{"kind": AudienceKind.CLASS_LEARNERS, "class_section": grade4}],
+    )
+    assert announcement_service.may_read(rudo.user, notice)
+    assert not announcement_service.may_read(last_year_of_grade4.user, notice)
+
+
+def test_a_teacher_manages_only_their_own_notices(teacher_client, notice):
+    """
+    D-044, BR-MSG-010. A staff notice posted by the head reaches every
+    teacher, and each of them could rewrite it, take it down or read who had
+    opened it.
+    """
+    url = f"{BASE}/announcements/{notice.pk}/"
+    listed = {row["id"]: row for row in _rows(teacher_client.get(f"{BASE}/announcements/"))}
+    assert listed[notice.pk]["can_manage"] is False
+    assert teacher_client.patch(url, {"title": "Cancelled"}, format="json").status_code == 403
+    assert teacher_client.post(f"{url}withdraw/").status_code == 403
+    assert teacher_client.get(f"{url}readership/").status_code == 403
+    notice.refresh_from_db()
+    assert notice.title == "Staff briefing Monday"
+    assert notice.is_active is True
+
+
+def test_editing_a_notice_keeps_the_rules_of_posting(admin_client, notice):
+    """D-045, BR-MSG-010. An edit could blank the title or end a notice before it starts."""
+    url = f"{BASE}/announcements/{notice.pk}/"
+    blank = admin_client.patch(url, {"title": "  "}, format="json")
+    assert blank.status_code in (400, 409)
+    backwards = admin_client.patch(
+        url, {"publish_from": "2026-06-10", "publish_until": "2026-06-01"}, format="json"
+    )
+    assert backwards.status_code == 409
+    assert backwards.json()["error"]["code"] == "until_before_from"
+    assert admin_client.patch(url, {"title": "Staff briefing Tuesday"}, format="json").status_code == 200
+
+
+def test_a_campaign_is_delivered_by_one_worker_only(
+    monkeypatch, channels_on, farai, grade4_guardians
+):
+    """
+    D-046, BR-MSG-007. Two workers that both read the campaign as queued both
+    sent it: the status check and the switch to "sending" were separate steps.
+    """
+    from apps.messaging.models import Campaign, CampaignStatus
+
+    campaign = campaign_service.compose(
+        title="Fees reminder", body="<p>x</p>", segments=[grade4_guardians],
+        send_email=True, send_in_app=False,
+    )
+    campaign_service.queue(campaign=campaign)
+    stale = Campaign.objects.get(pk=campaign.pk)
+    # Another worker has already claimed it.
+    Campaign.objects.filter(pk=campaign.pk).update(status=CampaignStatus.SENDING)
+
+    real_filter = Campaign.objects.filter
+
+    class _Stale:
+        def first(self):
+            return stale
+
+    def filter_seeing_stale(*args, **kwargs):
+        return _Stale() if kwargs == {"pk": campaign.pk} else real_filter(*args, **kwargs)
+
+    monkeypatch.setattr(Campaign.objects, "filter", filter_seeing_stale)
+    result = campaign_service.deliver(campaign.pk)
+
+    assert result.get("error") == "not_queued"
+    assert mail.outbox == []
