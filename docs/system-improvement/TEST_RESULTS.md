@@ -24,6 +24,7 @@
 | After the staff fixes (2026-12-07) | 3033 | 9 | 0 | **No failures.** 4 new tests (BR-STF-006, BR-STF-007) |
 | After the messaging fixes (2026-12-07) | 3037 | 9 | 0 | **No failures.** 4 new tests (BR-MSG-007, BR-MSG-009, BR-MSG-010) |
 | After the homework fixes (2026-12-07) | 3042 | 9 | 0 | **No failures.** 5 new tests (BR-HW-005 to 008, D-051) |
+| After the academics fixes (2026-12-07) | 3046 | 9 | 0 | **No failures.** 4 new tests (BR-ACAD-002, 009, 011, 013) |
 
 ## Certificates app
 121 tests pass, including 43 new ones in `apps/certificates/tests/test_designs.py`:
@@ -85,6 +86,8 @@ Staff (D-039 to D-042): 4 new tests in `staff/tests/test_api.py`; all 4 failed o
 Messaging (D-043 to D-046): 4 new tests in `messaging/tests/test_api.py`; all 4 failed on the original code. No existing test changed. Run on the test settings; no message left the machine. Messaging app: all pass. Frontend: tsc, eslint and `npm test` (18/18) clean. Full backend suite: 3037 passed, 9 skipped, 0 failed.
 
 Homework (D-047 to D-051): 5 new tests in `homework/tests/test_api.py`; all 5 failed on the original code. No existing test changed. Migration `homework.0003` applied to the dev database; `makemigrations --check` clean. Homework app and the portal tests: all pass. Full backend suite: 3042 passed, 9 skipped, 0 failed.
+
+Academics (D-052 to D-055): 4 new tests in `academics/tests/test_api.py`; all 4 failed on the original code. One existing fixture changed: the dormitory tests' `year` (2026) is now `is_current=True`, as the medical, sport and transport fixtures already were. Two dormitory tests relied on "my classes" counting a year not flagged current; their assertions are unchanged. Academics, medical, dormitory, sport and transport apps: all pass. Full backend suite: 3046 passed, 9 skipped, 0 failed.
 
 ## Frontend
 - `node --test`: 9/9 pass.

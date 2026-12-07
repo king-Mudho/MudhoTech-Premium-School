@@ -1,3 +1,4 @@
+from django.db import transaction
 from django.db.models import Count, Prefetch
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import status, viewsets
@@ -94,21 +95,23 @@ class ClassLevelViewSet(AuditedViewSet):
         serializer = self.get_serializer(instance, data=request.data, partial=partial)
         serializer.is_valid(raise_exception=True)
         section_ids = serializer.validated_data.pop("section_ids", None)
-        serializer.save(updated_by=request.user)
 
-        if section_ids is not None:
-            try:
-                structure_service.set_class_level_sections(
-                    class_level=instance, section_ids=section_ids, user=request.user
-                )
-            except structure_service.AcademicStructureError as exc:
-                return build_error(
-                    exc.code,
-                    exc.message,
-                    status_code=status.HTTP_409_CONFLICT
-                    if exc.code == "class_section_in_use"
-                    else status.HTTP_400_BAD_REQUEST,
-                )
+        # One change: a refused section change leaves the name as it was too.
+        try:
+            with transaction.atomic():
+                serializer.save(updated_by=request.user)
+                if section_ids is not None:
+                    structure_service.set_class_level_sections(
+                        class_level=instance, section_ids=section_ids, user=request.user
+                    )
+        except structure_service.AcademicStructureError as exc:
+            return build_error(
+                exc.code,
+                exc.message,
+                status_code=status.HTTP_409_CONFLICT
+                if exc.code == "class_section_in_use"
+                else status.HTTP_400_BAD_REQUEST,
+            )
 
         instance.refresh_from_db()
         return Response(self.get_serializer(instance).data)
@@ -174,6 +177,39 @@ class SubjectAllocationViewSet(AuditedViewSet):
     permission_module = "academics.subject_allocation"
     filterset_fields = ("academic_year", "class_section", "subject", "teacher", "is_active")
     search_fields = ("subject__name", "teacher__first_name", "teacher__last_name")
+
+    def update(self, request, *args, **kwargs):
+        """
+        BR-ACAD-013/014. Moving an allocation to another teacher, class or year
+        moves its timetable slots with it, so each is checked again.
+        """
+        instance = self.get_object()
+        serializer = self.get_serializer(
+            instance, data=request.data, partial=kwargs.pop("partial", False)
+        )
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        moved = SubjectAllocation(
+            pk=instance.pk,
+            academic_year=data.get("academic_year", instance.academic_year),
+            class_section=data.get("class_section", instance.class_section),
+            subject=data.get("subject", instance.subject),
+            teacher=data.get("teacher", instance.teacher),
+        )
+        for slot in instance.timetable_slots.all():
+            try:
+                timetable_service.assert_no_clash(
+                    allocation=moved,
+                    day_of_week=slot.day_of_week,
+                    start_time=slot.start_time,
+                    end_time=slot.end_time,
+                    room=slot.room,
+                    exclude_pk=slot.pk,
+                )
+            except timetable_service.TimetableClash as exc:
+                return build_error(exc.kind, exc.message, status_code=status.HTTP_409_CONFLICT)
+        self.perform_update(serializer)
+        return Response(serializer.data)
 
     def destroy(self, request, *args, **kwargs):
         allocation = self.get_object()

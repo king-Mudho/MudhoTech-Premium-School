@@ -53,3 +53,7 @@
 | D-049 | 2026-12-07 | homework | An edit could move homework to a subject the class is not taught, or move marked and submitted homework to another class or year, away from the learners who did it | FIXED (BR-HW-006 strengthened) |
 | D-050 | 2026-12-07 | homework | A withdrawn learner, left off the marking sheet, could still be marked | FIXED (BR-HW-005 strengthened) |
 | D-051 | 2026-12-07 | homework | The homework report failed with a server error on a malformed date | FIXED |
+| D-052 | 2026-12-07 | academics | Removing a class-section in use was checked only against allocations and class teachers: with learners, exams or homework it failed with a server error, and its downloads were silently deleted | FIXED (BR-ACAD-011 strengthened) |
+| D-053 | 2026-12-07 | academics | A refused class level edit still saved the new name and order | FIXED (BR-ACAD-002 strengthened) |
+| D-054 | 2026-12-07 | academics | Editing an allocation's teacher skipped the timetable clash checks, so a teacher could be double-booked | FIXED (BR-ACAD-013 strengthened) |
+| D-055 | 2026-12-07 | academics | "My classes" included classes taught in earlier years (academics list, and the medical, dormitory, sport and transport "mine" filters) | FIXED (BR-ACAD-009 strengthened) |

@@ -67,6 +67,12 @@ Read: `examinations/services/marks_service.py`, and where `report_card_service.p
 - Defects found and fixed: D-030 (tied positions), D-031 (no grade between whole-number bands). Rules BR-EXM-011 and BR-EXM-012.
 - Noted, not changed: marks can still be corrected after an exam is published (published report cards keep their frozen values, and a correction reaches them only when republished); the settings screen accepts band edges with gaps.
 
+## Academics: audit of classes, allocations and the timetable (2026-12-07)
+Read: `academics/services/structure_service.py`, `timetable_service.py`, `views.py`, `serializers.py`, and the "mine" filters that call `own_class_sections`.
+- Sound: class levels are created with their sections atomically; names and subject codes are unique; allocations and class teachers are per year; timetable slots check start before end and teacher, class and room clashes on create.
+- Defects found and fixed: D-052 to D-055. BR-ACAD-002, 009, 011 and 013 strengthened. No migration.
+- Noted, not changed: removing a class level still removes its unused sections (BR-ACAD-003, preserved from legacy).
+
 ## Homework: audit of setting, marking and submissions (2026-12-07)
 Read: `homework/services/homework_service.py`, `views.py`, `submission_views.py`, `storage.py`, `serializers.py`, the seed grants.
 - Sound: the subject must be allocated to the class when homework is set; due dates cannot precede assigned dates (also a database constraint); one evaluation per learner; the sheet and evaluations are scoped to the homework's own year; submissions are one per learner, stored outside public media, downloadable only by the learner or a reviewer, and uploads are type and size checked.

@@ -78,6 +78,14 @@ Rules are also documented where they are enforced, in
 | BR-EXM-011 | Learners on the same percentage share a class position, and the next position skips (1, 1, 3). | `marks_service.class_results` | `test_learners_with_the_same_percentage_share_a_position` |
 | BR-EXM-012 | A percentage between whole-number bands gets the band it has reached (79.5 with B 70-79 and A 80-100 is a B). A gap of a whole mark or more is a mistake in the scale and gives no grade. | `marks_service.grade_for` | `test_a_percentage_between_whole_number_bands_gets_the_band_reached`, `test_a_real_gap_in_the_scale_still_gives_no_grade` |
 
+## Academics rules added by the audit
+| ID | Rule | Code | Tests |
+|---|---|---|---|
+| BR-ACAD-011 (strengthened) | A class-section that anything points at (enrolments, exams, homework, attendance, downloads and every other record, not only allocations and class teachers) cannot be removed, directly or by narrowing a class level's sections. The refusal is a 409 naming what holds it. | `structure_service._assert_class_section_unused`; `ClassLevelViewSet.update` | `test_a_class_with_learners_cannot_be_removed` |
+| BR-ACAD-002 (strengthened) | A class level edit is all or nothing: if its sections cannot be changed, its name and order are not changed either. | `ClassLevelViewSet.update`; `delete_class_level` | `test_a_refused_class_level_edit_changes_nothing` |
+| BR-ACAD-013 (strengthened) | Changing an allocation's teacher, class or subject keeps the timetable rules: it is refused if its lessons would put a teacher in two places at once. | `SubjectAllocationViewSet.update` | `test_reassigning_an_allocation_cannot_double_book_a_teacher` |
+| BR-ACAD-009 (strengthened) | "My classes" means this year's classes, unless a year is named. This applies wherever "mine" is used (academics, medical, dormitory, sport, transport). | `structure_service.own_class_sections` | `test_my_classes_are_this_years_classes` |
+
 ## Homework rules added by the audit
 | ID | Rule | Code | Tests |
 |---|---|---|---|
