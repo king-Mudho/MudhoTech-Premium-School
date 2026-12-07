@@ -78,6 +78,12 @@ Rules are also documented where they are enforced, in
 | BR-EXM-011 | Learners on the same percentage share a class position, and the next position skips (1, 1, 3). | `marks_service.class_results` | `test_learners_with_the_same_percentage_share_a_position` |
 | BR-EXM-012 | A percentage between whole-number bands gets the band it has reached (79.5 with B 70-79 and A 80-100 is a B). A gap of a whole mark or more is a mistake in the scale and gives no grade. | `marks_service.grade_for` | `test_a_percentage_between_whole_number_bands_gets_the_band_reached`, `test_a_real_gap_in_the_scale_still_gives_no_grade` |
 
+## Staff rules added by the audit
+| ID | Rule | Code | Tests |
+|---|---|---|---|
+| BR-STF-007 | Giving a staff member roles, on the staff screen or while onboarding, needs `change` on account administration (`administration.user`) and is recorded in the audit log; the staff grant alone does not allow it. | `StaffViewSet.set_roles`, `create`; `staff_service.may_grant_roles` | `test_hr_cannot_hand_out_roles` |
+| BR-STF-006 (strengthened) | Removing a staff record also marks them left and closes their login; only set-active changes whether someone is serving, it reads "false" as false, refuses a malformed or pre-joining leaving date, is audited, and nobody switches off their own login. | `staff_service.set_staff_active`, `remove_staff`; `SetActiveSerializer` | `test_deleting_a_staff_member_closes_their_login`, `test_an_edit_cannot_switch_a_staff_member_off`, `test_set_active_reads_its_input_and_is_audited` |
+
 ## Discipline rules added by the audit
 | ID | Rule | Code | Tests |
 |---|---|---|---|

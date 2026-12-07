@@ -21,6 +21,7 @@
 | After the examinations fixes (2026-12-07) | 3021 | 9 | 0 | **No failures.** 3 new tests (BR-EXM-011, BR-EXM-012) |
 | After the attendance fixes (2026-12-07) | 3025 | 9 | 0 | **No failures.** 4 new tests (BR-ATT-008, BR-ATT-003, BR-ATT-005) |
 | After the discipline fixes (2026-12-07) | 3029 | 9 | 0 | **No failures.** 4 new tests (BR-DIS-005, BR-DIS-007, BR-DIS-008) |
+| After the staff fixes (2026-12-07) | 3033 | 9 | 0 | **No failures.** 4 new tests (BR-STF-006, BR-STF-007) |
 
 ## Certificates app
 121 tests pass, including 43 new ones in `apps/certificates/tests/test_designs.py`:
@@ -76,6 +77,8 @@ Examinations (D-030, D-031): 3 new tests in `test_marks.py`; the tie and the who
 Attendance (D-032 to D-034): 4 new tests in `attendance/tests/test_api.py`; the other-class, withdrawn-learner and holiday tests failed on the original code, and the subject-teacher test passes on both, as a guard. `test_teacher_can_take_a_register` now makes the teacher the class teacher first (its assertion is unchanged). Migration `attendance.0002` applied to the dev database; `makemigrations --check` clean. Attendance app: all pass. Full backend suite: 3025 passed, 9 skipped, 0 failed.
 
 Discipline (D-035 to D-038): 4 new tests in `discipline/tests/test_api.py`; all 4 failed on the original code. No existing test changed. Discipline app: all pass. Full backend suite: 3029 passed, 9 skipped, 0 failed.
+
+Staff (D-039 to D-042): 4 new tests in `staff/tests/test_api.py`; all 4 failed on the original code. No existing test changed. Staff app: all pass. Frontend: tsc, eslint and `npm test` (18/18) clean. Full backend suite: 3033 passed, 9 skipped, 0 failed.
 
 ## Frontend
 - `node --test`: 9/9 pass.

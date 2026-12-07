@@ -137,8 +137,15 @@ Last updated: 2026-12-03. Branch `feat/school-pulse-shell-portal`. Tranche 1 is 
 - Full backend suite: 3025 passed, 9 skipped, 0 failed. Frontend: tsc, eslint and `npm test` (18/18) clean.
 - Next in T-AUD-01: the remaining 22 apps.
 
-## Discipline audit, 2026-12-07, not yet committed
+## Discipline audit, 2026-12-07, committed 8454aa6 and pushed
 - D-035 to D-038 fixed: closed incidents cannot be edited and edits keep the logging rules (BR-DIS-007); no future-dated actions, resolutions or guardian notices (BR-DIS-008); "my classes" matches the class in the incident's own year (BR-DIS-005).
 - B-13 raised: teachers see every incident and any learner's behaviour record; a decision is needed.
 - Full backend suite: 3029 passed, 9 skipped, 0 failed.
 - Next in T-AUD-01: the remaining 21 apps.
+
+## Staff audit, 2026-12-07, not yet committed
+- D-039 to D-042 fixed: roles need account administration and are audited (BR-STF-007); deleting staff closes the login; "serving" changes only through set-active, which now reads its input properly, refuses self-lockout and is audited (BR-STF-006).
+- Frontend: the role pickers on the staff page and in onboarding show only to account administrators.
+- B-14 raised: librarians and nurses can read staff personal details and documents.
+- Full backend suite: 3033 passed, 9 skipped, 0 failed. Frontend: tsc, eslint and `npm test` (18/18) clean.
+- Next in T-AUD-01: the remaining 20 apps.

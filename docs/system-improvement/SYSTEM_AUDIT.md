@@ -67,6 +67,12 @@ Read: `examinations/services/marks_service.py`, and where `report_card_service.p
 - Defects found and fixed: D-030 (tied positions), D-031 (no grade between whole-number bands). Rules BR-EXM-011 and BR-EXM-012.
 - Noted, not changed: marks can still be corrected after an exam is published (published report cards keep their frozen values, and a correction reaches them only when republished); the settings screen accepts band edges with gaps.
 
+## Staff: audit of onboarding, roles and leaving (2026-12-07)
+Read: `staff/services/staff_service.py`, `views.py`, `serializers.py`, the seed grants, the staff screens.
+- Sound: employee IDs are unique and allocated; onboarding creates the login and profile together with a random password that must be changed; departments and designations in use cannot be deleted; staff are soft-deleted.
+- Defects found and fixed: D-039 (HR could grant any role, Super Admin included), D-040 (deleting staff left the login on), D-041 (editing "serving" bypassed the login), D-042 (set-active misread "false", crashed on bad dates, allowed self-lockout, was not audited). Rule BR-STF-007; BR-STF-006 strengthened. The staff screens now show the role picker only to account administrators.
+- Decision needed, not changed: the Librarian and School Nurse roles hold read access to staff profiles (an existing test says the librarian needs it to look up borrowers), and that read covers each person's date of birth, marital status, home addresses, emergency contact and uploaded documents. Listed as B-14.
+
 ## Discipline: audit of incidents, actions and reports (2026-12-07)
 Read: `discipline/services/discipline_service.py`, `views.py`, `serializers.py`, the seed grants.
 - Sound: severity defaults from the type; serious and critical incidents need an outcome to close; closing and withdrawing need `approve` (teachers hold view and add only); actions accumulate; withdrawn reports keep the row and the reason; incident types in use cannot be deleted.

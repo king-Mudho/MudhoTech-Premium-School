@@ -28,6 +28,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { useAuth } from "@/providers/auth-provider";
 import { api } from "@/services/client";
 import { ApiError } from "@/services/client";
 import { staffService } from "@/services/staff";
@@ -49,6 +50,9 @@ export function OnboardStaffDialog() {
   const [department, setDepartment] = useState<string>("none");
   const [designation, setDesignation] = useState<string>("none");
   const [roleCodes, setRoleCodes] = useState<string[]>([]);
+  // BR-STF-007: only an account administrator may give roles while onboarding.
+  const { can } = useAuth();
+  const canGrantRoles = can("administration.user", "change");
 
   const departments = useQuery({
     queryKey: ["staff", "departments"],
@@ -60,7 +64,11 @@ export function OnboardStaffDialog() {
   });
   const roles = useQuery({
     queryKey: ["auth", "roles"],
-    queryFn: () => api.get<Paginated<RoleSummary>>("/auth/roles/", { params: { page_size: 100 } }),
+    queryFn: () =>
+      api.get<Paginated<RoleSummary>>("/auth/roles/", {
+        params: { page_size: 100 },
+      }),
+    enabled: canGrantRoles,
   });
 
   const form = useForm<FormValues>({
@@ -76,7 +84,7 @@ export function OnboardStaffDialog() {
         employee_id: values.employee_id || undefined,
         department: department === "none" ? null : Number(department),
         designation: designation === "none" ? null : Number(designation),
-        role_codes: roleCodes,
+        role_codes: canGrantRoles ? roleCodes : [],
       }),
     onSuccess: (staff) => {
       toast.success(`${staff.full_name} onboarded as ${staff.employee_id}.`);
@@ -92,7 +100,9 @@ export function OnboardStaffDialog() {
         if (error.isValidation && error.details) {
           for (const [field, messages] of Object.entries(error.details)) {
             if (field in form.getValues()) {
-              form.setError(field as keyof FormValues, { message: messages[0] });
+              form.setError(field as keyof FormValues, {
+                message: messages[0],
+              });
             } else {
               toast.error(messages[0]);
             }
@@ -108,7 +118,9 @@ export function OnboardStaffDialog() {
   });
 
   function toggleRole(code: string, checked: boolean) {
-    setRoleCodes((prev) => (checked ? [...prev, code] : prev.filter((c) => c !== code)));
+    setRoleCodes((prev) =>
+      checked ? [...prev, code] : prev.filter((c) => c !== code),
+    );
   }
 
   return (
@@ -123,8 +135,8 @@ export function OnboardStaffDialog() {
           <DialogHeader>
             <DialogTitle>Onboard a staff member</DialogTitle>
             <DialogDescription>
-              Creates their profile and a portal login. Leave the employee ID blank
-              to allocate the next one.
+              Creates their profile and a portal login. Leave the employee ID
+              blank to allocate the next one.
             </DialogDescription>
           </DialogHeader>
 
@@ -161,7 +173,11 @@ export function OnboardStaffDialog() {
 
             <div className="space-y-2">
               <Label htmlFor="s-empid">Employee ID (optional)</Label>
-              <Input id="s-empid" placeholder="Auto" {...form.register("employee_id")} />
+              <Input
+                id="s-empid"
+                placeholder="Auto"
+                {...form.register("employee_id")}
+              />
             </div>
 
             <div className="space-y-2">
@@ -198,26 +214,35 @@ export function OnboardStaffDialog() {
               </Select>
             </div>
 
-            <div className="space-y-2 sm:col-span-2">
-              <Label>Roles</Label>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                {roles.data?.results.map((role) => (
-                  <label
-                    key={role.id}
-                    className="flex items-center gap-2 rounded-md border p-2 text-sm"
-                  >
-                    <Checkbox
-                      checked={roleCodes.includes(role.code)}
-                      onCheckedChange={(c) => toggleRole(role.code, c === true)}
-                    />
-                    {role.name}
-                  </label>
-                ))}
+            {canGrantRoles ? (
+              <div className="space-y-2 sm:col-span-2">
+                <Label>Roles</Label>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  {roles.data?.results.map((role) => (
+                    <label
+                      key={role.id}
+                      className="flex items-center gap-2 rounded-md border p-2 text-sm"
+                    >
+                      <Checkbox
+                        checked={roleCodes.includes(role.code)}
+                        onCheckedChange={(c) =>
+                          toggleRole(role.code, c === true)
+                        }
+                      />
+                      {role.name}
+                    </label>
+                  ))}
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  A staff member may hold several roles — all of them apply.
+                </p>
               </div>
-              <p className="text-xs text-muted-foreground">
-                A staff member may hold several roles — all of them apply.
+            ) : (
+              <p className="text-xs text-muted-foreground sm:col-span-2">
+                Roles are given by an account administrator once the staff
+                member is onboarded.
               </p>
-            </div>
+            )}
           </div>
 
           <DialogFooter>

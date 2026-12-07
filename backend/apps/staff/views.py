@@ -4,12 +4,16 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.accounts.models import AuditAction
+from apps.accounts.services import audit_service, user_admin_service
+from apps.accounts.services.user_admin_service import UserAdminError
 from apps.core.exceptions import build_error
 from apps.core.permissions import HasModulePermission
 
 from .models import Department, Designation, StaffDocument, StaffProfile
 from .serializers import (
     AssignRolesSerializer,
+    SetActiveSerializer,
     DepartmentSerializer,
     DesignationSerializer,
     StaffCreateSerializer,
@@ -78,6 +82,9 @@ class StaffViewSet(AuditedViewSet):
     )
     filterset_fields = ("is_active", "department", "designation", "contract_type")
     ordering_fields = ("employee_id", "joined_on", "user__last_name")
+    # BR-STF-007: roles are account administration, not part of the staff grant.
+    permission_module_map = {"set_roles": "administration.user"}
+    permission_action_map = {"set_roles": "change", "set_active": "change"}
 
     def get_serializer_class(self):
         if self.action == "create":
@@ -90,6 +97,13 @@ class StaffViewSet(AuditedViewSet):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = dict(serializer.validated_data)
+        if data.get("role_codes") and not staff_service.may_grant_roles(request.user):
+            return build_error(
+                "roles_need_account_admin",
+                "Only an account administrator can give a staff member roles. "
+                "Onboard them without roles and ask one to.",
+                status_code=status.HTTP_403_FORBIDDEN,
+            )
 
         try:
             staff = staff_service.onboard_staff(
@@ -105,6 +119,17 @@ class StaffViewSet(AuditedViewSet):
         except staff_service.StaffError as exc:
             return build_error(exc.code, exc.message, status_code=status.HTTP_409_CONFLICT)
 
+        if staff.user.roles.exists():
+            audit_service.record(
+                action=AuditAction.ROLES_CHANGED,
+                actor=request.user,
+                target=staff.user,
+                summary=(
+                    f"Onboarded {staff.employee_id} with "
+                    f"{', '.join(sorted(r.name for r in staff.user.roles.all()))}."
+                ),
+                request=request,
+            )
         return Response(
             StaffDetailSerializer(staff).data, status=status.HTTP_201_CREATED
         )
@@ -112,19 +137,28 @@ class StaffViewSet(AuditedViewSet):
     def destroy(self, request, *args, **kwargs):
         """Staff are marked as left, never destroyed — payroll and allocations reference them."""
         staff = self.get_object()
-        staff.delete(deleted_by=request.user)
+        try:
+            staff_service.remove_staff(staff=staff, user=request.user, request=request)
+        except staff_service.StaffError as exc:
+            return build_error(exc.code, exc.message, status_code=status.HTTP_409_CONFLICT)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
-    @extend_schema(summary="Activate or deactivate a staff member", request=None)
+    @extend_schema(summary="Activate or deactivate a staff member", request=SetActiveSerializer)
     @action(detail=True, methods=["post"], url_path="set-active")
     def set_active(self, request, pk=None):
         staff = self.get_object()
-        staff_service.set_staff_active(
-            staff=staff,
-            is_active=bool(request.data.get("is_active", True)),
-            left_on=request.data.get("left_on") or None,
-            user=request.user,
-        )
+        serializer = SetActiveSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            staff_service.set_staff_active(
+                staff=staff,
+                is_active=serializer.validated_data["is_active"],
+                left_on=serializer.validated_data.get("left_on"),
+                user=request.user,
+                request=request,
+            )
+        except staff_service.StaffError as exc:
+            return build_error(exc.code, exc.message, status_code=status.HTTP_409_CONFLICT)
         return Response(StaffDetailSerializer(staff).data)
 
     @extend_schema(
@@ -138,12 +172,18 @@ class StaffViewSet(AuditedViewSet):
         serializer = AssignRolesSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         try:
-            staff_service.assign_roles(
-                user_account=staff.user,
-                role_codes=serializer.validated_data["role_codes"],
+            # Through account administration, so the change is audited and an
+            # administrator cannot remove their own access (BR-STF-007).
+            user_admin_service.set_roles(
+                user=staff.user,
+                roles=staff_service.roles_for(serializer.validated_data["role_codes"]),
+                actor=request.user,
+                request=request,
             )
         except staff_service.StaffError as exc:
             return build_error(exc.code, exc.message)
+        except UserAdminError as exc:
+            return build_error(exc.code, exc.message, status_code=status.HTTP_409_CONFLICT)
         staff.refresh_from_db()
         return Response(StaffDetailSerializer(staff).data)
 

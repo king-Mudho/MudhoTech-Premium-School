@@ -40,3 +40,7 @@
 | D-036 | 2026-12-07 | discipline | Editing an open incident skipped the checks made when it was logged: it could be dated in the future or after its own actions, or moved to a retired incident type | FIXED (BR-DIS-007) |
 | D-037 | 2026-12-07 | discipline | Actions, resolutions and guardian notices could be dated in the future, though the incident itself could not | FIXED (BR-DIS-008) |
 | D-038 | 2026-12-07 | discipline | "My classes" matched the class-section in any year, so a teacher who had Grade 4 A last year saw this year's Grade 4 A incidents as their own | FIXED (BR-DIS-005 strengthened) |
+| D-039 | 2026-12-07 | staff | Anyone with the staff grant (the HR Officer role) could give any staff member any role, Super Admin included, on the staff screen or while onboarding, with no account-administration right and no audit record; an HR officer could make themselves Super Admin | FIXED (BR-STF-007) |
+| D-040 | 2026-12-07 | staff | Deleting a staff record left their login working | FIXED (BR-STF-006 strengthened) |
+| D-041 | 2026-12-07 | staff | Editing a staff record could set "serving" off without closing the login, or back on while the login stayed closed | FIXED (BR-STF-006 strengthened) |
+| D-042 | 2026-12-07 | staff | Set-active read the text "false" as true, a malformed leaving date caused a server error, an administrator could switch off their own login, and nothing recorded who switched a login off | FIXED (BR-STF-006 strengthened) |
