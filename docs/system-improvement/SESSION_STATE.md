@@ -150,8 +150,14 @@ Last updated: 2026-12-03. Branch `feat/school-pulse-shell-portal`. Tranche 1 is 
 - Full backend suite: 3033 passed, 9 skipped, 0 failed. Frontend: tsc, eslint and `npm test` (18/18) clean.
 - Next in T-AUD-01: the remaining 20 apps.
 
-## Messaging audit, 2026-12-07, not yet committed
+## Messaging audit, 2026-12-07, committed 294f549 and pushed
 - D-043 to D-046 fixed: class audiences mean this year's class (BR-MSG-009); only the poster or the board's manager edits, takes down or reads the readership of a notice, and edits keep the posting rules (BR-MSG-010); a queued campaign is claimed by one worker (BR-MSG-007).
 - Frontend: the notice board shows Readership and Take down only where `can_manage` is true.
 - Full backend suite: 3037 passed, 9 skipped, 0 failed. Frontend: tsc, eslint and `npm test` (18/18) clean.
 - Next in T-AUD-01: the remaining 19 apps.
+
+## Homework audit, 2026-12-07, not yet committed
+- D-047 to D-051 fixed: setting, editing, deleting, marking and reviewing homework follow one rule (allocated teacher, or `approve` on homework evaluation; BR-HW-007/008); edits keep the allocation rule and marked work keeps its class (BR-HW-006); withdrawn learners are not marked; the report rejects malformed dates.
+- Migration `homework.0003` (homework evaluation supports `approve`; roles with full rights gain it) applied to the dev database; `makemigrations --check` clean.
+- Full backend suite: 3042 passed, 9 skipped, 0 failed.
+- Next in T-AUD-01: the remaining 18 apps.

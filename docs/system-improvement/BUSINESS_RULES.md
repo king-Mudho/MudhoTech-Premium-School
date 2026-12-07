@@ -78,6 +78,14 @@ Rules are also documented where they are enforced, in
 | BR-EXM-011 | Learners on the same percentage share a class position, and the next position skips (1, 1, 3). | `marks_service.class_results` | `test_learners_with_the_same_percentage_share_a_position` |
 | BR-EXM-012 | A percentage between whole-number bands gets the band it has reached (79.5 with B 70-79 and A 80-100 is a B). A gap of a whole mark or more is a mistake in the scale and gives no grade. | `marks_service.grade_for` | `test_a_percentage_between_whole_number_bands_gets_the_band_reached`, `test_a_real_gap_in_the_scale_still_gives_no_grade` |
 
+## Homework rules added by the audit
+| ID | Rule | Code | Tests |
+|---|---|---|---|
+| BR-HW-007 | A teacher sets, edits, deletes and marks homework only for a class and subject they are allocated that year. `approve` on homework evaluation covers any class; roles with full rights on it hold it (migration `homework.0003`). | `homework_service.may_manage`; `HomeworkViewSet` | `test_a_teacher_sets_and_marks_only_their_own_classes`, `test_teacher_can_assign_and_evaluate` |
+| BR-HW-008 | Reviewing submissions follows BR-HW-007, so an administrator can review any class's. | `submission_views._teacher_can_review` | `test_an_administrator_can_review_submissions`, `test_homework_submission_and_teacher_review_are_scoped` |
+| BR-HW-006 (strengthened) | An edit that moves homework must land on an allocated subject, and marked or submitted homework cannot move to another class or year. | `homework_service.check_edit` | `test_marked_homework_cannot_move_class` |
+| BR-HW-005 (strengthened) | A withdrawn learner is not marked, as they are not on the sheet. | `record_evaluations` | `test_a_withdrawn_learner_is_not_marked` |
+
 ## Messaging rules added by the audit
 | ID | Rule | Code | Tests |
 |---|---|---|---|

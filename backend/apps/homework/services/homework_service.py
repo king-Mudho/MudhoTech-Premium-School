@@ -5,7 +5,11 @@ BR-HW-001  Homework belongs to one academic year.
 BR-HW-002  Due date cannot precede the assigned date.
 BR-HW-003  One evaluation per learner per homework; re-evaluating corrects it.
 BR-HW-005  Only learners enrolled in that class-section can be evaluated.
-BR-HW-006  The subject must actually be allocated to that class-section that year.
+BR-HW-006  The subject must actually be allocated to that class-section that year,
+           including after an edit; marked or submitted homework keeps its class.
+BR-HW-007  A teacher sets, edits and marks homework only for a class and subject
+           they are allocated; `approve` on homework evaluation covers any class.
+BR-HW-008  Reviewing submissions follows the same rule.
 """
 
 from django.db import transaction
@@ -20,6 +24,55 @@ class HomeworkError(Exception):
         self.code = code
         self.message = message
         super().__init__(message)
+
+
+def may_manage(user, *, academic_year, class_section, subject) -> bool:
+    """
+    BR-HW-007/008. Whether this user may set, edit, mark or review homework
+    for this class and subject in this year.
+    """
+    if user.is_superuser or user.has_module_action("homework.evaluation", "approve"):
+        return True
+    return SubjectAllocation.objects.filter(
+        teacher=user,
+        academic_year=academic_year,
+        class_section=class_section,
+        subject=subject,
+        is_active=True,
+    ).exists()
+
+
+def check_edit(*, homework, changes):
+    """
+    BR-HW-006. An edit that moves homework to another year, class or subject
+    must land on an allocated subject, and cannot move work already marked or
+    submitted away from the learners who did it.
+    """
+    year = changes.get("academic_year", homework.academic_year)
+    class_section = changes.get("class_section", homework.class_section)
+    subject = changes.get("subject", homework.subject)
+    moved = (
+        year.pk != homework.academic_year_id
+        or class_section.pk != homework.class_section_id
+        or subject.pk != homework.subject_id
+    )
+    if not moved:
+        return
+    if not SubjectAllocation.objects.filter(
+        academic_year=year, class_section=class_section, subject=subject
+    ).exists():
+        raise HomeworkError(
+            "subject_not_allocated",
+            f"{subject.name} is not allocated to {class_section} for {year.name}.",
+        )
+    if (year.pk != homework.academic_year_id or class_section.pk != homework.class_section_id) and (
+        homework.evaluations.exists() or homework.submissions.exists()
+    ):
+        raise HomeworkError(
+            "homework_has_work",
+            "This homework has been marked or submitted, so it cannot move to "
+            "another class or year. Set new homework instead.",
+        )
 
 
 @transaction.atomic
@@ -116,6 +169,8 @@ def record_evaluations(*, homework, entries, evaluated_by=None, user=None):
             academic_year=homework.academic_year,
             class_section=homework.class_section,
             is_active=True,
+            # BR-HW-005: as on the sheet, a withdrawn learner is not marked.
+            learner__is_active=True,
         ).values_list("id", flat=True)
     )
 

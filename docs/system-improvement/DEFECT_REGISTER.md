@@ -48,3 +48,8 @@
 | D-044 | 2026-12-07 | messaging | A teacher could edit, take down, or see the readership of any notice posted to them, such as the head's all-staff notice, not only their own | FIXED (BR-MSG-010) |
 | D-045 | 2026-12-07 | messaging | Editing a notice skipped the posting rules, so it could be set to come down before it went up | FIXED (BR-MSG-010) |
 | D-046 | 2026-12-07 | messaging | Two workers that picked up the same queued campaign could both send it, because the status check and the switch to "sending" were separate steps | FIXED (BR-MSG-007 strengthened) |
+| D-047 | 2026-12-07 | homework | Only a superuser could review another class's submissions: the rule needed `approve` on homework evaluation, which the module did not support, so administrators were refused | FIXED (BR-HW-008; migration `homework.0003`) |
+| D-048 | 2026-12-07 | homework | Reviewing submissions was limited to the subject's teacher, but any teacher could set, edit, delete or mark homework for any class and subject | FIXED (BR-HW-007) |
+| D-049 | 2026-12-07 | homework | An edit could move homework to a subject the class is not taught, or move marked and submitted homework to another class or year, away from the learners who did it | FIXED (BR-HW-006 strengthened) |
+| D-050 | 2026-12-07 | homework | A withdrawn learner, left off the marking sheet, could still be marked | FIXED (BR-HW-005 strengthened) |
+| D-051 | 2026-12-07 | homework | The homework report failed with a server error on a malformed date | FIXED |

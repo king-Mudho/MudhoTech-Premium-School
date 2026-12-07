@@ -67,6 +67,13 @@ Read: `examinations/services/marks_service.py`, and where `report_card_service.p
 - Defects found and fixed: D-030 (tied positions), D-031 (no grade between whole-number bands). Rules BR-EXM-011 and BR-EXM-012.
 - Noted, not changed: marks can still be corrected after an exam is published (published report cards keep their frozen values, and a correction reaches them only when republished); the settings screen accepts band edges with gaps.
 
+## Homework: audit of setting, marking and submissions (2026-12-07)
+Read: `homework/services/homework_service.py`, `views.py`, `submission_views.py`, `storage.py`, `serializers.py`, the seed grants.
+- Sound: the subject must be allocated to the class when homework is set; due dates cannot precede assigned dates (also a database constraint); one evaluation per learner; the sheet and evaluations are scoped to the homework's own year; submissions are one per learner, stored outside public media, downloadable only by the learner or a reviewer, and uploads are type and size checked.
+- Defects found and fixed: D-047 to D-051. Rules BR-HW-007 and BR-HW-008; BR-HW-005 and BR-HW-006 strengthened. Migration `homework.0003` gives `approve` on homework evaluation to roles with full rights on it.
+- Policy point for the school: a cover teacher needs an allocation for the class and subject, or `approve` on homework evaluation, to set or mark its homework.
+- Noted, not changed: the evaluation sheet and evaluation list (view grant) still show any class to any teacher; marks can be changed after the due date.
+
 ## Messaging: audit of notices, campaigns and delivery (2026-12-07)
 Read: `messaging/services/` (audience, announcement, campaign, gateways), `views.py`, `serializers.py`, `tasks.py`, the notice board screen. Tests ran on the test settings only; no message left the machine.
 - Sound: sending needs `approve`; a draft is locked once queued; recipients are deduplicated by person and by address; every recipient's outcome is recorded; gateway errors are caught per recipient; the inbox and read marks are the user's own; channel settings hold no credentials.

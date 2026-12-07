@@ -81,7 +81,8 @@ CATALOGUE = {
     ]),
     "homework": ("Homework", 70, [
         ("homework.assignment", "Homework", False),
-        ("homework.evaluation", "Homework Evaluation", False),
+        # BR-HW-007/008: approve = setting, marking and reviewing any class's homework.
+        ("homework.evaluation", "Homework Evaluation", True),
     ]),
     "billing": ("Billing", 80, [
         ("billing.fee_structure", "Fee Structure", False),
