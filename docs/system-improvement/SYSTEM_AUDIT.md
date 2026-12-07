@@ -67,6 +67,12 @@ Read: `examinations/services/marks_service.py`, and where `report_card_service.p
 - Defects found and fixed: D-030 (tied positions), D-031 (no grade between whole-number bands). Rules BR-EXM-011 and BR-EXM-012.
 - Noted, not changed: marks can still be corrected after an exam is published (published report cards keep their frozen values, and a correction reaches them only when republished); the settings screen accepts band edges with gaps.
 
+## Discipline: audit of incidents, actions and reports (2026-12-07)
+Read: `discipline/services/discipline_service.py`, `views.py`, `serializers.py`, the seed grants.
+- Sound: severity defaults from the type; serious and critical incidents need an outcome to close; closing and withdrawing need `approve` (teachers hold view and add only); actions accumulate; withdrawn reports keep the row and the reason; incident types in use cannot be deleted.
+- Defects found and fixed: D-035 (closed incidents could be edited), D-036 (edits skipped the logging checks), D-037 (future-dated actions, resolutions and guardian notices), D-038 ("my classes" ignored the year). Rules BR-DIS-007 and BR-DIS-008; BR-DIS-005 strengthened.
+- Decision needed, not changed: a teacher (view on incidents, view on discipline reports) sees every incident in the school, can open any learner's full behaviour record, and can log an incident for any learner; "my classes" is a filter they choose, not a limit. An existing test (`test_a_teacher_sees_only_their_own_classes`) asserts the whole-school view, so changing it would change a requirement the school set. Listed as B-13.
+
 ## Attendance: audit of registers, holidays and the class report (2026-12-07)
 Read: `attendance/services/attendance_service.py`, `views.py`, the register and report screens.
 - Sound: one mark per learner per day, re-marking corrects it (BR-ATT-002); learners from another class are refused (BR-ATT-003); a guardian is told once, only when a learner newly becomes absent; holiday marks are left out of rates in analytics.

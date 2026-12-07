@@ -36,3 +36,7 @@
 | D-032 | 2026-12-07 | attendance | Any teacher with the register grant could open and save any class's register, and saving an absence sends the guardian a notice, so a teacher could record absences, and trigger messages, for pupils they do not teach | FIXED (BR-ATT-008; migration `attendance.0002`) |
 | D-033 | 2026-12-07 | attendance | A withdrawn learner's enrolment could still be marked, and was included when a class was marked as a holiday | FIXED (BR-ATT-003 strengthened) |
 | D-034 | 2026-12-07 | attendance | The daily class report counted holiday marks as present, so a holiday showed the whole class present at 100% | FIXED (BR-ATT-005 strengthened) |
+| D-035 | 2026-12-07 | discipline | A resolved or withdrawn incident could still be edited through the API, so a settled record could be rewritten, and a minor incident closed without an outcome could be raised to critical, leaving a critical incident closed with no outcome | FIXED (BR-DIS-007) |
+| D-036 | 2026-12-07 | discipline | Editing an open incident skipped the checks made when it was logged: it could be dated in the future or after its own actions, or moved to a retired incident type | FIXED (BR-DIS-007) |
+| D-037 | 2026-12-07 | discipline | Actions, resolutions and guardian notices could be dated in the future, though the incident itself could not | FIXED (BR-DIS-008) |
+| D-038 | 2026-12-07 | discipline | "My classes" matched the class-section in any year, so a teacher who had Grade 4 A last year saw this year's Grade 4 A incidents as their own | FIXED (BR-DIS-005 strengthened) |

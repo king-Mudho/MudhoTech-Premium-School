@@ -78,6 +78,13 @@ Rules are also documented where they are enforced, in
 | BR-EXM-011 | Learners on the same percentage share a class position, and the next position skips (1, 1, 3). | `marks_service.class_results` | `test_learners_with_the_same_percentage_share_a_position` |
 | BR-EXM-012 | A percentage between whole-number bands gets the band it has reached (79.5 with B 70-79 and A 80-100 is a B). A gap of a whole mark or more is a mistake in the scale and gives no grade. | `marks_service.grade_for` | `test_a_percentage_between_whole_number_bands_gets_the_band_reached`, `test_a_real_gap_in_the_scale_still_gives_no_grade` |
 
+## Discipline rules added by the audit
+| ID | Rule | Code | Tests |
+|---|---|---|---|
+| BR-DIS-007 | Only an open incident can be edited. An edit keeps the rules of logging: no future date, not dated after its own actions or guardian notice, no retired incident type, no blank description. | `discipline_service.check_edit`, `IncidentViewSet.update` | `test_a_closed_incident_cannot_be_edited`, `test_an_edit_keeps_the_rules_of_logging` |
+| BR-DIS-008 | No action, resolution or guardian notice is dated in the future. | `discipline_service._not_in_the_future` | `test_no_step_is_dated_in_the_future` |
+| BR-DIS-005 (strengthened) | "My classes" means the class-sections a user taught or was class teacher of in the incident's own academic year. | `discipline_service.own_classes`, `in_classes` | `test_mine_means_the_classes_taught_in_that_year` |
+
 ## Attendance rules added by the audit
 | ID | Rule | Code | Tests |
 |---|---|---|---|
