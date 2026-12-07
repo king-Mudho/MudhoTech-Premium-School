@@ -31,3 +31,5 @@
 | D-027 | 2026-12-04 | medical | The staff alert list filtered by class (or "mine") matched any enrolment ever, so a class's list showed alerts for learners who were in it in earlier years | FIXED (BR-MED-007) |
 | D-028 | 2026-12-04 | medical | A learner who had left stayed on the staff alert list | FIXED (BR-MED-007) |
 | D-029 | 2026-12-04 | medical | Editing a clinical record returned the whole record without logging the read | FIXED (BR-MED-003 strengthened; migration `medical.0002`) |
+| D-030 | 2026-12-07 | examinations | Learners on the same percentage were given different class positions (1st and 2nd) by list order | FIXED (BR-EXM-011) |
+| D-031 | 2026-12-07 | examinations | With grade bands typed as whole numbers (B 70-79, A 80-100), a percentage such as 79.5 matched no band and the report showed no grade; report cards round to one decimal place, so this happens in practice | FIXED (BR-EXM-012) |

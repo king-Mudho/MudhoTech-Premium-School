@@ -13,6 +13,7 @@ from django.db.utils import IntegrityError
 
 from apps.examinations.models import Exam, ExamPaper, ExamResult
 from apps.examinations.services import marks_service
+from apps.schoolsettings.models import GradeBand, GradeScale
 
 
 # ---------------------------------------------------------------- BR-EXM-003
@@ -392,3 +393,56 @@ def test_marks_are_decimal_not_float(paper, enrolments):
     value = ExamResult.objects.get().marks_obtained
     assert isinstance(value, Decimal)
     assert value == Decimal("33.33")
+
+
+# ------------------------------------------------------- audit, 2026-12-07
+
+
+@pytest.mark.django_db
+def test_learners_with_the_same_percentage_share_a_position(exam, paper, enrolments, scale):
+    """
+    BR-EXM-011. Two learners on 88% were placed 1st and 2nd by list order.
+    They share 1st, and the next learner is 3rd.
+    """
+    marks_service.record_marks(
+        paper=paper,
+        entries=[
+            {"enrolment": enrolments[0].pk, "marks_obtained": "88"},
+            {"enrolment": enrolments[1].pk, "marks_obtained": "71"},
+            {"enrolment": enrolments[2].pk, "marks_obtained": "88"},
+        ],
+    )
+    rows = marks_service.class_results(exam=exam, class_section=paper.class_section, scale=scale)
+    assert [(r["percentage"], r["position"]) for r in rows] == [
+        (Decimal("88.00"), 1), (Decimal("88.00"), 1), (Decimal("71.00"), 3)
+    ]
+
+
+@pytest.fixture
+def whole_number_scale(db):
+    """Bands typed as whole numbers, the way a school usually writes them."""
+    scale = GradeScale.objects.create(name="Whole numbers", is_default=False)
+    for name, lo, hi in [("A", 80, 100), ("B", 70, 79), ("C", 60, 69), ("U", 0, 59)]:
+        GradeBand.objects.create(scale=scale, name=name, mark_from=Decimal(lo), mark_to=Decimal(hi))
+    return scale
+
+
+@pytest.mark.django_db
+def test_a_percentage_between_whole_number_bands_gets_the_band_reached(whole_number_scale):
+    """
+    BR-EXM-012. 79.5% fell between B (70-79) and A (80-100) and got no grade
+    at all. It has not reached 80, so it is a B.
+    """
+    assert marks_service.grade_for(Decimal("79.5"), whole_number_scale).name == "B"
+    assert marks_service.grade_for(Decimal("79.99"), whole_number_scale).name == "B"
+    assert marks_service.grade_for(Decimal("80"), whole_number_scale).name == "A"
+    assert marks_service.grade_for(Decimal("59.9"), whole_number_scale).name == "U"
+
+
+@pytest.mark.django_db
+def test_a_real_gap_in_the_scale_still_gives_no_grade(db):
+    """A gap of a whole mark or more is a mistake in the scale, not a rounding edge."""
+    scale = GradeScale.objects.create(name="Gapped", is_default=False)
+    GradeBand.objects.create(scale=scale, name="A", mark_from=Decimal(80), mark_to=Decimal(100))
+    GradeBand.objects.create(scale=scale, name="B", mark_from=Decimal(70), mark_to=Decimal(75))
+    assert marks_service.grade_for(Decimal("77"), scale) is None

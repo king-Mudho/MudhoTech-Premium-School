@@ -61,5 +61,11 @@ Read: `medical/services/medical_service.py`, `views.py`, `serializers.py`.
 - Defects found and fixed: D-027 to D-029. Rule BR-MED-007; BR-MED-003 strengthened.
 - Noted, not changed: creating a record also returns it unlogged (the writer typed it, so nothing new is disclosed); the access report shows the newest 500 rows with the full count.
 
+## Examinations: audit of marks entry, grading and ranking (2026-12-07)
+Read: `examinations/services/marks_service.py`, and where `report_card_service.py` grades.
+- Sound: marks are limited to the paper's full mark and cannot be negative; an absent learner has no mark rather than a zero and is left out of averages; percentages use each paper's own full mark; only learners enrolled in the paper's class can be marked; entering marks needs the mark grant and a current subject allocation (or exam approval); report cards need a published exam of the same year.
+- Defects found and fixed: D-030 (tied positions), D-031 (no grade between whole-number bands). Rules BR-EXM-011 and BR-EXM-012.
+- Noted, not changed: marks can still be corrected after an exam is published (published report cards keep their frozen values, and a correction reaches them only when republished); the settings screen accepts band edges with gaps.
+
 ## Known pre-existing test failures (baseline, 2026-12-03)
 See `TEST_RESULTS.md`. None are in the certificates app.

@@ -72,6 +72,12 @@ Rules are also documented where they are enforced, in
 | BR-BI-008 | Each measure is gated by its own module's permission, as its headline figure is; the BI grant alone breaks nothing down. | `breakdown_service.available_to` | `test_the_bi_grant_alone_breaks_nothing_down` |
 | BR-BI-001 (strengthened) | Outstanding fees are billed less paid, each summed on its own, so an invoice counts once however many payments it has. | `kpi_service._billing_kpis`, `breakdown_service._fees` | `test_outstanding_counts_an_invoice_once_however_many_payments`, `test_fees_by_class_count_each_invoice_once` |
 
+## Examinations rules added by the audit
+| ID | Rule | Code | Tests |
+|---|---|---|---|
+| BR-EXM-011 | Learners on the same percentage share a class position, and the next position skips (1, 1, 3). | `marks_service.class_results` | `test_learners_with_the_same_percentage_share_a_position` |
+| BR-EXM-012 | A percentage between whole-number bands gets the band it has reached (79.5 with B 70-79 and A 80-100 is a B). A gap of a whole mark or more is a mistake in the scale and gives no grade. | `marks_service.grade_for` | `test_a_percentage_between_whole_number_bands_gets_the_band_reached`, `test_a_real_gap_in_the_scale_still_gives_no_grade` |
+
 ## Medical rules added by the audit
 | ID | Rule | Code | Tests |
 |---|---|---|---|
