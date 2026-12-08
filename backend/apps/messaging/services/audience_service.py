@@ -119,8 +119,12 @@ def _learners(class_section=None):
 
     queryset = Learner.objects.filter(is_active=True)
     if class_section is not None:
+        # BR-MSG-009. This year's class: promotion keeps last year's enrolment
+        # active, so the class alone also matched everyone who had been in it.
         queryset = queryset.filter(
-            enrolments__class_section=class_section, enrolments__is_active=True
+            enrolments__class_section=class_section,
+            enrolments__is_active=True,
+            enrolments__academic_year__is_current=True,
         )
     return [
         Person(
@@ -143,6 +147,7 @@ def _guardians(class_section=None):
         queryset = queryset.filter(
             learner_links__learner__enrolments__class_section=class_section,
             learner_links__learner__enrolments__is_active=True,
+            learner_links__learner__enrolments__academic_year__is_current=True,
             learner_links__learner__is_active=True,
         )
     return [

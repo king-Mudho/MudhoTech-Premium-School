@@ -17,3 +17,10 @@ test("unresolved or review-required payments block another request", () => {
   assert.equal(hasUnresolvedGuardianPayment([{ status: "pending" }]), true);
   assert.equal(hasUnresolvedGuardianPayment([{ status: "posted", requires_review: true }]), true);
 });
+
+test("a cancelled or declined payment is described as not paid and does not block a new one", () => {
+  assert.equal(guardianPaymentStatus({ status: "failed" }), "Not paid: cancelled or declined. You can start a new payment.");
+  assert.equal(hasUnresolvedGuardianPayment([{ status: "failed", requires_review: false }]), false);
+  assert.equal(hasUnresolvedGuardianPayment([{ status: "failed", requires_review: true }]), true);
+  assert.equal(guardianPaymentStatus({ status: "failed", requires_review: true }), "Needs school review");
+});

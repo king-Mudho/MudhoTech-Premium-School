@@ -58,6 +58,8 @@ export interface Announcement {
   audience: AudienceSegment[];
   posted_by_name: string | null;
   created_at: string;
+  /** BR-MSG-010: the poster, or whoever runs the board, may manage it. */
+  can_manage: boolean;
 }
 
 export interface Readership {

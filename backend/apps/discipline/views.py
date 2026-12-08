@@ -70,15 +70,14 @@ def _optional(model, pk, label):
     return _lookup(model, pk, label) if pk else None
 
 
-def _own_class_ids(request):
-    """The caller's own class-sections, when they ask to be narrowed to them."""
-    from apps.academics.services import structure_service
-
+def _own_classes(request):
+    """
+    The caller's own (class-section, year) pairs, when they ask to be narrowed
+    to them (BR-DIS-005). Pairs, not sections: sections are reused every year.
+    """
     if request.query_params.get("mine") != "true":
         return None
-    return list(
-        structure_service.own_class_sections(request.user).values_list("id", flat=True)
-    )
+    return discipline_service.own_classes(request.user)
 
 
 class AuditedViewSet(viewsets.ModelViewSet):
@@ -178,10 +177,26 @@ class IncidentViewSet(viewsets.ModelViewSet):
         elif open_only == "false":
             queryset = queryset.exclude(status__in=("open", "in_progress"))
 
-        class_ids = _own_class_ids(self.request)
-        if class_ids is not None:
-            queryset = queryset.filter(class_section_id__in=class_ids)
+        classes = _own_classes(self.request)
+        if classes is not None:
+            queryset = discipline_service.in_classes(queryset, classes)
         return queryset
+
+    def update(self, request, *args, **kwargs):
+        """BR-DIS-007. Only an open incident is edited, under the rules of logging."""
+        incident = self.get_object()
+        serializer = self.get_serializer(
+            incident, data=request.data, partial=kwargs.pop("partial", False)
+        )
+        serializer.is_valid(raise_exception=True)
+        try:
+            discipline_service.check_edit(
+                incident=incident, changes=serializer.validated_data
+            )
+        except DisciplineError as exc:
+            return _error(exc)
+        serializer.save(updated_by=request.user)
+        return Response(IncidentSerializer(incident).data)
 
     @extend_schema(
         parameters=[
@@ -364,7 +379,7 @@ class IncidentLogView(APIView):
             ).first(),
             severity=request.query_params.get("severity"),
             status=request.query_params.get("status"),
-            class_ids=_own_class_ids(request),
+            classes=_own_classes(request),
         )
         if request.query_params.get("export") == "csv":
             return _csv_response(
@@ -402,7 +417,7 @@ class FollowUpsView(APIView):
         responses=DisciplineFollowUpRowSerializer(many=True),
     )
     def get(self, request):
-        result = discipline_service.follow_ups_due(class_ids=_own_class_ids(request))
+        result = discipline_service.follow_ups_due(classes=_own_classes(request))
         if request.query_params.get("export") == "csv":
             return _csv_response(
                 "discipline-follow-ups.csv",

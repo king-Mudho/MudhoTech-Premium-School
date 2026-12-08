@@ -7,6 +7,9 @@ BR-ATT-004  Marking the whole class a holiday is one action.
 BR-ATT-005  Attendance rate excludes holidays.
 BR-ATT-006  Newly-absent learners are reported so guardians can be notified.
 BR-ATT-007  Registers cannot be taken for a future date.
+BR-ATT-008  A teacher takes the register only of a class they teach that year
+            (class teacher or subject teacher); the approve grant covers every
+            class, so cover can be arranged.
 """
 
 from django.db import transaction
@@ -27,6 +30,25 @@ class AttendanceError(Exception):
         self.code = code
         self.message = message
         super().__init__(message)
+
+
+def may_take_register(user, *, academic_year, class_section) -> bool:
+    """BR-ATT-008. Whose register this is."""
+    from apps.academics.models import ClassTeacher, SubjectAllocation
+
+    if not user or not user.is_authenticated or not user.is_active:
+        return False
+    if user.is_superuser or user.has_module_action("attendance.learner", "approve"):
+        return True
+    return (
+        ClassTeacher.objects.filter(
+            teacher=user, academic_year=academic_year, class_section=class_section
+        ).exists()
+        or SubjectAllocation.objects.filter(
+            teacher=user, academic_year=academic_year, class_section=class_section,
+            is_active=True,
+        ).exists()
+    )
 
 
 def _resolve_type(attendance_type_id=None, code=None):
@@ -90,9 +112,12 @@ def mark_learner_register(*, academic_year, class_section, date, entries, user=N
             "future_date", "A register cannot be taken for a future date."
         )
 
+    # BR-ATT-003. The same learners the register sheet lists: a withdrawn
+    # learner is not on it, so cannot be marked (or their guardians told).
     valid_enrolment_ids = set(
         Enrolment.objects.filter(
-            academic_year=academic_year, class_section=class_section, is_active=True
+            academic_year=academic_year, class_section=class_section, is_active=True,
+            learner__is_active=True,
         ).values_list("id", flat=True)
     )
 
@@ -171,7 +196,8 @@ def mark_class_holiday(*, academic_year, class_section, date, remark="", user=No
     """
     holiday = _resolve_type(code=AttendanceCode.HOLIDAY)
     enrolments = Enrolment.objects.filter(
-        academic_year=academic_year, class_section=class_section, is_active=True
+        academic_year=academic_year, class_section=class_section, is_active=True,
+        learner__is_active=True,
     )
     entries = [
         {"enrolment": e.pk, "attendance_type": holiday.pk, "remark": remark}
@@ -271,6 +297,8 @@ def class_attendance_summary(*, academic_year, class_section, date_from, date_to
         .annotate(
             total=Count("id"),
             absent=Count("id", filter=Q(attendance_type__counts_as_absence=True)),
+            # BR-ATT-005. A holiday is neither present nor absent.
+            holiday=Count("id", filter=Q(attendance_type__is_excluded_from_rate=True)),
         )
         .order_by("date")
     )
@@ -280,7 +308,8 @@ def class_attendance_summary(*, academic_year, class_section, date_from, date_to
             "date": row["date"],
             "total": row["total"],
             "absent": row["absent"],
-            "present": row["total"] - row["absent"],
+            "holiday": row["holiday"],
+            "present": row["total"] - row["absent"] - row["holiday"],
         }
         for row in by_date
     ]

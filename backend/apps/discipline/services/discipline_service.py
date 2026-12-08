@@ -11,6 +11,10 @@ BR-DIS-003  Closing records a date; it does not delete the incident.
 BR-DIS-004  Actions accumulate; they do not overwrite one another.
 BR-DIS-005  A teacher logs and sees incidents for their own class-sections.
 BR-DIS-006  A withdrawn report says why it was withdrawn.
+BR-DIS-007  Only an open incident can be edited, and an edit keeps the rules
+            of logging (no future date, not after its own actions, no
+            retired type).
+BR-DIS-008  No action, resolution or guardian notice is dated in the future.
 """
 
 from __future__ import annotations
@@ -36,7 +40,43 @@ class DisciplineError(Exception):
         super().__init__(message)
 
 
-def open_incidents(*, learner=None, class_ids=None, severity=None):
+def _not_in_the_future(day, what):
+    """BR-DIS-008. What follows an incident cannot be dated ahead of today."""
+    if day > timezone.localdate():
+        raise DisciplineError("in_the_future", f"{what} cannot be dated in the future.")
+
+
+def in_classes(queryset, classes):
+    """
+    BR-DIS-005. Narrow incidents to (class-section, academic year) pairs.
+
+    A section is reused every year, so the class alone is not enough: having
+    taught Grade 4 A last year does not make this year's Grade 4 A yours.
+    """
+    match = Q(pk__in=[])
+    for class_section_id, academic_year_id in classes:
+        match |= Q(class_section_id=class_section_id, academic_year_id=academic_year_id)
+    return queryset.filter(match)
+
+
+def own_classes(user):
+    """The (class-section, year) pairs a user taught or was class teacher of."""
+    from apps.academics.models import ClassTeacher, SubjectAllocation
+
+    pairs = set(
+        SubjectAllocation.objects.filter(teacher=user).values_list(
+            "class_section_id", "academic_year_id"
+        )
+    )
+    pairs |= set(
+        ClassTeacher.objects.filter(teacher=user).values_list(
+            "class_section_id", "academic_year_id"
+        )
+    )
+    return sorted(pairs)
+
+
+def open_incidents(*, learner=None, class_ids=None, severity=None, classes=None):
     """
     Incidents nobody has closed. Derived from the status — there is no flag.
     """
@@ -49,6 +89,8 @@ def open_incidents(*, learner=None, class_ids=None, severity=None):
         queryset = queryset.filter(severity=severity)
     if class_ids is not None:
         queryset = queryset.filter(class_section_id__in=class_ids)
+    if classes is not None:
+        queryset = in_classes(queryset, classes)
     return queryset
 
 
@@ -137,6 +179,7 @@ def add_action(
         raise DisciplineError("action_required", "Say what was done.")
 
     taken_on = taken_on or timezone.localdate()
+    _not_in_the_future(taken_on, "An action")
     if taken_on < incident.occurred_on:
         raise DisciplineError(
             "action_before_incident",
@@ -187,6 +230,7 @@ def resolve_incident(
         )
 
     resolved_on = resolved_on or timezone.localdate()
+    _not_in_the_future(resolved_on, "A resolution")
     if resolved_on < incident.occurred_on:
         raise DisciplineError(
             "resolved_before_occurred",
@@ -240,6 +284,7 @@ def withdraw_incident(*, incident, reason, user=None) -> Incident:
 def record_guardian_informed(*, incident, informed_on=None, user=None) -> Incident:
     """Note that the guardian has been told. Legacy had nowhere to record it."""
     informed_on = informed_on or timezone.localdate()
+    _not_in_the_future(informed_on, "Telling the guardian")
     if informed_on < incident.occurred_on:
         raise DisciplineError(
             "informed_before_incident",
@@ -254,12 +299,54 @@ def record_guardian_informed(*, incident, informed_on=None, user=None) -> Incide
     return incident
 
 
+def check_edit(*, incident, changes):
+    """
+    BR-DIS-007. Whether `changes` may be saved to `incident`.
+
+    A resolved or withdrawn incident is a settled record: editing it could,
+    for one, raise a minor incident closed without an outcome to critical.
+    An open one is held to the rules it was logged under.
+    """
+    if not incident.is_open:
+        raise DisciplineError(
+            "incident_closed",
+            f"{incident.reference} is {incident.get_status_display().lower()} "
+            "and cannot be edited.",
+        )
+    if "description" in changes and not changes["description"].strip():
+        raise DisciplineError("description_required", "An incident needs a description.")
+    incident_type = changes.get("incident_type")
+    if incident_type is not None and incident_type.pk != incident.incident_type_id:
+        if not incident_type.is_active:
+            raise DisciplineError(
+                "type_inactive", f"{incident_type.label} is no longer in use."
+            )
+    occurred_on = changes.get("occurred_on")
+    if occurred_on is not None:
+        if occurred_on > timezone.localdate():
+            raise DisciplineError(
+                "occurred_in_the_future", "An incident cannot be dated in the future."
+            )
+        first = incident.actions.order_by("taken_on").values_list("taken_on", flat=True).first()
+        if first is not None and occurred_on > first:
+            raise DisciplineError(
+                "occurred_after_action",
+                f"An action was taken on {first}; the incident cannot be dated after it.",
+            )
+        if incident.guardian_informed_on and occurred_on > incident.guardian_informed_on:
+            raise DisciplineError(
+                "occurred_after_action",
+                f"The guardian was told on {incident.guardian_informed_on}; the "
+                "incident cannot be dated after it.",
+            )
+
+
 # ------------------------------------------------------------------- reports
 
 
 def incident_log(
     *, date_from=None, date_to=None, class_section=None, severity=None,
-    status=None, class_ids=None,
+    status=None, class_ids=None, classes=None,
 ):
     """
     What has been logged.
@@ -284,6 +371,8 @@ def incident_log(
         incidents = incidents.filter(status=status)
     if class_ids is not None:
         incidents = incidents.filter(class_section_id__in=class_ids)
+    if classes is not None:
+        incidents = in_classes(incidents, classes)
 
     rows = []
     for incident in incidents.order_by("-occurred_on", "-id"):
@@ -319,13 +408,13 @@ def incident_log(
     }
 
 
-def follow_ups_due(*, class_ids=None):
+def follow_ups_due(*, class_ids=None, classes=None):
     """
     Serious and critical incidents nobody has closed.
 
     Legacy had no severity, so this question could not be asked at all.
     """
-    incidents = open_incidents(class_ids=class_ids).filter(
+    incidents = open_incidents(class_ids=class_ids, classes=classes).filter(
         severity__in=ESCALATED_SEVERITIES
     )
 

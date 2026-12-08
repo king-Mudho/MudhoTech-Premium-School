@@ -20,6 +20,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { analyticsService } from "@/services/analytics";
+import { BreakdownExplorer } from "@/features/analytics/breakdown-explorer";
 import { InsightTrend } from "@/features/analytics/insight-trend";
 import type { Kpi } from "@/types/analytics";
 import { formatDecimal } from "@/lib/format-decimal.mjs";
@@ -107,6 +108,7 @@ export default function AnalyticsDashboardPage() {
         </StatGrid>
       )}
       <InsightTrend from={dateFrom} to={dateTo} />
+      <BreakdownExplorer from={dateFrom} to={dateTo} />
     </>
   );
 }

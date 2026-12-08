@@ -10,7 +10,6 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.academics.models import SubjectAllocation
 from apps.core.pagination import DefaultPagination
 from apps.core.exceptions import build_error
 from apps.downloads.services.download_service import DownloadError, validate_upload
@@ -39,12 +38,15 @@ class SubmitHomeworkSerializer(serializers.Serializer):
 
 
 def _teacher_can_review(user, homework):
-    if not user.has_module_action("homework.evaluation", "view"):
+    """BR-HW-008. The view grant, plus the class and subject rule of BR-HW-007."""
+    from apps.homework.services import homework_service
+
+    if not (user.is_superuser or user.has_module_action("homework.evaluation", "view")):
         return False
-    if user.is_superuser or user.has_module_action("homework.evaluation", "approve"):
-        return True
-    return SubjectAllocation.objects.filter(teacher=user, academic_year=homework.academic_year,
-        class_section=homework.class_section, subject=homework.subject, is_active=True).exists()
+    return homework_service.may_manage(
+        user, academic_year=homework.academic_year,
+        class_section=homework.class_section, subject=homework.subject,
+    )
 
 
 def _student_enrolment(user, homework):

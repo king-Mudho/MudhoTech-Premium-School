@@ -433,7 +433,9 @@ class AssetDisposal(AuditedModel):
     kind = models.CharField(max_length=16, choices=DisposalKind.choices)
     disposal_date = models.DateField(db_index=True)
     proceeds = MoneyField(default=ZERO, validators=[MinValueValidator(ZERO)])
-    #: Snapshot at disposal, so the gain or loss can always be re-explained.
+    #: Snapshot at disposal, so the gain or loss can always be re-explained:
+    #: accumulated depreciation **and** impairment, both credited to the
+    #: category's accumulated depreciation account (BR-FAS-018).
     accumulated_at_disposal = MoneyField(default=ZERO)
     note = models.CharField(max_length=250, blank=True)
     journal_entry = models.ForeignKey(

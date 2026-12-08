@@ -450,3 +450,49 @@ def test_all_money_is_decimal(invoice, learner, seeded):
     for value in (invoice.subtotal, invoice.total, payment.amount):
         assert isinstance(value, Decimal)
     assert payment.amount == Decimal("12.3456")
+
+
+@pytest.mark.django_db
+def test_a_discount_cannot_take_an_invoice_below_what_has_been_paid(invoice, learner, fixed_discount, seeded):
+    """
+    BR-BIL-022. 320 of 350 is paid; a 50 discount would make the invoice 300,
+    leaving 20 of the receipt allocated to nothing. The allocation must be
+    reduced first, so the money becomes credit on the learner's account.
+    """
+    payment_service.receive_payment(
+        learner=learner,
+        amount=Decimal("320"),
+        allocations=[{"invoice": invoice.pk, "amount": Decimal("320")}],
+    )
+    with pytest.raises(invoicing_service.BillingError) as exc:
+        invoicing_service.apply_discount(invoice=invoice, discount=fixed_discount)
+    assert exc.value.code == "discount_exceeds_balance"
+    invoice.refresh_from_db()
+    assert invoice.total == Decimal("350.0000")
+    assert not invoice.discounts.exists()
+
+
+@pytest.mark.django_db
+def test_a_discount_may_use_up_exactly_the_outstanding_balance(invoice, learner, fixed_discount, seeded):
+    payment_service.receive_payment(
+        learner=learner,
+        amount=Decimal("300"),
+        allocations=[{"invoice": invoice.pk, "amount": Decimal("300")}],
+    )
+    invoicing_service.apply_discount(invoice=invoice, discount=fixed_discount)
+    invoice.refresh_from_db()
+    assert invoice.total == Decimal("300.0000")
+    assert invoice.status == "paid"
+
+
+@pytest.mark.django_db
+def test_a_discount_uses_the_invoice_as_saved_not_a_stale_copy(invoice, percent_discount, tuition, seeded):
+    """A charge added since the caller loaded the invoice is included in a percent discount."""
+    from apps.billing.models import Invoice
+
+    stale = Invoice.objects.get(pk=invoice.pk)
+    invoicing_service.add_charge(invoice=invoice, fee_type=tuition, amount=Decimal("150"), description="Trip")
+    invoicing_service.apply_discount(invoice=stale, discount=percent_discount)
+    invoice.refresh_from_db()
+    assert invoice.discount_total == Decimal("50.0000")  # 10% of 500, not of 350
+    assert invoice.total == Decimal("450.0000")

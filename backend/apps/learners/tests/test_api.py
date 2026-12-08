@@ -344,3 +344,107 @@ def test_anonymous_access_is_refused():
     response = APIClient().get(reverse("v1:learners:learner-list"))
     assert response.status_code in (401, 403)
     assert "error" in response.data
+
+
+# ------------------------------------------------------- audit, 2026-12-04
+
+
+@pytest.fixture
+def grade4b(db):
+    from apps.academics.models import ClassSection, Section
+
+    level = ClassSection.objects.filter(class_level__name="Grade 4").first().class_level
+    return ClassSection.objects.create(
+        class_level=level, section=Section.objects.create(name="B")
+    )
+
+
+def _make(name, admission_no):
+    return Learner.objects.create(
+        admission_no=admission_no, first_name=name, last_name="Test", gender="male"
+    )
+
+
+@pytest.mark.django_db
+def test_two_classes_merging_on_promotion_keep_every_learner(
+    admin_client, year, next_year, grade4, grade4b, grade5, seeded
+):
+    """
+    BR-LRN-016. Grade 4 A and Grade 4 B both have a roll number 01 and both
+    go into Grade 5 A. Copying both numbers broke the roll-number constraint
+    and the whole promotion failed with a server error.
+    """
+    a = _make("Ana", "ADM90001")
+    b = _make("Ben", "ADM90002")
+    enrolment_service.enrol(learner=a, academic_year=year, class_section=grade4, roll_no="01")
+    enrolment_service.enrol(learner=b, academic_year=year, class_section=grade4b, roll_no="01")
+
+    response = admin_client.post(
+        reverse("v1:learners:promote"),
+        {
+            "from_year": year.id,
+            "to_year": next_year.id,
+            "mapping": {str(grade4.id): grade5.id, str(grade4b.id): grade5.id},
+        },
+        format="json",
+    )
+
+    assert response.status_code == 200
+    assert response.data["promoted"] == 2
+    rolls = sorted(
+        Enrolment.objects.filter(academic_year=next_year).values_list("roll_no", flat=True)
+    )
+    assert rolls == ["", "01"]
+    assert len(response.data["roll_numbers_cleared"]) == 1
+
+
+@pytest.mark.django_db
+def test_promotion_into_a_class_that_does_not_exist_is_refused(
+    admin_client, learner, year, next_year, grade4
+):
+    """BR-LRN-016. An unknown target class was a server error, not a message."""
+    enrolment_service.enrol(learner=learner, academic_year=year, class_section=grade4)
+    response = admin_client.post(
+        reverse("v1:learners:promote"),
+        {"from_year": year.id, "to_year": next_year.id, "mapping": {str(grade4.id): 999999}},
+        format="json",
+    )
+    assert response.status_code == 400
+    assert response.data["error"]["code"] == "unknown_class_section"
+    assert not Enrolment.objects.filter(academic_year=next_year).exists()
+
+
+@pytest.mark.django_db
+def test_transfer_onto_a_taken_roll_number_is_refused(
+    admin_client, year, grade4, grade5, seeded
+):
+    """BR-LRN-017. A roll-number clash on transfer was a server error."""
+    a = _make("Ana", "ADM90001")
+    b = _make("Ben", "ADM90002")
+    enrolment_service.enrol(learner=a, academic_year=year, class_section=grade5, roll_no="03")
+    moving = enrolment_service.enrol(
+        learner=b, academic_year=year, class_section=grade4, roll_no="03"
+    )
+    response = admin_client.post(
+        reverse("v1:learners:enrolment-transfer", args=[moving.id]),
+        {"class_section": grade5.id},
+        format="json",
+    )
+    assert response.status_code == 409
+    assert response.data["error"]["code"] == "roll_no_taken"
+    moving.refresh_from_db()
+    assert moving.class_section == grade4
+
+
+@pytest.mark.django_db
+def test_deleting_a_learner_closes_their_portal_login(admin_client, seeded):
+    """BR-LRN-018. A deleted learner's portal login stayed active."""
+    from apps.learners.services import admission_service
+
+    learner = admission_service.admit_learner(
+        first_name="Ana", last_name="Test", gender="female", create_login=True
+    )
+    response = admin_client.delete(reverse("v1:learners:learner-detail", args=[learner.id]))
+    assert response.status_code == 204
+    learner.user.refresh_from_db()
+    assert learner.user.is_active is False

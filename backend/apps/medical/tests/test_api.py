@@ -429,3 +429,52 @@ def test_anonymous_is_rejected():
     client = APIClient()
     assert client.get(reverse("v1:medical:staff-alerts")).status_code in (401, 403)
     assert client.get(reverse("v1:medical:record-list")).status_code in (401, 403)
+
+
+# ------------------------------------------------------- audit, 2026-12-04
+
+
+def test_a_class_lists_only_this_years_learners(nurse_client, peanut_alert, rudo, year, grade4, grade5):
+    """
+    BR-MED-007. Rudo was in Grade 4 A last year and is in Grade 5 B now. The
+    Grade 4 A list matched any enrolment ever, so it still showed her alert.
+    """
+    from apps.learners.models import Enrolment
+    from apps.schoolsettings.models import AcademicYear
+
+    last_year = AcademicYear.objects.create(
+        name="2025", start_date=date(2025, 1, 6), end_date=date(2025, 12, 5)
+    )
+    Enrolment.objects.create(learner=rudo, academic_year=last_year, class_section=grade4)
+    Enrolment.objects.create(learner=rudo, academic_year=year, class_section=grade5)
+
+    old_class = nurse_client.get(reverse("v1:medical:staff-alerts"), {"class_section": grade4.pk})
+    new_class = nurse_client.get(reverse("v1:medical:staff-alerts"), {"class_section": grade5.pk})
+
+    assert old_class.data["total"] == 0
+    assert new_class.data["total"] == 1
+
+
+def test_a_learner_who_has_left_is_not_on_the_staff_list(nurse_client, peanut_alert, rudo):
+    """BR-MED-007. A withdrawn learner's alerts left the list with them."""
+    from apps.learners.services import admission_service
+
+    admission_service.set_learner_active(learner=rudo, is_active=False)
+
+    r = nurse_client.get(reverse("v1:medical:staff-alerts"))
+    assert r.data["total"] == 0
+    # The alert itself is kept, for when they come back.
+    peanut_alert.refresh_from_db()
+    assert peanut_alert.is_active
+
+
+def test_editing_a_record_logs_the_record_it_returns(nurse_client, nurse_user, consultation):
+    """BR-MED-003. An edit returns the whole clinical record, so it is a read too."""
+    r = nurse_client.patch(
+        reverse("v1:medical:record-detail", args=[consultation.pk]),
+        {"outcome": "Recovered"},
+        format="json",
+    )
+    assert r.status_code == 200
+    log = MedicalAccessLog.objects.get()
+    assert (log.user, log.record_id, log.action) == (nurse_user, consultation.pk, "edit_record")

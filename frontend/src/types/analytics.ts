@@ -77,3 +77,43 @@ export interface AttendanceVsPerformance {
   mean_score: number | null;
   excluded_note: string;
 }
+
+export type BreakdownLevel = "school" | "grade" | "class";
+export type BreakdownMeasureKey = "enrolment" | "attendance" | "results" | "fees" | "discipline";
+
+export interface BreakdownMeasure {
+  key: BreakdownMeasureKey;
+  label: string;
+  unit: KpiUnit;
+  module: string;
+}
+
+export interface BreakdownMeasures {
+  measures: BreakdownMeasure[];
+  grades: { id: number; label: string }[];
+}
+
+/** One grade or class. Values are numbers, or money strings for fees. */
+export interface BreakdownGroup {
+  id: number | null;
+  label: string;
+  [field: string]: string | number | null;
+}
+
+export interface Breakdown {
+  measure: BreakdownMeasureKey;
+  label: string;
+  unit: KpiUnit;
+  /** The field the bars show. */
+  headline: string;
+  fields: string[];
+  level: BreakdownLevel;
+  grade: number | null;
+  grade_label: string | null;
+  academic_year: string;
+  date_from: string;
+  date_to: string;
+  groups: BreakdownGroup[];
+  composition_label: string;
+  composition: { key: string; label: string; value: number }[];
+}

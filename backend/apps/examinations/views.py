@@ -9,14 +9,18 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.academics.models import ClassSection, SubjectAllocation
+from apps.academics.models import ClassSection, ClassTeacher, SubjectAllocation
 from apps.core.exceptions import build_error
 from apps.core.permissions import HasModulePermission
 from apps.core.serialization import stringify_decimals
 from apps.learners.models import Enrolment
 
-from .models import Exam, ExamPaper, ExamResult
+from .models import Exam, ExamPaper, ExamResult, ReportCard
 from .serializers import (
+    CorrectReportCardSerializer,
+    PrepareReportCardsSerializer,
+    ReportCardSerializer,
+    ReportPagesSerializer,
     ExamPublicationSerializer,
     ExamPaperSerializer,
     ExamResultSerializer,
@@ -24,7 +28,7 @@ from .serializers import (
     MarksSheetRowSerializer,
     RecordMarksSerializer,
 )
-from .services import marks_service
+from .services import marks_service, report_card_service
 
 
 class AuditedViewSet(viewsets.ModelViewSet):
@@ -258,3 +262,182 @@ class ReportCardView(APIView):
             return Response(stringify_decimals(card))
         except marks_service.ExaminationError as exc:
             return build_error(exc.code, exc.message, status_code=status.HTTP_409_CONFLICT)
+
+
+
+# ------------------------------------------------------------------ report cards
+
+
+def _exam_error(exc):
+    return build_error(exc.code, exc.message, status_code=status.HTTP_409_CONFLICT)
+
+
+def _sees_every_class(user):
+    return user.is_superuser or user.has_module_action("examinations.exam", "approve")
+
+
+class ReportCardViewSet(viewsets.ModelViewSet):
+    """
+    Report cards drawn in the design pack's layouts.
+
+    Drafts are prepared from published exams, commented on, then published,
+    which freezes them (BR-EXM-011). A published report is corrected by a new
+    version (BR-EXM-012). Users without exam approval see only the classes they
+    are class teacher of, as with the existing report card view.
+    """
+
+    serializer_class = ReportCardSerializer
+    permission_classes = [HasModulePermission]
+    permission_module = "examinations.report_card"
+    http_method_names = ["get", "post", "patch", "delete", "head", "options"]
+    filterset_fields = ("kind", "level", "status", "exam", "academic_year", "enrolment",
+                        "enrolment__class_section")
+    search_fields = ("enrolment__learner__first_name", "enrolment__learner__last_name",
+                     "enrolment__learner__admission_no")
+    ordering_fields = ("enrolment__roll_no", "version", "published_on")
+    permission_action_map = {
+        "prepare": "add",
+        "pages": "view",
+        "layouts": "view",
+        "publish": "approve",
+        "correct": "approve",
+    }
+
+    def get_queryset(self):
+        queryset = ReportCard.objects.select_related(
+            "enrolment__learner", "enrolment__class_section__class_level", "enrolment__class_section__section",
+            "exam", "academic_year", "published_by", "supersedes",
+        ).prefetch_related("annual_exams")
+        user = self.request.user
+        if not _sees_every_class(user):
+            mine = ClassTeacher.objects.filter(
+                teacher=user, academic_year_id=OuterRef("academic_year_id"),
+                class_section_id=OuterRef("enrolment__class_section_id"),
+            )
+            queryset = queryset.filter(Exists(mine))
+        return queryset
+
+    def create(self, request, *args, **kwargs):
+        return build_error("use_prepare", "Prepare report cards with the prepare action.",
+                           status_code=status.HTTP_405_METHOD_NOT_ALLOWED)
+
+    def partial_update(self, request, *args, **kwargs):
+        card = self.get_object()
+        serializer = self.get_serializer(card, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        try:
+            card = report_card_service.update_draft(card, user=request.user, **serializer.validated_data)
+        except marks_service.ExaminationError as exc:
+            return _exam_error(exc)
+        return Response(self.get_serializer(card).data)
+
+    def update(self, request, *args, **kwargs):
+        kwargs["partial"] = True
+        return self.partial_update(request, *args, **kwargs)
+
+    def destroy(self, request, *args, **kwargs):
+        card = self.get_object()
+        if card.status != ReportCard.Status.DRAFT:
+            return build_error("report_not_draft", "Only a draft can be deleted; published reports stay on record.",
+                               status_code=status.HTTP_409_CONFLICT)
+        return super().destroy(request, *args, **kwargs)
+
+    @extend_schema(request=PrepareReportCardsSerializer, responses={201: dict})
+    @action(detail=False, methods=["post"])
+    def prepare(self, request):
+        """Drafts for one learner or a whole class. Repeating it is safe."""
+        serializer = PrepareReportCardsSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        exam = Exam.objects.select_related("term", "academic_year").filter(pk=data.get("exam")).first() \
+            if data.get("exam") else None
+        if data.get("exam") and exam is None:
+            return build_error("not_found", "Exam not found.", status_code=status.HTTP_404_NOT_FOUND)
+        exams = list(Exam.objects.select_related("term").filter(pk__in=data.get("exams") or []))
+        if len(exams) != len(set(data.get("exams") or [])):
+            return build_error("not_found", "One or more exams were not found.", status_code=status.HTTP_404_NOT_FOUND)
+        try:
+            if data.get("enrolment"):
+                enrolment = Enrolment.objects.select_related("learner", "academic_year").filter(
+                    pk=data["enrolment"]).first()
+                if enrolment is None:
+                    return build_error("not_found", "Enrolment not found.", status_code=status.HTTP_404_NOT_FOUND)
+                if not marks_service.may_access_class_results(
+                        request.user, academic_year_id=enrolment.academic_year_id,
+                        class_section_id=enrolment.class_section_id):
+                    return build_error("forbidden", "You are not assigned to this class.",
+                                       status_code=status.HTTP_403_FORBIDDEN)
+                card, created = report_card_service.prepare(
+                    enrolment=enrolment, kind=data["kind"], level=data["level"], exam=exam, exams=exams,
+                    user=request.user)
+                return Response({"created": int(created), "existing": int(not created), "skipped": [],
+                                 "report_card": ReportCardSerializer(card).data},
+                                status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
+            class_section = ClassSection.objects.filter(pk=data["class_section"]).first()
+            from apps.schoolsettings.models import AcademicYear
+
+            year = AcademicYear.objects.filter(pk=data["academic_year"]).first()
+            if class_section is None or year is None:
+                return build_error("not_found", "Class or academic year not found.",
+                                   status_code=status.HTTP_404_NOT_FOUND)
+            if not marks_service.may_access_class_results(
+                    request.user, academic_year_id=year.id, class_section_id=class_section.id):
+                return build_error("forbidden", "You are not assigned to this class.",
+                                   status_code=status.HTTP_403_FORBIDDEN)
+            with transaction.atomic():
+                result = report_card_service.prepare_class(
+                    class_section=class_section, academic_year=year, kind=data["kind"], level=data["level"],
+                    exam=exam, exams=exams, user=request.user)
+        except marks_service.ExaminationError as exc:
+            return _exam_error(exc)
+        return Response(result, status=status.HTTP_201_CREATED)
+
+    @extend_schema(responses=ReportPagesSerializer)
+    @action(detail=True, methods=["get"])
+    def pages(self, request, pk=None):
+        """
+        The drawn pages. Drafts are drawn now from the records; published
+        reports return their frozen pages. Shown only through `<img>`.
+        """
+        card = self.get_object()
+        try:
+            rendered = report_card_service.render(card)
+        except marks_service.ExaminationError as exc:
+            return _exam_error(exc)
+        return Response({"pages": rendered.pages, "warnings": rendered.warnings, "status": card.status,
+                         "width_mm": 210, "height_mm": 297})
+
+    @extend_schema(request=None, responses=ReportCardSerializer)
+    @action(detail=True, methods=["post"])
+    def publish(self, request, pk=None):
+        card = self.get_object()
+        try:
+            card = report_card_service.publish(card, user=request.user)
+        except marks_service.ExaminationError as exc:
+            return _exam_error(exc)
+        return Response(ReportCardSerializer(card).data)
+
+    @extend_schema(request=CorrectReportCardSerializer, responses=ReportCardSerializer)
+    @action(detail=True, methods=["post"])
+    def correct(self, request, pk=None):
+        serializer = CorrectReportCardSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            draft = report_card_service.start_correction(
+                self.get_object(), reason=serializer.validated_data["reason"], user=request.user)
+        except marks_service.ExaminationError as exc:
+            return _exam_error(exc)
+        return Response(ReportCardSerializer(draft).data, status=status.HTTP_201_CREATED)
+
+    @extend_schema(responses={200: dict})
+    @action(detail=False, methods=["get"])
+    def layouts(self, request):
+        """The four pack layouts, each drawn with plainly fictional SAMPLE values."""
+        from .reportcards import REPORT_LAYOUTS
+
+        return Response([
+            {"key": key, "level": layout.level, "kind": layout.kind, "heading": layout.heading,
+             "primary": layout.primary, "accent": layout.accent,
+             "sample": report_card_service.sample_pages(key).pages[0]}
+            for key, layout in REPORT_LAYOUTS.items()
+        ])

@@ -1,6 +1,6 @@
 import csv
 
-from django.db import IntegrityError
+from django.db import IntegrityError, transaction
 from django.db.models import Prefetch
 from django.http import HttpResponse
 from drf_spectacular.utils import OpenApiParameter, extend_schema
@@ -196,7 +196,13 @@ class LearnerViewSet(AuditedViewSet):
     def destroy(self, request, *args, **kwargs):
         """Learners are withdrawn, never destroyed — academic and financial history depends on them."""
         learner = self.get_object()
-        learner.delete(deleted_by=request.user)
+        # BR-LRN-018. A deleted learner must not keep a working portal login.
+        with transaction.atomic():
+            if learner.is_active or (learner.user_id and learner.user.is_active):
+                admission_service.set_learner_active(
+                    learner=learner, is_active=False, user=request.user
+                )
+            learner.delete(deleted_by=request.user)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     @extend_schema(summary="Activate or withdraw a learner", request=None)
@@ -343,12 +349,15 @@ class EnrolmentViewSet(AuditedViewSet):
                 status_code=status.HTTP_404_NOT_FOUND,
             )
 
-        enrolment_service.transfer(
-            enrolment=enrolment,
-            class_section=class_section,
-            roll_no=request.data.get("roll_no"),
-            user=request.user,
-        )
+        try:
+            enrolment_service.transfer(
+                enrolment=enrolment,
+                class_section=class_section,
+                roll_no=request.data.get("roll_no"),
+                user=request.user,
+            )
+        except enrolment_service.EnrolmentError as exc:
+            return build_error(exc.code, exc.message, status_code=status.HTTP_409_CONFLICT)
         enrolment.refresh_from_db()
         return Response(self.get_serializer(enrolment).data)
 

@@ -21,6 +21,8 @@ export default function StaffDetailPage() {
   const queryClient = useQueryClient();
   const { can } = useAuth();
   const canEdit = can("staff.profile", "change");
+  // BR-STF-007: granting roles is account administration, not the staff grant.
+  const canGrantRoles = can("administration.user", "change");
 
   const staff = useQuery({
     queryKey: ["staff", "detail", id],
@@ -32,7 +34,7 @@ export default function StaffDetailPage() {
     queryKey: ["auth", "roles"],
     queryFn: () =>
       api.get<Paginated<RoleSummary>>("/auth/roles/", { params: { page_size: 100 } }),
-    enabled: canEdit,
+    enabled: canGrantRoles,
   });
 
   const setRoles = useMutation({
@@ -152,7 +154,7 @@ export default function StaffDetailPage() {
               </div>
             )}
 
-            {canEdit && roles.data ? (
+            {canGrantRoles && roles.data ? (
               <div className="space-y-2 border-t pt-3">
                 <p className="text-sm font-medium">Assign roles</p>
                 <div className="grid grid-cols-2 gap-2">

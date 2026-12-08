@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { SchoolLogoCard } from "@/features/settings/school-logo-card";
 import { useAuth } from "@/providers/auth-provider";
 import { ApiError } from "@/services/client";
 import { settingsService } from "@/services/settings";
@@ -24,6 +25,7 @@ const schema = z.object({
   phone: z.string().optional(),
   address: z.string().optional(),
   website: z.string().url("Enter a valid URL").or(z.literal("")),
+  motto: z.string().max(200, "Keep the motto under 200 characters").optional(),
 });
 
 type FormValues = z.infer<typeof schema>;
@@ -50,6 +52,7 @@ export default function SchoolSettingsPage() {
         phone: school.data.phone ?? "",
         address: school.data.address ?? "",
         website: school.data.website ?? "",
+        motto: school.data.motto ?? "",
       });
     }
   }, [school.data, reset]);
@@ -90,6 +93,7 @@ export default function SchoolSettingsPage() {
     ["phone", "Phone", "tel"],
     ["website", "Website", "url"],
     ["address", "Address"],
+    ["motto", "Motto"],
   ];
 
   return (
@@ -100,6 +104,8 @@ export default function SchoolSettingsPage() {
         crumbs={[{ label: "Settings" }, { label: "School Profile" }]}
       />
 
+      <div className="space-y-4">
+      <SchoolLogoCard canEdit={canEdit} />
       <Card className="max-w-2xl">
         <CardContent className="pt-6">
           <form
@@ -149,6 +155,7 @@ export default function SchoolSettingsPage() {
           </form>
         </CardContent>
       </Card>
+      </div>
     </>
   );
 }

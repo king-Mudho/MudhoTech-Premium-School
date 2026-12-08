@@ -1,6 +1,6 @@
 """API behaviour: endpoints, permissions per role, pagination, error contract."""
 
-from datetime import time
+from datetime import date, time
 
 import pytest
 from django.urls import reverse
@@ -282,3 +282,101 @@ def test_summary_endpoint(admin_client, class_level, subject):
     assert response.data["class_levels"] == 1
     assert response.data["class_sections"] == 2
     assert response.data["subjects"] == 1
+
+
+# ------------------------------------------------- audit 2026-12-07 (D-052..D-055)
+
+
+def _enrol(class_section, year):
+    from apps.learners.models import Enrolment, Learner
+
+    learner = Learner.objects.create(
+        admission_no="ADM-A001", first_name="Rudo", last_name="Moyo", gender="female"
+    )
+    return Enrolment.objects.create(
+        learner=learner, academic_year=year, class_section=class_section, roll_no="01"
+    )
+
+
+@pytest.mark.django_db
+def test_a_class_with_learners_cannot_be_removed(admin_client, class_level, class_section, sections, year):
+    """
+    D-052, BR-ACAD-011. Only allocations and class teachers were checked, so
+    removing a class with pupils failed with a server error, and one holding
+    downloads deleted them without a word.
+    """
+    _enrol(class_section, year)
+
+    deleted = admin_client.delete(reverse("v1:academics:class-level-detail", args=[class_level.id]))
+    assert deleted.status_code == 409
+    assert deleted.data["error"]["code"] == "class_section_in_use"
+
+    keep_other = [s.id for s in sections if s.id != class_section.section_id]
+    narrowed = admin_client.patch(
+        reverse("v1:academics:class-level-detail", args=[class_level.id]),
+        {"section_ids": keep_other},
+        format="json",
+    )
+    assert narrowed.status_code == 409
+
+
+@pytest.mark.django_db
+def test_a_refused_class_level_edit_changes_nothing(admin_client, class_level, class_section, sections, year):
+    """D-053. The new name was saved even when the section change was refused."""
+    _enrol(class_section, year)
+    keep_other = [s.id for s in sections if s.id != class_section.section_id]
+    admin_client.patch(
+        reverse("v1:academics:class-level-detail", args=[class_level.id]),
+        {"name": "Grade Four", "section_ids": keep_other},
+        format="json",
+    )
+    class_level.refresh_from_db()
+    assert class_level.name == "Grade 4"
+
+
+@pytest.mark.django_db
+def test_reassigning_an_allocation_cannot_double_book_a_teacher(
+    admin_client, class_level, subject, teacher, other_teacher, year
+):
+    """
+    D-054, BR-ACAD-013. Slots were checked when created, but handing their
+    allocation to another teacher was not, so a teacher could end up in two
+    classes at once.
+    """
+    a, b = class_level.class_sections.all()[:2]
+    english = Subject.objects.create(name="ENGLISH", code="ENG")
+    mine = SubjectAllocation.objects.create(academic_year=year, class_section=a, subject=subject, teacher=teacher)
+    theirs = SubjectAllocation.objects.create(academic_year=year, class_section=b, subject=english, teacher=other_teacher)
+    TimetableSlot.objects.create(allocation=mine, day_of_week=1, start_time=time(8, 0), end_time=time(9, 0))
+    TimetableSlot.objects.create(allocation=theirs, day_of_week=1, start_time=time(8, 0), end_time=time(9, 0))
+
+    response = admin_client.patch(
+        reverse("v1:academics:subject-allocation-detail", args=[theirs.id]),
+        {"teacher": teacher.id},
+        format="json",
+    )
+    assert response.status_code == 409
+    assert response.data["error"]["code"] == "teacher_busy"
+    theirs.refresh_from_db()
+    assert theirs.teacher_id == other_teacher.id
+
+
+@pytest.mark.django_db
+def test_my_classes_are_this_years_classes(teacher_client, class_section, subject, teacher, year):
+    """
+    D-055, BR-ACAD-009. A section is reused every year, so teaching it last
+    year made it "mine" now, here and in the medical, dormitory, sport and
+    transport lists that use the same rule.
+    """
+    from apps.academics.services import structure_service
+    from apps.schoolsettings.models import AcademicYear
+
+    last_year = AcademicYear.objects.create(
+        name="2025", start_date=date(2025, 1, 6), end_date=date(2025, 12, 5)
+    )
+    SubjectAllocation.objects.create(
+        academic_year=last_year, class_section=class_section, subject=subject, teacher=teacher
+    )
+    assert structure_service.own_class_sections(teacher).count() == 0
+    response = teacher_client.get(reverse("v1:academics:class-section-list"), {"mine": "true"})
+    assert response.data["count"] == 0

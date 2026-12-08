@@ -213,12 +213,16 @@ class User(AbstractBaseUser, PermissionsMixin):
         return bool(self.locked_until and self.locked_until > timezone.now())
 
     def register_failed_login(self, threshold, lock_minutes):
-        self.failed_login_attempts += 1
-        fields = ["failed_login_attempts"]
-        if self.failed_login_attempts >= threshold:
-            self.locked_until = timezone.now() + timezone.timedelta(minutes=lock_minutes)
-            fields.append("locked_until")
-        self.save(update_fields=fields)
+        # BR-AUTH-003. Count in the database, not on this copy: parallel wrong
+        # guesses each loaded the same count and saved "+1" over each other,
+        # so a burst of attempts never reached the lockout threshold.
+        type(self).objects.filter(pk=self.pk).update(
+            failed_login_attempts=models.F("failed_login_attempts") + 1
+        )
+        type(self).objects.filter(
+            pk=self.pk, failed_login_attempts__gte=threshold
+        ).update(locked_until=timezone.now() + timezone.timedelta(minutes=lock_minutes))
+        self.refresh_from_db(fields=["failed_login_attempts", "locked_until"])
 
     def reset_failed_logins(self, ip=None):
         self.failed_login_attempts = 0

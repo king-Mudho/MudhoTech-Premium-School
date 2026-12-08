@@ -68,7 +68,8 @@ CATALOGUE = {
         ("staff.designation", "Designations", False),
     ]),
     "attendance": ("Attendance", 50, [
-        ("attendance.learner", "Learner Attendance", False),
+        # BR-ATT-008: approve = taking any class's register (cover), not just your own.
+        ("attendance.learner", "Learner Attendance", True),
         ("attendance.staff", "Staff Attendance", False),
         ("attendance.report", "Attendance Reports", False),
     ]),
@@ -80,7 +81,8 @@ CATALOGUE = {
     ]),
     "homework": ("Homework", 70, [
         ("homework.assignment", "Homework", False),
-        ("homework.evaluation", "Homework Evaluation", False),
+        # BR-HW-007/008: approve = setting, marking and reviewing any class's homework.
+        ("homework.evaluation", "Homework Evaluation", True),
     ]),
     "billing": ("Billing", 80, [
         ("billing.fee_structure", "Fee Structure", False),
@@ -225,12 +227,15 @@ CATALOGUE = {
         # checks were **commented out**, so it was never created and those paths
         # ran with no gate at all. Issuing was worse: the two generate
         # controllers had one check between them across 11 methods.
-        ("certificates.template", "Certificate Designs", False),
-        ("certificates.id_card_template", "ID Card Designs", False),
+        # Designs are reviewed: `approve` lets someone else approve them (BR-CRT-021).
+        ("certificates.template", "Certificate Designs", True),
+        ("certificates.id_card_template", "ID Card Designs", True),
         # Producing a document is its own authority, and revoking one is an
         # approve.
         ("certificates.issue", "Issue Documents", True),
         ("certificates.register", "Issue Register", False),
+        # Who may sign certificates, and their signature images.
+        ("certificates.signatory", "Signatories", False),
     ]),
     "helpdesk": ("Help Desk", 220, [
         ("helpdesk.enquiry", "Admission Enquiries", False),

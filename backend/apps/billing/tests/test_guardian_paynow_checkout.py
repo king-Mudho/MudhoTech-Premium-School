@@ -307,3 +307,28 @@ def test_concurrent_checkout_requests_send_only_once(fresh_checkout_catalog, enr
             completed = first.result(timeout=15)
     assert completed.status_code == 202 and completed.data["reference"] == repeated.data["reference"]
     assert mocked.call_count == 1 and OnlinePaymentAttempt.objects.filter(learner=learner).count() == 1
+
+
+@pytest.mark.parametrize("provider_status", ["Cancelled", "Failed"])
+def test_a_declined_prompt_closes_the_attempt_and_a_new_payment_can_start(
+    guardian_client, invoice, learner, configured_checkout, provider_status
+):
+    """BR-BIL-024. A signed cancelled or failed status ends the attempt without money."""
+    url = reverse("v1:billing:paynow-checkout")
+    with patch("apps.billing.services.paynow_initiation.paynow_transport.initiate_ecocash",
+               return_value={"poll_url": POLL, "instructions": "Approve"}):
+        started = guardian_client.post(url, payload(learner), format="json")
+        attempt = OnlinePaymentAttempt.objects.get(reference=started.data["reference"])
+        fields = [("reference", str(attempt.reference)), ("paynowreference", "SYNTHETIC-DECLINED"),
+                  ("amount", "25.00"), ("status", provider_status), ("pollurl", POLL)]
+        body = urlencode([*fields, ("hash", sign_fields(fields, "synthetic-secret"))])
+        callback = APIClient().post(reverse("v1:billing:paynow-callback"), body,
+                                    content_type="application/x-www-form-urlencoded")
+        assert callback.status_code == 200
+        attempt.refresh_from_db()
+        assert attempt.status == "failed" and not attempt.requires_review and attempt.payment_id is None
+        again = guardian_client.post(url, payload(learner), format="json")
+    assert again.status_code == 202, again.data
+    assert not Payment.objects.filter(learner=learner).exists()
+    listed = guardian_client.get(url, {"learner": learner.pk}).data["results"]
+    assert sorted(item["status"] for item in listed) == ["failed", "pending"]

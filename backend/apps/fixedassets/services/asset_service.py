@@ -24,6 +24,7 @@ from apps.fixedassets.models import (
 from apps.fixedassets.services.depreciation_service import (
     FixedAssetError,
     accumulated_depreciation,
+    impaired_to_date,
 )
 
 QUANTUM = Decimal("0.0001")
@@ -198,6 +199,9 @@ def dispose_asset(
     proceeds = _q(proceeds)
     if proceeds < ZERO:
         raise FixedAssetError("negative_proceeds", "Proceeds cannot be negative.")
+    # BR-FAS-019. Locked and re-read: a second disposal from an older copy
+    # failed on the one-disposal constraint with a server error.
+    asset = Asset.objects.select_for_update().select_related("category").get(pk=asset.pk)
     if asset.status != AssetStatus.IN_USE:
         raise FixedAssetError(
             "already_disposed", f"{asset.code} is already {asset.get_status_display().lower()}."
@@ -213,7 +217,28 @@ def dispose_asset(
             "Only a sale has proceeds. Record a scrap or write-off with none.",
         )
 
-    accumulated = accumulated_depreciation(asset)
+    # BR-FAS-020. Depreciation already posted past this date would stay on the
+    # books for days the school no longer held the asset.
+    from apps.fixedassets.models import DepreciationRunStatus
+
+    charged_to = (
+        asset.depreciation_charges.filter(run__status=DepreciationRunStatus.POSTED)
+        .order_by("-run__period_end")
+        .values_list("run__period_end", flat=True)
+        .first()
+    )
+    if charged_to is not None and disposal_date < charged_to:
+        raise FixedAssetError(
+            "disposal_before_posted_depreciation",
+            f"{asset.code} has depreciation posted to {charged_to}. "
+            "A disposal cannot be dated before that.",
+        )
+
+    # BR-FAS-018. Everything charged against the asset: depreciation and
+    # impairment both sit in accumulated depreciation, so both come out on
+    # disposal. Leaving impairment out counted it again as a loss and stranded
+    # it in that account.
+    accumulated = accumulated_depreciation(asset) + impaired_to_date(asset)
     disposal = AssetDisposal.objects.create(
         asset=asset,
         kind=kind,
@@ -348,8 +373,11 @@ def register_report(*, category=None, status=None, as_of=None):
     rows = []
     total_cost = ZERO
     total_accumulated = ZERO
+    total_impaired = ZERO
     for asset in assets:
         accumulated = accumulated_depreciation(asset)
+        # BR-FAS-018. The book value is net of impairment too.
+        impaired = impaired_to_date(asset)
         rows.append(
             {
                 "id": asset.pk,
@@ -360,7 +388,8 @@ def register_report(*, category=None, status=None, as_of=None):
                 "purchase_date": asset.purchase_date,
                 "cost": asset.cost,
                 "accumulated_depreciation": accumulated,
-                "net_book_value": asset.cost - accumulated,
+                "impairment": impaired,
+                "net_book_value": asset.cost - accumulated - impaired,
                 "department": asset.department.name if asset.department_id else None,
                 "custodian": (
                     asset.custodian.full_name if asset.custodian_id else None
@@ -370,11 +399,13 @@ def register_report(*, category=None, status=None, as_of=None):
         )
         total_cost += asset.cost
         total_accumulated += accumulated
+        total_impaired += impaired
 
     return {
         "as_of": as_of,
         "rows": rows,
         "total_cost": total_cost,
         "total_accumulated_depreciation": total_accumulated,
-        "total_net_book_value": total_cost - total_accumulated,
+        "total_impairment": total_impaired,
+        "total_net_book_value": total_cost - total_accumulated - total_impaired,
     }

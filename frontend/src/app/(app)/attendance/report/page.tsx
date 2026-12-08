@@ -129,7 +129,7 @@ export default function AttendanceReportPage() {
               description="Choose a class and date range to see attendance."
             />
           ) : report.isLoading ? (
-            <TableSkeleton rows={6} columns={4} />
+            <TableSkeleton rows={6} columns={6} />
           ) : report.isError ? (
             <ErrorState
               message="Could not load the report."
@@ -148,6 +148,7 @@ export default function AttendanceReportPage() {
                     <TableHead>Date</TableHead>
                     <TableHead className="text-end">Present</TableHead>
                     <TableHead className="text-end">Absent</TableHead>
+                    <TableHead className="text-end">Holiday</TableHead>
                     <TableHead className="text-end">Total</TableHead>
                     <TableHead className="text-end">Rate</TableHead>
                   </TableRow>
@@ -165,11 +166,15 @@ export default function AttendanceReportPage() {
                         {day.absent}
                       </TableCell>
                       <TableCell className="tabular-figures text-end">
+                        {day.holiday}
+                      </TableCell>
+                      <TableCell className="tabular-figures text-end">
                         {day.total}
                       </TableCell>
                       <TableCell className="tabular-figures text-end">
-                        {day.total > 0
-                          ? `${((day.present / day.total) * 100).toFixed(1)}%`
+                        {/* BR-ATT-005: holiday marks are not counted in the rate. */}
+                        {day.total - day.holiday > 0
+                          ? `${((day.present / (day.total - day.holiday)) * 100).toFixed(1)}%`
                           : "—"}
                       </TableCell>
                     </TableRow>

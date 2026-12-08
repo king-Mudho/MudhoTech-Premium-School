@@ -14,7 +14,9 @@ def year(db, seeded):
     from apps.schoolsettings.models import AcademicYear
 
     return AcademicYear.objects.create(
-        name="2026", start_date=date(2026, 1, 1), end_date=date(2026, 12, 31)
+        name="2026", start_date=date(2026, 1, 1), end_date=date(2026, 12, 31),
+        # "My classes" are this year's (BR-ACAD-009), as in the other apps' fixtures.
+        is_current=True,
     )
 
 

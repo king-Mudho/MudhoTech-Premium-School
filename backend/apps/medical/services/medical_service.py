@@ -11,6 +11,8 @@ BR-MED-003  Every read of a clinical record is logged.
 BR-MED-004  Deleting a medical row deletes that row and nothing else.
 BR-MED-005  An expired alert stops appearing without being destroyed.
 BR-MED-006  The learner, the practitioner and the allergy are keys, not strings.
+BR-MED-007  Staff lists show learners on roll now: a class means this year's
+            class, and a learner who has left drops off (their alerts are kept).
 """
 
 from __future__ import annotations
@@ -38,6 +40,17 @@ class MedicalError(Exception):
 
 
 # --------------------------------------------------------------------- alerts
+
+
+def _current_class_learners(class_ids):
+    """BR-MED-007. Learners in these classes this year, not in any year ever."""
+    from apps.learners.models import Enrolment
+
+    return Enrolment.objects.filter(
+        class_section_id__in=class_ids,
+        academic_year__is_current=True,
+        is_active=True,
+    ).values("learner_id")
 
 
 def active_alerts(*, learner=None, as_of=None, staff_visible_only=False):
@@ -148,17 +161,17 @@ def staff_alerts(*, class_section=None, class_ids=None, as_of=None, learner_ids=
     Legacy had one undifferentiated record behind one borrowed permission, so a
     teacher either saw everything or nothing.
     """
-    alerts = active_alerts(as_of=as_of, staff_visible_only=True)
+    # BR-MED-007. Only learners on roll; a withdrawn learner's alert is kept
+    # but no longer shown to staff.
+    alerts = active_alerts(as_of=as_of, staff_visible_only=True).filter(
+        learner__is_active=True, learner__deleted_at__isnull=True
+    )
     if learner_ids is not None:
         alerts = alerts.filter(learner_id__in=learner_ids)
     if class_ids is not None:
-        alerts = alerts.filter(
-            learner__enrolments__class_section_id__in=class_ids
-        ).distinct()
+        alerts = alerts.filter(learner_id__in=_current_class_learners(class_ids))
     if class_section is not None:
-        alerts = alerts.filter(
-            learner__enrolments__class_section=class_section
-        ).distinct()
+        alerts = alerts.filter(learner_id__in=_current_class_learners([class_section.pk]))
 
     rows = []
     for alert in alerts.order_by("learner__last_name", "learner__first_name"):
@@ -311,9 +324,7 @@ def follow_ups_due(*, as_of=None, class_ids=None):
         .order_by("follow_up_on", "learner__last_name")
     )
     if class_ids is not None:
-        records = records.filter(
-            learner__enrolments__class_section_id__in=class_ids
-        ).distinct()
+        records = records.filter(learner_id__in=_current_class_learners(class_ids))
 
     return {
         "as_of": as_of,

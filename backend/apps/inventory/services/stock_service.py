@@ -8,6 +8,8 @@ BR-INV-004  "Still out" is derived from what has come back, not from a flag.
 BR-INV-005  Due date and return date are separate fields.
 BR-INV-006  A return cannot exceed what was issued.
 BR-INV-007  Issuing writes the movement that removes the stock, atomically.
+BR-INV-008  A movement is not dated in the future.
+BR-INV-009  Stock is issued only to current staff, and received only into open stores.
 """
 
 from __future__ import annotations
@@ -66,6 +68,31 @@ def stock_on_hand(item, *, store=None, as_of=None) -> int:
     return inbound - outbound
 
 
+def available_from(item, *, store, day) -> int:
+    """
+    BR-INV-003. The most that can leave on `day` without the balance going
+    below zero on that day or any day after it.
+
+    Checking only today's balance let a backdated issue take stock that had not
+    yet arrived on the date it was booked to, so the ledger showed a negative
+    holding for the days in between.
+    """
+    balance = stock_on_hand(item, store=store, as_of=day)
+    lowest = balance
+    later = (
+        StockMovement.objects.filter(item=item, store=store, moved_on__gt=day)
+        .order_by("moved_on", "id")
+        .values_list("moved_on", "kind", "quantity")
+    )
+    current_day = None
+    for moved_on, kind, quantity in later:
+        if current_day is not None and moved_on != current_day:
+            lowest = min(lowest, balance)
+        current_day = moved_on
+        balance += quantity if kind in INBOUND_KINDS else -quantity
+    return min(lowest, balance)
+
+
 @transaction.atomic
 def record_movement(
     *,
@@ -96,11 +123,19 @@ def record_movement(
         raise InventoryError("item_inactive", f"{item.name} is not in use.")
 
     moved_on = moved_on or timezone.localdate()
+    # BR-INV-008. Stock booked for a later date counted as held today.
+    if moved_on > timezone.localdate():
+        raise InventoryError(
+            "in_the_future", "A stock movement cannot be dated in the future."
+        )
+    # BR-INV-009. A closed store can be emptied, but nothing new goes into it.
+    if kind in INBOUND_KINDS and not store.is_active and issue is None:
+        raise InventoryError("store_inactive", f"{store.name} is closed.")
 
     if kind not in INBOUND_KINDS:
         # Lock the item so two clerks cannot both take the last of it.
         locked = Item.objects.select_for_update().get(pk=item.pk)
-        available = stock_on_hand(locked, store=store)
+        available = available_from(locked, store=store, day=moved_on)
         if quantity > available:
             raise InventoryError(
                 "insufficient_stock",
@@ -158,6 +193,10 @@ def issue_item(
     `item_stock` ledger never learned that anything had gone out.
     """
     issued_on = issued_on or timezone.localdate()
+    if not issued_to.is_active:
+        raise InventoryError(
+            "staff_inactive", f"{issued_to.full_name} is no longer on the staff."
+        )
     if due_on is not None and due_on < issued_on:
         raise InventoryError(
             "due_before_issue", "An item cannot fall due before it is issued."
@@ -198,6 +237,12 @@ def return_item(*, issue, quantity=None, returned_on=None, note="", user=None) -
     is no `is_returned` flag to invert: what is still out is
     `quantity - returned_quantity`.
     """
+    # BR-INV-006. Work from the row as it stands now, locked: a second click on
+    # Return (or a second clerk) holding an older copy brought the stock back
+    # twice, since the constraint only bounds `returned_quantity`.
+    issue = ItemIssue.objects.select_for_update().select_related("item", "store").get(
+        pk=issue.pk
+    )
     if not issue.is_outstanding:
         raise InventoryError(
             "already_returned", "Everything on that issue has already come back."

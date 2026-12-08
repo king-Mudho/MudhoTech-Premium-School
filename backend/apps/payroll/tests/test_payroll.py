@@ -341,3 +341,60 @@ def test_a_payslip_is_soft_deleted(teacher, structure, run):
     payslip.delete()
     assert not Payslip.objects.filter(pk=payslip.pk).exists()
     assert Payslip.all_objects.filter(pk=payslip.pk).exists()
+
+
+# ------------------------------------------------ audit 2026-12-04 (BR-PAY-011..013)
+
+
+def test_unpaid_leave_across_two_pay_periods_is_split_between_them(teacher, structure, run, unpaid_leave):
+    """
+    BR-PAY-011. Monday 30 March to Friday 3 April is 5 unpaid days: 2 fall in
+    March and 3 in April. Each payslip deducts only its own days.
+    """
+    leave = leave_service.request_leave(
+        staff=teacher, leave_type=unpaid_leave,
+        start_date=date(2026, 3, 30), end_date=date(2026, 4, 3),
+    )
+    leave_service.decide(leave_request=leave, approve=True)
+
+    march = payroll_service.generate_payslip(run=run, staff=teacher)
+    april_run = payroll_service.create_run(period_start=date(2026, 4, 1), period_end=date(2026, 4, 30))
+    april = payroll_service.generate_payslip(run=april_run, staff=teacher)
+    assert march.unpaid_leave_days == Decimal("2.00")
+    assert april.unpaid_leave_days == Decimal("3.00")
+    assert march.unpaid_leave_days + april.unpaid_leave_days == leave.days
+
+
+def test_a_half_day_inside_the_period_still_counts_as_a_half(teacher, structure, run, unpaid_leave):
+    leave = leave_service.request_leave(
+        staff=teacher, leave_type=unpaid_leave,
+        start_date=date(2026, 3, 10), end_date=date(2026, 3, 10), days="0.5",
+    )
+    leave_service.decide(leave_request=leave, approve=True)
+    assert payroll_service.generate_payslip(run=run, staff=teacher).unpaid_leave_days == Decimal("0.50")
+
+
+def test_staff_who_left_before_the_period_are_not_paid(teacher, clerk, structure, run):
+    """BR-PAY-012. Someone who left in February gets no March payslip."""
+    teacher.left_on = date(2026, 2, 27)
+    teacher.save(update_fields=["left_on"])
+    with pytest.raises(PayrollError) as exc:
+        payroll_service.generate_payslip(run=run, staff=teacher)
+    assert exc.value.code == "not_employed_in_period"
+    result = payroll_service.generate_run(run=run)
+    assert result["generated"] == []
+    assert all(row["name"] != teacher.full_name for row in result["skipped"])
+
+
+def test_staff_who_leave_during_the_period_are_still_paid(teacher, structure, run):
+    teacher.left_on = date(2026, 3, 20)
+    teacher.save(update_fields=["left_on"])
+    assert payroll_service.generate_payslip(run=run, staff=teacher).net_pay > 0
+
+
+def test_pay_runs_cannot_overlap(run):
+    """BR-PAY-013. Overlapping runs would pay the same days twice."""
+    with pytest.raises(PayrollError) as exc:
+        payroll_service.create_run(period_start=date(2026, 3, 15), period_end=date(2026, 4, 14))
+    assert exc.value.code == "run_overlaps"
+    payroll_service.create_run(period_start=date(2026, 4, 1), period_end=date(2026, 4, 30))

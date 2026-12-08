@@ -239,3 +239,48 @@ def test_two_reconciliations_cannot_cover_the_same_account_and_date(bank, period
             account=bank, statement_date=date(2026, 3, 31), statement_balance=Decimal("0")
         )
     assert exc.value.code == "reconciliation_exists"
+
+
+def test_the_next_months_reconciliation_counts_last_months_cleared_lines_as_cleared(bank, banked, period, chart):
+    """
+    BR-FIN-034. March cleared all three deposits. In April the bank shows them
+    plus April's own deposit; they cannot be cleared again, so April must treat
+    them as already on a statement, or it can never balance.
+    """
+    march = reconciliation_service.open_reconciliation(
+        account=bank, statement_date=date(2026, 3, 31), statement_balance=Decimal("1750")
+    )
+    for entry in banked:
+        reconciliation_service.clear_line(reconciliation=march, line_id=_bank_line(entry, bank).pk)
+    reconciliation_service.complete(reconciliation=march)
+
+    april_deposit = posting_service.create_entry(
+        entry_date=date(2026, 4, 10), narration="Deposit 10 April",
+        lines=[{"account": chart["1100"], "debit": Decimal("300")},
+               {"account": chart["4000"], "credit": Decimal("300")}],
+    )
+    april = reconciliation_service.open_reconciliation(
+        account=bank, statement_date=date(2026, 4, 30), statement_balance=Decimal("2050")
+    )
+    reconciliation_service.clear_line(reconciliation=april, line_id=_bank_line(april_deposit, bank).pk)
+    result = reconciliation_service.summary(april)
+    assert result["uncleared"] == []
+    assert result["reconciled"] is True
+    reconciliation_service.complete(reconciliation=april)
+
+
+def test_a_line_cleared_in_a_later_month_was_still_outstanding_earlier(bank, banked, period):
+    """Looking back at March, a deposit the bank only showed in April was outstanding then."""
+    march = reconciliation_service.open_reconciliation(
+        account=bank, statement_date=date(2026, 3, 31), statement_balance=Decimal("1500")
+    )
+    for entry in banked[:2]:
+        reconciliation_service.clear_line(reconciliation=march, line_id=_bank_line(entry, bank).pk)
+    april = reconciliation_service.open_reconciliation(
+        account=bank, statement_date=date(2026, 4, 30), statement_balance=Decimal("1750")
+    )
+    reconciliation_service.clear_line(reconciliation=april, line_id=_bank_line(banked[2], bank).pk)
+    march_result = reconciliation_service.summary(march)
+    assert [row["entry"] for row in march_result["uncleared"]] == [banked[2].number]
+    assert march_result["reconciled"] is True
+    assert reconciliation_service.summary(april)["reconciled"] is True

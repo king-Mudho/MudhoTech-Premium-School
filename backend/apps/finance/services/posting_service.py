@@ -49,16 +49,17 @@ def _quantise(value) -> Decimal:
     return Decimal(str(value)).quantize(QUANTUM, rounding=ROUND_HALF_UP)
 
 
-def period_for(entry_date) -> FiscalPeriod:
+def period_for(entry_date, *, lock=False) -> FiscalPeriod:
     """
     The fiscal period a date falls in.
 
     Legacy's `bankrec_yrperiod` was a list of year strings used to populate a
     dropdown; no transaction was ever tied to one.
     """
-    period = FiscalPeriod.objects.filter(
-        start_date__lte=entry_date, end_date__gte=entry_date
-    ).first()
+    periods = FiscalPeriod.objects.filter(start_date__lte=entry_date, end_date__gte=entry_date)
+    # Locking makes a posting and a period close take turns, so nothing can
+    # post into a period in the moment it is being closed.
+    period = (periods.select_for_update() if lock else periods).first()
     if period is None:
         raise FinanceError(
             "no_fiscal_period",
@@ -168,7 +169,7 @@ def create_entry(
     at once interleaved their lines, and `delete_temp()` cleared both.
     """
     normalised = _validate_lines(lines)
-    period = period_for(entry_date)
+    period = period_for(entry_date, lock=post)
 
     if post and period.is_closed:
         raise FinanceError(
@@ -216,8 +217,9 @@ def post_entry(*, entry: JournalEntry, user=None) -> JournalEntry:
             for line in entry.lines.select_related("account")
         ]
     )
-    if entry.period.is_closed:
-        raise FinanceError("period_closed", f"{entry.period.name} is closed.")
+    period = FiscalPeriod.objects.select_for_update().get(pk=entry.period_id)
+    if period.is_closed:
+        raise FinanceError("period_closed", f"{period.name} is closed.")
 
     entry.status = EntryStatus.POSTED
     entry.posted_at = timezone.now()
@@ -249,7 +251,7 @@ def reverse_entry(*, entry: JournalEntry, on_date=None, user=None) -> JournalEnt
         )
 
     on_date = on_date or entry.entry_date
-    period = period_for(on_date)
+    period = period_for(on_date, lock=True)
     if period.is_closed:
         raise FinanceError("period_closed", f"{period.name} is closed.")
 
@@ -299,6 +301,7 @@ def close_period(*, period: FiscalPeriod, user=None) -> FiscalPeriod:
     Refused while any draft entry sits inside it — closing the books over an
     unposted entry loses it silently.
     """
+    period = FiscalPeriod.objects.select_for_update().get(pk=period.pk)
     if period.is_closed:
         return period
 

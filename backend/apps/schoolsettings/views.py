@@ -1,4 +1,5 @@
-from django.db import transaction
+import io
+
 from drf_spectacular.utils import extend_schema
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
@@ -9,6 +10,7 @@ from rest_framework.views import APIView
 from apps.core.exceptions import build_error
 from apps.core.permissions import HasModulePermission
 
+from .services import settings_service
 from .models import (
     AcademicTerm,
     AcademicYear,
@@ -31,6 +33,19 @@ from .serializers import (
 
 class AuditedViewSet(viewsets.ModelViewSet):
     permission_classes = [HasModulePermission]
+    #: BR-SYS-002. A service function that refuses to remove a record in use.
+    delete_with = None
+
+    def destroy(self, request, *args, **kwargs):
+        if self.delete_with is None:
+            return super().destroy(request, *args, **kwargs)
+        try:
+            self.delete_with(self.get_object())
+        except settings_service.SettingInUse as exc:
+            return build_error(
+                exc.code, exc.message, status_code=status.HTTP_409_CONFLICT
+            )
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
     def perform_create(self, serializer):
         serializer.save(created_by=self.request.user, updated_by=self.request.user)
@@ -61,6 +76,67 @@ class SchoolView(APIView):
         return Response(serializer.data)
 
 
+class SchoolLogoView(APIView):
+    """
+    Upload (POST, multipart `file`) or remove (DELETE) the school logo.
+
+    The upload is checked and re-encoded as PNG (`certificates.branding`), so
+    only plain pixels are kept. It prints on certificates and reports.
+    """
+
+    permission_classes = [HasModulePermission]
+    permission_module = "administration.school"
+    # The school record is never deleted; removing its logo is an edit to it.
+    permission_action_map = {"post": "change", "delete": "change"}
+
+    def get(self, request):
+        """The current logo as a PNG data URI, for the settings page to show."""
+        from PIL import Image
+
+        from apps.certificates.branding import png_data_uri
+
+        school = School.load()
+        if not school.logo:
+            return Response({"logo": None, "width_px": None, "height_px": None})
+        with school.logo.open("rb") as fh:
+            data = fh.read()
+        with Image.open(io.BytesIO(data)) as img:
+            width, height = img.size
+        return Response({"logo": png_data_uri(data), "width_px": width, "height_px": height})
+
+    def post(self, request):
+        from django.core.files.base import ContentFile
+
+        from apps.certificates.branding import ImageRejected, clean_image
+        from apps.core.exceptions import build_error
+
+        upload = request.FILES.get("file")
+        if upload is None:
+            return build_error("file_required", "Choose an image to upload.")
+        try:
+            image = clean_image(upload, kind="logo")
+        except ImageRejected as exc:
+            return build_error(exc.code, exc.message)
+        school = School.load()
+        old = school.logo.name if school.logo else ""
+        school.logo.save("school-logo.png", ContentFile(image.png), save=False)
+        school.updated_by = request.user
+        school.save()
+        if old and old != school.logo.name:
+            school.logo.storage.delete(old)
+        return Response({**SchoolSerializer(school).data, "logo_width_px": image.width,
+                         "logo_height_px": image.height})
+
+    def delete(self, request):
+        school = School.load()
+        if school.logo:
+            school.logo.delete(save=False)
+            school.logo = None
+            school.updated_by = request.user
+            school.save()
+        return Response(SchoolSerializer(school).data)
+
+
 class CurrencyViewSet(AuditedViewSet):
     """
     The single currency master.
@@ -77,6 +153,7 @@ class CurrencyViewSet(AuditedViewSet):
     search_fields = ("code", "name")
     filterset_fields = ("is_active", "is_base")
     permission_action_map = {"set_base": "change", "base": "view"}
+    delete_with = staticmethod(settings_service.delete_currency)
 
     def perform_create(self, serializer):
         serializer.save()
@@ -122,16 +199,12 @@ class AcademicYearViewSet(AuditedViewSet):
     permission_module = "administration.academic_year"
     search_fields = ("name",)
     permission_action_map = {"set_current": "change"}
+    delete_with = staticmethod(settings_service.delete_academic_year)
 
     @extend_schema(summary="Make this the current academic year", request=None)
     @action(detail=True, methods=["post"], url_path="set-current")
     def set_current(self, request, pk=None):
-        year = self.get_object()
-        with transaction.atomic():
-            AcademicYear.objects.filter(is_current=True).update(is_current=False)
-            year.is_current = True
-            year.updated_by = request.user
-            year.save(update_fields=["is_current", "updated_by", "updated_at"])
+        year = settings_service.set_current_year(self.get_object(), user=request.user)
         return Response(self.get_serializer(year).data)
 
 
@@ -142,16 +215,12 @@ class AcademicTermViewSet(AuditedViewSet):
     filterset_fields = ("year", "is_current")
     search_fields = ("name",)
     permission_action_map = {"set_current": "change"}
+    delete_with = staticmethod(settings_service.delete_academic_term)
 
-    @extend_schema(summary="Make this the current term", request=None)
+    @extend_schema(summary="Make this the current term (and its year)", request=None)
     @action(detail=True, methods=["post"], url_path="set-current")
     def set_current(self, request, pk=None):
-        term = self.get_object()
-        with transaction.atomic():
-            AcademicTerm.objects.filter(is_current=True).update(is_current=False)
-            term.is_current = True
-            term.updated_by = request.user
-            term.save(update_fields=["is_current", "updated_by", "updated_at"])
+        term = settings_service.set_current_term(self.get_object(), user=request.user)
         return Response(self.get_serializer(term).data)
 
 

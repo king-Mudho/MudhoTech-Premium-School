@@ -3,8 +3,11 @@ Academic structure business rules.
 
 BR-ACAD-002  A class level is created together with at least one section, atomically.
 BR-ACAD-003  Removing a class level removes its class-sections.
-BR-ACAD-011  A class-section in use (allocations / class teachers) cannot be removed.
-BR-ACAD-009  Teachers see only the class-sections they are attached to.
+BR-ACAD-011  A class-section in use (allocations, class teachers, enrolments,
+             exams, homework, downloads, anything that points at it) cannot be
+             removed.
+BR-ACAD-009  Teachers see only the class-sections they are attached to, in the
+             current academic year unless another year is named.
 """
 
 from django.db import transaction
@@ -103,6 +106,14 @@ def set_class_level_sections(*, class_level, section_ids, user=None):
 
 
 def _assert_class_section_unused(class_section):
+    """
+    BR-ACAD-011. Refuse while anything points at the class-section.
+
+    Checking only allocations and class teachers let a class with pupils reach
+    the database, which refused it (a server error), and let one with
+    downloads through, which deleted them with it. Every relation is checked,
+    so a module added later is covered too.
+    """
     if SubjectAllocation.objects.filter(class_section=class_section).exists():
         raise AcademicStructureError(
             "class_section_in_use",
@@ -113,8 +124,28 @@ def _assert_class_section_unused(class_section):
             "class_section_in_use",
             f"{class_section} has a class teacher assigned and cannot be removed.",
         )
+    for relation in class_section._meta.related_objects:
+        if relation.one_to_many or relation.one_to_one:
+            if relation.related_model._default_manager.filter(
+                **{relation.field.name: class_section}
+            ).exists():
+                raise AcademicStructureError(
+                    "class_section_in_use",
+                    f"{class_section} still has "
+                    f"{relation.related_model._meta.verbose_name_plural} and "
+                    "cannot be removed.",
+                )
+        elif relation.many_to_many:
+            if getattr(class_section, relation.get_accessor_name()).exists():
+                raise AcademicStructureError(
+                    "class_section_in_use",
+                    f"{class_section} is still linked to "
+                    f"{relation.related_model._meta.verbose_name_plural} and "
+                    "cannot be removed.",
+                )
 
 
+@transaction.atomic
 def delete_class_level(class_level):
     """
     BR-ACAD-003: legacy removed the class row then manually deleted its
@@ -142,7 +173,13 @@ def own_class_sections(user, academic_year=None):
     """
     allocations = SubjectAllocation.objects.filter(teacher=user)
     class_teacher_of = ClassTeacher.objects.filter(teacher=user)
-    if academic_year is not None:
+    if academic_year is None:
+        # BR-ACAD-009. A section is reused every year, so "mine" means the
+        # current year: having taught Grade 4 A last year does not make this
+        # year's Grade 4 A (and its pupils' records) yours.
+        allocations = allocations.filter(academic_year__is_current=True)
+        class_teacher_of = class_teacher_of.filter(academic_year__is_current=True)
+    else:
         allocations = allocations.filter(academic_year=academic_year)
         class_teacher_of = class_teacher_of.filter(academic_year=academic_year)
 

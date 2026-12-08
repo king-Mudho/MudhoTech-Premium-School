@@ -22,6 +22,9 @@ BR-PAY-007  Net pay can never be negative.
 BR-PAY-008  A payslip is generated against the structure in force on the pay date.
 BR-PAY-009  An approved run is immutable.
 BR-PAY-010  Payroll posts to the ledger.
+BR-PAY-011  Unpaid leave is charged to the period its days fall in.
+BR-PAY-012  Nobody who left before a period is paid for it.
+BR-PAY-013  Pay runs never overlap.
 """
 
 from __future__ import annotations
@@ -96,17 +99,24 @@ def unpaid_leave_days(staff, *, period_start, period_end) -> Decimal:
     `'leave_deduction' => '0'` in the insert, so none of it ever reached a
     payslip.
     """
-    total = (
-        LeaveRequest.objects.filter(
-            staff=staff,
-            status=LeaveStatus.APPROVED,
-            leave_type__is_paid=False,
-            start_date__lte=period_end,
-            end_date__gte=period_start,
-        ).aggregate(t=Sum("days"))["t"]
-        or ZERO
+    requests = LeaveRequest.objects.filter(
+        staff=staff,
+        status=LeaveStatus.APPROVED,
+        leave_type__is_paid=False,
+        start_date__lte=period_end,
+        end_date__gte=period_start,
     )
-    return Decimal(total)
+    total = ZERO
+    for leave in requests:
+        # BR-PAY-011. A request that runs into the next period is charged in
+        # proportion to its working days on each side, so the days are never
+        # deducted twice and a half day stays a half day.
+        inside = _working_days(max(leave.start_date, period_start), min(leave.end_date, period_end))
+        whole = _working_days(leave.start_date, leave.end_date)
+        if whole == 0:
+            continue
+        total += Decimal(leave.days) if inside == whole else Decimal(leave.days) * inside / whole
+    return total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
 def calculate(
@@ -237,6 +247,15 @@ def create_run(*, period_start, period_end, name=None, note="", user=None) -> Pa
         period_start=period_start, period_end=period_end
     ).exists():
         raise PayrollError("run_exists", "A run for that period already exists.")
+    # BR-PAY-013. Overlapping runs would pay the shared days twice.
+    clash = PayrollRun.objects.filter(
+        period_start__lte=period_end, period_end__gte=period_start
+    ).order_by("period_start").first()
+    if clash:
+        raise PayrollError(
+            "run_overlaps",
+            f"{clash.name} ({clash.period_start} to {clash.period_end}) already covers part of that period.",
+        )
 
     return PayrollRun.objects.create(
         period_start=period_start,
@@ -257,10 +276,20 @@ def generate_payslip(*, run, staff, user=None) -> Payslip:
     well as this check, because legacy's `checkPayslip` guard was the only thing
     standing between an employee and two payslips.
     """
+    # Lock the run: approval locks it too, so no payslip is added to a run
+    # whose total is being posted.
+    run = PayrollRun.objects.select_for_update().get(pk=run.pk)
     if run.status != PayrollRunStatus.DRAFT:
         raise PayrollError(
             "run_not_draft",
             f"{run.name} is {run.get_status_display().lower()} and cannot be changed.",
+        )
+    # BR-PAY-012. Leaving during the period is still paid (any pro-rating is a
+    # policy decision); leaving before it is not.
+    if staff.left_on and staff.left_on < run.period_start:
+        raise PayrollError(
+            "not_employed_in_period",
+            f"{staff.full_name} left on {staff.left_on}, before {run.name} began.",
         )
     if Payslip.objects.filter(run=run, staff=staff).exists():
         raise PayrollError(
@@ -321,6 +350,9 @@ def generate_run(*, run, staff_queryset=None, user=None) -> dict:
     from apps.staff.models import StaffProfile
 
     staff_list = staff_queryset if staff_queryset is not None else StaffProfile.objects.all()
+    # BR-PAY-012. People who had left before the period are not candidates at
+    # all, rather than a growing list of "skipped" former staff every month.
+    staff_list = staff_list.exclude(left_on__lt=run.period_start)
     generated, skipped = [], []
     for staff in staff_list:
         if Payslip.objects.filter(run=run, staff=staff).exists():
@@ -337,7 +369,8 @@ def generate_run(*, run, staff_queryset=None, user=None) -> dict:
 
 @transaction.atomic
 def delete_payslip(*, payslip) -> None:
-    if payslip.run.status != PayrollRunStatus.DRAFT:
+    run = PayrollRun.objects.select_for_update().get(pk=payslip.run_id)
+    if run.status != PayrollRunStatus.DRAFT:
         raise PayrollError(
             "run_not_draft", "The run is no longer a draft. Payslips are fixed."
         )
@@ -360,6 +393,8 @@ def approve_run(*, run, user=None) -> PayrollRun:
     from apps.finance.services import posting_service
     from apps.finance.services.posting_service import FinanceError
 
+    # BR-PAY-009. Lock, so approving twice at once posts the run once.
+    run = PayrollRun.objects.select_for_update().get(pk=run.pk)
     if run.status != PayrollRunStatus.DRAFT:
         raise PayrollError("run_not_draft", f"{run.name} is already approved.")
 
@@ -459,6 +494,7 @@ def mark_paid(*, run, paid_on=None, cash_account=None, user=None) -> PayrollRun:
     from apps.finance.services import posting_service
     from apps.finance.services.posting_service import FinanceError
 
+    run = PayrollRun.objects.select_for_update().get(pk=run.pk)
     if run.status != PayrollRunStatus.APPROVED:
         raise PayrollError(
             "run_not_approved", f"{run.name} must be approved before it is paid."

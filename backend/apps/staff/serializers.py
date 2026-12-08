@@ -106,7 +106,9 @@ class StaffDetailSerializer(serializers.ModelSerializer):
             "roles",
             "documents",
         )
-        read_only_fields = ("employee_id", "left_on")
+        # BR-STF-006: `is_active` changes only through set-active, which also
+        # switches the login; an edit would leave the two out of step.
+        read_only_fields = ("employee_id", "left_on", "is_active")
 
     @extend_schema_field(RoleSummarySerializer(many=True))
     def get_roles(self, obj):
@@ -148,6 +150,11 @@ class StaffCreateSerializer(serializers.Serializer):
     joined_on = serializers.DateField(required=False)
     contract_type = serializers.CharField(required=False)
     note = serializers.CharField(required=False, allow_blank=True)
+
+
+class SetActiveSerializer(serializers.Serializer):
+    is_active = serializers.BooleanField()
+    left_on = serializers.DateField(required=False, allow_null=True)
 
 
 class AssignRolesSerializer(serializers.Serializer):

@@ -6,7 +6,14 @@ from rest_framework import serializers
 from rest_framework.views import APIView
 
 from apps.billing.models import OnlinePaymentAttempt, OnlinePaymentReviewEvent
+from datetime import timedelta
+
 from apps.billing.services.paynow_initiation import STALE_SEND_AFTER
+
+# An EcoCash prompt expires within minutes. An attempt still awaiting an outcome
+# after this long has probably lost its callback, and it blocks the learner's
+# next online payment, so finance needs to see it (BR-BIL-024).
+AWAITING_REVIEW_AFTER = timedelta(minutes=30)
 from apps.core.pagination import DefaultPagination
 from apps.core.permissions import HasModulePermission
 from apps.core.serialization import stringify_decimals
@@ -50,7 +57,9 @@ class PaynowReviewQueueView(APIView):
         stale_before = timezone.now() - STALE_SEND_AFTER
         uncertain = (Q(status="pending", initiation_state="unknown")
                      | Q(status="pending", initiation_state="sending", initiation_started_at__lte=stale_before)
-                     | Q(status="pending", initiation_state="ready", client_request_id__isnull=False, created_at__lte=stale_before))
+                     | Q(status="pending", initiation_state="ready", client_request_id__isnull=False, created_at__lte=stale_before)
+                     | Q(status="pending", initiation_state="awaiting",
+                         initiation_started_at__lte=timezone.now() - AWAITING_REVIEW_AFTER))
         queryset = (OnlinePaymentAttempt.objects.filter(
                         Q(requires_review=True) | Q(status="confirmed", payment__isnull=True) | uncertain)
                     .select_related("learner", "payment")

@@ -70,51 +70,71 @@
 }
 
 :root {
-  /* MudhoTech blue and white, matched to the supplied logo. */
-  --background: oklch(0.985 0.003 240);
-  --foreground: oklch(0.215 0.018 250);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.215 0.018 250);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.215 0.018 250);
+  /* Educlass palette, sampled from its public preview images (2026-12-04):
+     soft-blue page, white cards, deep navy text, blue actions, amber accents.
+     Buttons and links use a slightly deeper blue (#1f66d6) than the sampled
+     #2374ee so white text on them meets WCAG AA (5.3:1 against 4.4:1).
+     Printed documents keep the logo blue (#0466c1); see print-document-header. */
+  --background: #e7f1ff;
+  --foreground: #063852;
+  --card: #ffffff;
+  --card-foreground: #063852;
+  --popover: #ffffff;
+  --popover-foreground: #063852;
 
-  --primary: #0466c1;
-  --primary-foreground: oklch(0.99 0.005 195);
+  --primary: #1f66d6;
+  --primary-foreground: #ffffff;
 
-  --secondary: oklch(0.965 0.008 220);
-  --secondary-foreground: oklch(0.32 0.028 225);
-  --muted: oklch(0.968 0.005 235);
-  --muted-foreground: oklch(0.505 0.018 240);
-  --accent: oklch(0.955 0.025 250);
-  --accent-foreground: oklch(0.34 0.10 250);
+  --secondary: #eef5ff;
+  --secondary-foreground: #063852;
+  --muted: #f2f7ff;
+  --muted-foreground: #5b6b7f;
+  --accent: #eaf2ff;
+  --accent-foreground: #1f66d6;
 
   --destructive: oklch(0.575 0.216 26);
   --success: oklch(0.575 0.115 158);
   --success-foreground: oklch(0.985 0.01 158);
-  --warning: oklch(0.78 0.135 78);
-  --warning-foreground: oklch(0.34 0.06 70);
+  --warning: #ffb700;
+  --warning-foreground: #063852;
 
-  --border: oklch(0.925 0.005 240);
-  --input: oklch(0.912 0.006 240);
-  --ring: #0466c1;
+  --border: #e0ecfc;
+  --input: #d5e3f7;
+  --ring: #2374ee;
 
-  --chart-1: #0466c1;
-  --chart-2: oklch(0.66 0.13 72);
-  --chart-3: oklch(0.55 0.115 268);
+  --chart-1: #2374ee;
+  --chart-2: #ffb700;
+  --chart-3: #063852;
   --chart-4: oklch(0.62 0.12 158);
   --chart-5: oklch(0.60 0.16 26);
 
-  --radius: 0.625rem;
+  /* Data-viz roles (validated: categorical adjacent and first-three all-pairs
+     CVD-safe on #ffffff; ordinal ramp monotone with a 2:1 light end). Text in
+     charts uses the text tokens, never these. */
+  --viz-1: #2374ee;
+  --viz-2: #f47230;
+  --viz-3: #00b894;
+  --viz-4: #f2a600;
+  --viz-ord-1: #84b9f3;
+  --viz-ord-2: #338ced;
+  --viz-ord-3: #2370cd;
+  --viz-ord-4: #0f4a96;
+  --viz-grid: #e7eef8;
+  --viz-axis: #c2cfdf;
+  --viz-surface: #ffffff;
 
-  /* Deep blue keeps navigation distinct while echoing the logo. */
-  --sidebar: oklch(0.235 0.055 255);
-  --sidebar-foreground: oklch(0.86 0.01 235);
-  --sidebar-primary: oklch(0.75 0.12 245);
-  --sidebar-primary-foreground: oklch(0.14 0.02 235);
-  --sidebar-accent: oklch(0.30 0.02 243);
-  --sidebar-accent-foreground: oklch(0.98 0.004 220);
-  --sidebar-border: oklch(1 0 0 / 8%);
-  --sidebar-ring: oklch(0.75 0.12 245);
+  --radius: 0.75rem;
+
+  /* Educlass uses a white navigation panel; the active item gets a pale blue
+     row and a blue marker. */
+  --sidebar: #ffffff;
+  --sidebar-foreground: #063852;
+  --sidebar-primary: #2374ee;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #eaf2ff;
+  --sidebar-accent-foreground: #1f66d6;
+  --sidebar-border: #e0ecfc;
+  --sidebar-ring: #2374ee;
 }
 
 .dark {
@@ -150,6 +170,19 @@
   --chart-3: oklch(0.70 0.10 268);
   --chart-4: oklch(0.72 0.11 158);
   --chart-5: oklch(0.70 0.15 26);
+
+  /* Data-viz roles, stepped for the dark card (#161f26), validated separately. */
+  --viz-1: #338ced;
+  --viz-2: #e76624;
+  --viz-3: #00a888;
+  --viz-4: #d28e05;
+  --viz-ord-1: #9dc8f7;
+  --viz-ord-2: #519ced;
+  --viz-ord-3: #257de0;
+  --viz-ord-4: #1757ac;
+  --viz-grid: #26313b;
+  --viz-axis: #3e4a55;
+  --viz-surface: #161f26;
 
   --sidebar: oklch(0.205 0.016 244);
   --sidebar-foreground: oklch(0.90 0.008 225);
@@ -228,6 +261,9 @@
   }
 }
 
+@page a4-landscape { size: A4 landscape; margin: 0; }
+@page a4-portrait { size: A4 portrait; margin: 0; }
+
 @media print {
   .app-header, .app-sidebar { display: none !important; }
   main { padding: 0 !important; }
@@ -244,6 +280,14 @@
   }
   body:has(.print-region) .print\:hidden { display: none !important; }
   body:has(.print-region) .print-region .overflow-x-auto { overflow: visible; }
+  /* Design-pack artwork prints at true size on a page sized to match. */
+  body:has(.print-region) .print-region.print-a4-landscape { page: a4-landscape; width: 297mm; }
+  body:has(.print-region) .print-region.print-a4-portrait { page: a4-portrait; width: 210mm; }
+  body:has(.print-region) .print-region img { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .card-sheet-page { overflow: hidden; }
+  .card-sheet-page + .card-sheet-page { break-before: page; }
+  .report-print-page { display: block; width: 210mm; height: 297mm; }
+  .report-print-page + .report-print-page { break-before: page; }
   body:has(.print-region) .print-region.id-card-print {
     width: 85.6mm;
     min-height: 53.98mm;

@@ -1,6 +1,7 @@
 import csv
 
 from django.http import FileResponse, HttpResponse
+from django.utils.dateparse import parse_date
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
@@ -38,10 +39,39 @@ class HomeworkViewSet(viewsets.ModelViewSet):
     ordering_fields = ("assigned_on", "due_on")
     permission_action_map = {"evaluations": "view", "evaluate": "change"}
 
+    def _not_your_class(self, *, academic_year, class_section, subject):
+        """BR-HW-007. None when the caller teaches this, else a 403."""
+        if homework_service.may_manage(
+            self.request.user,
+            academic_year=academic_year,
+            class_section=class_section,
+            subject=subject,
+        ):
+            return None
+        return build_error(
+            "not_your_class",
+            "You can set and mark homework only for a class and subject you teach.",
+            status_code=status.HTTP_403_FORBIDDEN,
+        )
+
+    def _not_yours(self, homework):
+        return self._not_your_class(
+            academic_year=homework.academic_year,
+            class_section=homework.class_section,
+            subject=homework.subject,
+        )
+
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
+        denied = self._not_your_class(
+            academic_year=data["academic_year"],
+            class_section=data["class_section"],
+            subject=data["subject"],
+        )
+        if denied:
+            return denied
         try:
             homework = homework_service.assign_homework(
                 academic_year=data["academic_year"],
@@ -61,8 +91,35 @@ class HomeworkViewSet(viewsets.ModelViewSet):
             self.get_serializer(homework).data, status=status.HTTP_201_CREATED
         )
 
-    def perform_update(self, serializer):
-        serializer.save(updated_by=self.request.user)
+    def update(self, request, *args, **kwargs):
+        homework = self.get_object()
+        denied = self._not_yours(homework)
+        if denied:
+            return denied
+        serializer = self.get_serializer(
+            homework, data=request.data, partial=kwargs.pop("partial", False)
+        )
+        serializer.is_valid(raise_exception=True)
+        changes = serializer.validated_data
+        denied = self._not_your_class(
+            academic_year=changes.get("academic_year", homework.academic_year),
+            class_section=changes.get("class_section", homework.class_section),
+            subject=changes.get("subject", homework.subject),
+        )
+        if denied:
+            return denied
+        try:
+            homework_service.check_edit(homework=homework, changes=changes)
+        except homework_service.HomeworkError as exc:
+            return build_error(exc.code, exc.message, status_code=status.HTTP_409_CONFLICT)
+        serializer.save(updated_by=request.user)
+        return Response(serializer.data)
+
+    def destroy(self, request, *args, **kwargs):
+        denied = self._not_yours(self.get_object())
+        if denied:
+            return denied
+        return super().destroy(request, *args, **kwargs)
 
     @extend_schema(summary="Download the homework attachment", responses={200: None})
     @action(detail=True, methods=["get"], url_path="attachment")
@@ -107,6 +164,9 @@ class HomeworkViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=["post"])
     def evaluate(self, request, pk=None):
         homework = self.get_object()
+        denied = self._not_yours(homework)
+        if denied:
+            return denied
         serializer = RecordEvaluationsSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
@@ -167,12 +227,19 @@ class HomeworkReportView(APIView):
         ).first()
         subject = Subject.objects.filter(pk=request.query_params.get("subject")).first()
 
+        dates = {}
+        for name in ("date_from", "date_to"):
+            raw = request.query_params.get(name)
+            dates[name] = parse_date(raw) if raw else None
+            if raw and dates[name] is None:
+                return build_error("invalid_date", f"{name} must be YYYY-MM-DD.")
+
         rows = homework_service.homework_report(
             academic_year=year,
             class_section=class_section,
             subject=subject,
-            date_from=request.query_params.get("date_from"),
-            date_to=request.query_params.get("date_to"),
+            date_from=dates["date_from"],
+            date_to=dates["date_to"],
         )
 
         # NB: `export`, not `format` — DRF reserves `format` for content

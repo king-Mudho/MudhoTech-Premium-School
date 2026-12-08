@@ -37,7 +37,7 @@ function AcademicContextBadge() {
   if (!year) return null;
 
   return (
-    <span className="hidden items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1 text-xs font-medium text-muted-foreground sm:inline-flex">
+    <span className="hidden items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1 text-xs font-medium text-muted-foreground lg:inline-flex">
       <CalendarDays className="size-3.5 text-primary" aria-hidden />
       <span className="text-foreground">{year}</span>
       {term ? <span className="text-muted-foreground/70">·</span> : null}
@@ -84,7 +84,7 @@ export function Header() {
 
       <AcademicContextBadge />
       <KnowledgeAssistant />
-      <Button variant="ghost" size="icon" onClick={() => window.print()} aria-label="Print current page" title="Print page"><Printer className="size-4" aria-hidden /></Button>
+      <Button variant="ghost" size="icon" className="hidden sm:inline-flex" onClick={() => window.print()} aria-label="Print current page" title="Print page"><Printer className="size-4" aria-hidden /></Button>
       <QuickActions />
       <NotificationsBell />
 
@@ -98,7 +98,7 @@ export function Header() {
             <span className="grid size-7 place-items-center rounded-full bg-primary text-[0.7rem] font-semibold text-primary-foreground ring-2 ring-primary/15">
               {initials}
             </span>
-            <span className="hidden text-sm font-medium sm:inline">
+            <span className="hidden text-sm font-medium xl:inline">
               {user?.full_name}
             </span>
           </Button>

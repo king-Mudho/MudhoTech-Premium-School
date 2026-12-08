@@ -9,6 +9,7 @@ from .views import (
     GradeBandViewSet,
     GradeScaleViewSet,
     NumberSequenceViewSet,
+    SchoolLogoView,
     SchoolView,
 )
 
@@ -24,6 +25,7 @@ router.register("number-sequences", NumberSequenceViewSet, basename="number-sequ
 
 urlpatterns = [
     path("school/", SchoolView.as_view(), name="school"),
+    path("school/logo/", SchoolLogoView.as_view(), name="school-logo"),
     path("current-context/", CurrentContextView.as_view(), name="current-context"),
     path("", include(router.urls)),
 ]

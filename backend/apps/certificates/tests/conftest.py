@@ -9,6 +9,13 @@ from apps.learners.models import Enrolment, Learner
 from apps.schoolsettings.models import AcademicYear
 
 
+def approved(template):
+    """Test setup: mark a design approved, as review would (BR-CRT-020)."""
+    template.status = "approved"
+    template.save(update_fields=["status"])
+    return template
+
+
 @pytest.fixture
 def year(db, seeded):
     return AcademicYear.objects.create(
@@ -39,6 +46,7 @@ def transfer_template(db, seeded):
             "Issued on [issued_on] under serial [serial]."
         ),
         center_header="Transfer Certificate",
+        status="approved",  # issuing needs an approved design (BR-CRT-020)
     )
 
 
@@ -48,6 +56,7 @@ def staff_template(db, seeded):
         name="Service Certificate",
         audience="staff",
         body="[name] ([employee_id]) served as [designation] from [joined_on].",
+        status="approved",
     )
 
 
@@ -59,6 +68,7 @@ def learner_card(db, seeded):
         title="Student Identity Card",
         visible_fields=["admission_no", "name", "class", "dob", "blood_group"],
         valid_months=12,
+        status="approved",
     )
 
 

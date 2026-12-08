@@ -272,3 +272,167 @@ def test_cashier_cannot_edit_academic_years(db):
         format="json",
     )
     assert response.status_code == 403
+
+
+# ------------------------------------------------------------------ the audit
+
+
+def _superuser_client():
+    user = User.objects.create_superuser(username="root", password="x")
+    client = APIClient(raise_request_exception=False)
+    client.force_authenticate(user=user)
+    return client
+
+
+def _allocation(year):
+    from apps.academics.models import (
+        ClassLevel,
+        ClassSection,
+        Section,
+        Subject,
+        SubjectAllocation,
+    )
+
+    class_section = ClassSection.objects.create(
+        class_level=ClassLevel.objects.create(name="Grade 1"),
+        section=Section.objects.create(name="A"),
+    )
+    return SubjectAllocation.objects.create(
+        academic_year=year,
+        class_section=class_section,
+        subject=Subject.objects.create(name="Mathematics"),
+        teacher=User.objects.create_user(username="teach", password="x"),
+    )
+
+
+@pytest.mark.django_db
+def test_a_year_in_use_cannot_be_deleted(year):
+    """BR-SYS-002. Refused with a reason, not a server error or a silent cascade."""
+    from apps.academics.models import SubjectAllocation
+    from apps.learners.models import Enrolment, Learner
+
+    client = _superuser_client()
+    allocation = _allocation(year)
+
+    response = client.delete(reverse("v1:schoolsettings:academic-year-detail", args=[year.pk]))
+    assert response.status_code == 409
+    assert response.data["error"]["code"] == "academic_year_in_use"
+    assert SubjectAllocation.objects.filter(pk=allocation.pk).exists()
+
+    learner = Learner.objects.create(
+        admission_no="T1", first_name="Test", last_name="Learner", gender="M"
+    )
+    Enrolment.objects.create(
+        learner=learner, academic_year=year, class_section=allocation.class_section
+    )
+    response = client.delete(reverse("v1:schoolsettings:academic-year-detail", args=[year.pk]))
+    assert response.status_code == 409
+
+    # A year nothing uses can still be removed, with its unused terms.
+    spare = AcademicYear.objects.create(
+        name="2031", start_date=date(2031, 1, 5), end_date=date(2031, 12, 4)
+    )
+    make_term(spare, 1, date(2031, 1, 5), date(2031, 4, 2)).save()
+    response = client.delete(reverse("v1:schoolsettings:academic-year-detail", args=[spare.pk]))
+    assert response.status_code == 204
+
+
+@pytest.mark.django_db
+def test_a_currency_in_use_cannot_be_deleted():
+    """BR-SYS-002. The base currency is in use by the school itself."""
+    from apps.schoolsettings.models import Currency, School
+
+    client = _superuser_client()
+    currency = Currency.objects.create(code="ZZT", name="Test", symbol="T")
+    school = School.load()
+    school.base_currency = currency
+    school.save()
+
+    response = client.delete(reverse("v1:schoolsettings:currency-detail", args=[currency.pk]))
+    assert response.status_code == 409
+    assert response.data["error"]["code"] == "currency_in_use"
+
+
+@pytest.mark.django_db
+def test_a_year_cannot_shrink_past_its_terms(admin_client, year):
+    """BR-SYS-003. Terms must stay inside their year when the year is edited."""
+    make_term(year, 3, date(2026, 9, 7), date(2026, 12, 4)).save()
+
+    response = admin_client.patch(
+        reverse("v1:schoolsettings:academic-year-detail", args=[year.pk]),
+        {"end_date": "2026-08-01"},
+        format="json",
+    )
+    assert response.status_code == 400
+    year.refresh_from_db()
+    assert year.end_date == date(2026, 12, 4)
+
+
+@pytest.mark.django_db
+def test_a_number_sequence_cannot_be_wound_back(admin_client):
+    """BR-BIL-002. Lowering the counter would issue numbers already used."""
+    sequence = NumberSequence.objects.create(
+        key="audit_test", name="Audit test", prefix="R", next_value=50
+    )
+    url = reverse("v1:schoolsettings:number-sequence-detail", args=[sequence.pk])
+
+    response = admin_client.patch(url, {"next_value": 3}, format="json")
+    assert response.status_code == 400
+    sequence.refresh_from_db()
+    assert sequence.next_value == 50
+
+    # Moving it forward (say, to follow on from paper receipts) is allowed.
+    response = admin_client.patch(url, {"next_value": 120}, format="json")
+    assert response.status_code == 200
+
+
+@pytest.mark.django_db
+def test_the_current_term_belongs_to_the_current_year(admin_client, year):
+    """BR-SYS-004. Year and term move together, so billing never mixes them."""
+    year.is_current = True
+    year.save()
+    old_term = make_term(year, 3, date(2026, 9, 7), date(2026, 12, 4))
+    old_term.is_current = True
+    old_term.save()
+
+    next_year = AcademicYear.objects.create(
+        name="2027", start_date=date(2027, 1, 5), end_date=date(2027, 12, 4)
+    )
+    new_term = make_term(next_year, 1, date(2027, 1, 5), date(2027, 4, 2))
+    new_term.save()
+
+    response = admin_client.post(
+        reverse("v1:schoolsettings:academic-term-set-current", args=[new_term.pk])
+    )
+    assert response.status_code == 200
+    next_year.refresh_from_db()
+    year.refresh_from_db()
+    assert next_year.is_current and not year.is_current
+
+    # And moving the year back leaves no term current from the other year.
+    response = admin_client.post(
+        reverse("v1:schoolsettings:academic-year-set-current", args=[year.pk])
+    )
+    assert response.status_code == 200
+    assert not AcademicTerm.objects.filter(is_current=True).exclude(year=year).exists()
+
+    # `is_current` is changed only through set-current.
+    response = admin_client.patch(
+        reverse("v1:schoolsettings:academic-term-detail", args=[new_term.pk]),
+        {"is_current": True},
+        format="json",
+    )
+    new_term.refresh_from_db()
+    assert new_term.is_current is False
+
+
+@pytest.mark.django_db
+def test_grade_bands_are_percentages(admin_client):
+    """BR-EXAM-001. A band outside 0 to 100 can never match a mark."""
+    scale = GradeScale.objects.create(name="Audit scale")
+    response = admin_client.post(
+        reverse("v1:schoolsettings:grade-band-list"),
+        {"scale": scale.pk, "name": "X", "mark_from": "-5", "mark_to": "150"},
+        format="json",
+    )
+    assert response.status_code == 400

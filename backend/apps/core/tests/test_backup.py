@@ -30,6 +30,15 @@ from apps.core import backup as backup_service
 
 pytestmark = pytest.mark.django_db
 
+
+@pytest.fixture(autouse=True)
+def client_tools_from_path(settings):
+    # A developer's .env may point POSTGRES_CLIENT_BIN somewhere else (or at a
+    # folder that no longer exists). These tests decide that setting for
+    # themselves: by default the tools come from PATH, and the tests about
+    # the setting set it explicitly.
+    settings.POSTGRES_CLIENT_BIN = ""
+
 @pytest.fixture
 def allow_restore_connection(monkeypatch, django_db_blocker):
     # The unique scratch alias is registered after Django fixed its test-case

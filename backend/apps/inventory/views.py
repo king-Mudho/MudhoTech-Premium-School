@@ -66,6 +66,48 @@ def _csv_response(filename, header, rows):
     return response
 
 
+def _id_param(request, name):
+    """A numeric id from the query string, or (None, a 400) if it is not one."""
+    raw = request.query_params.get(name)
+    if raw in (None, ""):
+        return None, None
+    try:
+        return int(raw), None
+    except (TypeError, ValueError):
+        return None, build_error(
+            "invalid_id",
+            f"{name} must be a number.",
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+
+
+class InUseOnDelete:
+    """
+    BR-INV-010. A store or category with stock history is refused with a
+    reason. Every reference to them is PROTECT, which surfaced as a server error.
+    """
+
+    in_use_code = "in_use"
+
+    def destroy(self, request, *args, **kwargs):
+        from django.db.models import ProtectedError
+
+        instance = self.get_object()
+        try:
+            instance.delete()
+        except ProtectedError as exc:
+            kinds = sorted(
+                {str(obj._meta.verbose_name_plural) for obj in exc.protected_objects}
+            )
+            return build_error(
+                self.in_use_code,
+                f"{instance} is in use ({', '.join(kinds)}) and cannot be deleted. "
+                "Mark it inactive instead.",
+                status_code=status.HTTP_409_CONFLICT,
+            )
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
 def _lookup(model, pk, label):
     obj = model.objects.filter(pk=pk).first()
     if obj is None:
@@ -83,20 +125,22 @@ class AuditedViewSet(viewsets.ModelViewSet):
         serializer.save(updated_by=self.request.user)
 
 
-class ItemCategoryViewSet(AuditedViewSet):
+class ItemCategoryViewSet(InUseOnDelete, AuditedViewSet):
     queryset = ItemCategory.objects.all()
     serializer_class = ItemCategorySerializer
     permission_module = "inventory.item"
     search_fields = ("name",)
     filterset_fields = ("is_active",)
+    in_use_code = "category_in_use"
 
 
-class StoreViewSet(AuditedViewSet):
+class StoreViewSet(InUseOnDelete, AuditedViewSet):
     queryset = Store.objects.all()
     serializer_class = StoreSerializer
     permission_module = "inventory.store"
     search_fields = ("code", "name")
     filterset_fields = ("is_active",)
+    in_use_code = "store_in_use"
 
 
 class ItemViewSet(AuditedViewSet):
@@ -311,11 +355,17 @@ class StockReportView(APIView):
         as_of, error = _date_param(request, "as_of")
         if error:
             return error
+        store_id, error = _id_param(request, "store")
+        if error:
+            return error
+        category_id, error = _id_param(request, "category")
+        if error:
+            return error
 
-        store = Store.objects.filter(pk=request.query_params.get("store")).first()
-        category = ItemCategory.objects.filter(
-            pk=request.query_params.get("category")
-        ).first()
+        store = Store.objects.filter(pk=store_id).first() if store_id else None
+        category = (
+            ItemCategory.objects.filter(pk=category_id).first() if category_id else None
+        )
 
         result = stock_service.stock_report(
             store=store,
@@ -354,7 +404,10 @@ class MovementLedgerView(APIView):
         responses=StockLedgerRowSerializer(many=True),
     )
     def get(self, request):
-        item = Item.objects.filter(pk=request.query_params.get("item")).first()
+        item_id, error = _id_param(request, "item")
+        if error:
+            return error
+        item = Item.objects.filter(pk=item_id).first() if item_id else None
         if item is None:
             return build_error(
                 "item_required", "Pass ?item=<id>.",
@@ -367,7 +420,10 @@ class MovementLedgerView(APIView):
         if error:
             return error
 
-        store = Store.objects.filter(pk=request.query_params.get("store")).first()
+        store_id, error = _id_param(request, "store")
+        if error:
+            return error
+        store = Store.objects.filter(pk=store_id).first() if store_id else None
         result = stock_service.movement_ledger(
             item=item, store=store, date_from=date_from, date_to=date_to
         )

@@ -314,3 +314,109 @@ def test_anonymous_is_rejected():
     client = APIClient()
     assert client.get(reverse("v1:discipline:incident-list")).status_code in (401, 403)
     assert client.get(reverse("v1:discipline:log")).status_code in (401, 403)
+
+
+# ------------------------------------------------- audit 2026-12-07 (D-035..D-038)
+
+
+def _patch(client, incident, **changes):
+    return client.patch(
+        reverse("v1:discipline:incident-detail", args=[incident.pk]), changes, format="json"
+    )
+
+
+def test_a_closed_incident_cannot_be_edited(admin_client, minor_incident, serious_incident):
+    """
+    D-035, BR-DIS-007. Editing reopened a settled record by the back door: a
+    resolved minor incident with no outcome could be raised to critical, which
+    leaves a critical incident closed with no outcome (against BR-DIS-002).
+    """
+    discipline_service.resolve_incident(
+        incident=minor_incident, outcome="", resolved_on=date(2026, 2, 12)
+    )
+    r = _patch(admin_client, minor_incident, severity="critical")
+    assert r.status_code == 409
+    assert r.data["error"]["code"] == "incident_closed"
+
+    discipline_service.withdraw_incident(incident=serious_incident, reason="Wrong learner.")
+    r = _patch(admin_client, serious_incident, description="Rewritten.")
+    assert r.status_code == 409
+
+    minor_incident.refresh_from_db()
+    serious_incident.refresh_from_db()
+    assert minor_incident.severity == "minor"
+    assert serious_incident.description == "Altercation in the corridor at break."
+
+
+def test_an_edit_keeps_the_rules_of_logging(admin_client, minor_incident, fighting):
+    """D-036, BR-DIS-007. An edit is held to the same dates and types as logging."""
+    from django.utils import timezone
+    from datetime import timedelta
+
+    tomorrow = timezone.localdate() + timedelta(days=1)
+    r = _patch(admin_client, minor_incident, occurred_on=tomorrow.isoformat())
+    assert r.data["error"]["code"] == "occurred_in_the_future"
+
+    discipline_service.add_action(
+        incident=minor_incident, action="Spoke to him.", taken_on=date(2026, 2, 12)
+    )
+    r = _patch(admin_client, minor_incident, occurred_on="2026-02-20")
+    assert r.status_code == 409
+    assert r.data["error"]["code"] == "occurred_after_action"
+
+    fighting.is_active = False
+    fighting.save()
+    r = _patch(admin_client, minor_incident, incident_type=fighting.pk)
+    assert r.data["error"]["code"] == "type_inactive"
+
+    # A fair correction still goes through.
+    r = _patch(admin_client, minor_incident, occurred_on="2026-02-11", location="Gate")
+    assert r.status_code == 200, r.data
+    assert r.data["location"] == "Gate"
+
+
+def test_no_step_is_dated_in_the_future(minor_incident, serious_incident):
+    """D-037, BR-DIS-008. As an incident cannot be, nor can what follows it."""
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    from apps.discipline.services.discipline_service import DisciplineError
+
+    tomorrow = timezone.localdate() + timedelta(days=1)
+    with pytest.raises(DisciplineError) as action:
+        discipline_service.add_action(incident=minor_incident, action="x", taken_on=tomorrow)
+    with pytest.raises(DisciplineError) as resolved:
+        discipline_service.resolve_incident(
+            incident=minor_incident, outcome="x", resolved_on=tomorrow
+        )
+    with pytest.raises(DisciplineError) as informed:
+        discipline_service.record_guardian_informed(
+            incident=serious_incident, informed_on=tomorrow
+        )
+    assert {action.value.code, resolved.value.code, informed.value.code} == {"in_the_future"}
+
+
+def test_mine_means_the_classes_taught_in_that_year(
+    teacher_client, teacher_user, minor_incident, serious_incident, grade4
+):
+    """
+    D-038, BR-DIS-005. A section is reused every year, so having taught
+    Grade 4 A last year showed this year's Grade 4 A incidents as "mine".
+    """
+    from apps.academics.models import ClassTeacher
+    from apps.schoolsettings.models import AcademicYear
+
+    last_year = AcademicYear.objects.create(
+        name="2025", start_date=date(2025, 1, 6), end_date=date(2025, 12, 5)
+    )
+    ClassTeacher.objects.create(
+        teacher=teacher_user, class_section=grade4, academic_year=last_year
+    )
+
+    log = teacher_client.get(reverse("v1:discipline:log"), {"mine": "true"})
+    assert log.data["total"] == 0
+    follow_ups = teacher_client.get(reverse("v1:discipline:follow-ups"), {"mine": "true"})
+    assert follow_ups.data["total"] == 0
+    listed = teacher_client.get(reverse("v1:discipline:incident-list"), {"mine": "true"})
+    assert listed.data["count"] == 0

@@ -5,6 +5,10 @@ BR-STF-001  Employee IDs are unique and may be auto-allocated.
 BR-STF-003  A staff member always has a linked user account.
 BR-STF-004  Staff may hold several roles.
 BR-STF-006  Deactivating staff disables their login and records the leaving date.
+            So does removing a staff record. Both are audited, and nobody
+            switches off their own login.
+BR-STF-007  Granting roles is account administration (`administration.user`
+            change), audited, never part of the staff grant alone.
 """
 
 import secrets
@@ -12,7 +16,8 @@ import secrets
 from django.db import transaction
 from django.utils import timezone
 
-from apps.accounts.models import Role, User, UserType
+from apps.accounts.models import AuditAction, Role, User, UserType
+from apps.accounts.services import audit_service
 from apps.schoolsettings.services import numbering_service
 from apps.staff.models import StaffProfile
 
@@ -97,6 +102,25 @@ def _provision_account(*, username, first_name, last_name, email=None):
     return account
 
 
+def may_grant_roles(user) -> bool:
+    """BR-STF-007. Roles are granted by account administrators only."""
+    return bool(
+        user
+        and (user.is_superuser or user.has_module_action("administration.user", "change"))
+    )
+
+
+def roles_for(role_codes):
+    """The active roles named, or StaffError naming the ones that are not."""
+    roles = list(Role.objects.filter(code__in=role_codes, is_active=True))
+    missing = set(role_codes) - {r.code for r in roles}
+    if missing:
+        raise StaffError(
+            "unknown_role", f"Unknown or inactive role(s): {', '.join(sorted(missing))}."
+        )
+    return roles
+
+
 @transaction.atomic
 def assign_roles(*, user_account, role_codes):
     """
@@ -114,12 +138,23 @@ def assign_roles(*, user_account, role_codes):
 
 
 @transaction.atomic
-def set_staff_active(*, staff, is_active, left_on=None, user=None):
+def set_staff_active(*, staff, is_active, left_on=None, user=None, request=None):
     """
     BR-STF-006. Legacy 'disable staff' flipped `staff.is_active` but left the
     linked account able to sign in, and `date_of_leaving` was NOT NULL so it
     always held a zero-date.
     """
+    if not is_active and user is not None and staff.user_id == user.pk:
+        raise StaffError(
+            "cannot_deactivate_yourself",
+            "You cannot switch off your own login. Ask another administrator.",
+        )
+    if not is_active and left_on and staff.joined_on and left_on < staff.joined_on:
+        raise StaffError(
+            "left_before_joining",
+            f"{staff.full_name} joined on {staff.joined_on}; they cannot have left before.",
+        )
+    login_changed = staff.user.is_active != is_active
     staff.is_active = is_active
     staff.left_on = None if is_active else (left_on or timezone.localdate())
     staff.updated_by = user
@@ -127,4 +162,23 @@ def set_staff_active(*, staff, is_active, left_on=None, user=None):
 
     staff.user.is_active = is_active
     staff.user.save(update_fields=["is_active"])
+    if login_changed:
+        audit_service.record(
+            action=AuditAction.USER_ACTIVATED if is_active else AuditAction.USER_DEACTIVATED,
+            actor=user,
+            target=staff.user,
+            summary=(
+                f"{'Reinstated' if is_active else 'Marked as left'} staff member "
+                f"{staff.employee_id}; login {'enabled' if is_active else 'disabled'}."
+            ),
+            request=request,
+        )
     return staff
+
+
+@transaction.atomic
+def remove_staff(*, staff, user=None, request=None):
+    """BR-STF-006. A removed staff record is marked left first, closing the login."""
+    if staff.is_active or staff.user.is_active:
+        set_staff_active(staff=staff, is_active=False, user=user, request=request)
+    staff.delete(deleted_by=user)

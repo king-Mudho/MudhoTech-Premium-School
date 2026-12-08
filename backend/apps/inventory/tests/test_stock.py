@@ -231,9 +231,11 @@ def test_a_consumable_needs_no_due_date(stocked_chalk, main_store, teacher):
 def test_overdue_is_counted_from_the_due_date(stocked_projector, main_store, teacher):
     issue = stock_service.issue_item(
         item=stocked_projector, store=main_store, issued_to=teacher, quantity=1,
-        issued_on=date(2020, 1, 1), due_on=date(2020, 1, 8),
+        # After the projectors arrived (1 March): BR-INV-003 refuses an issue
+        # dated before the stock was there.
+        issued_on=date(2026, 3, 2), due_on=date(2026, 3, 9),
     )
-    assert issue.days_overdue(as_of=date(2020, 1, 20)) == 12
+    assert issue.days_overdue(as_of=date(2026, 3, 21)) == 12
 
 
 # ------------------------------------------------------------- adjustments
@@ -352,3 +354,81 @@ def test_outstanding_issues_lists_what_is_actually_out(
     report = stock_service.outstanding_issues()
     assert report["total_outstanding"] == 1
     assert report["rows"][0]["item"] == "Projector"
+
+
+# ------------------------------------------------------------------ the audit
+
+
+def test_stock_cannot_go_negative_on_any_date(chalk, main_store, teacher):
+    """BR-INV-003. Not now, and not on the day an issue is backdated to."""
+    stock_service.receive_stock(
+        item=chalk, store=main_store, quantity=10, moved_on=date(2026, 6, 1)
+    )
+    with pytest.raises(InventoryError) as exc:
+        stock_service.issue_item(
+            item=chalk, store=main_store, issued_to=teacher, quantity=10,
+            issued_on=date(2026, 3, 1),
+        )
+    assert exc.value.code == "insufficient_stock"
+    assert not ItemIssue.objects.exists()
+
+    # On or after the day it arrived, the same issue is fine.
+    stock_service.issue_item(
+        item=chalk, store=main_store, issued_to=teacher, quantity=10,
+        issued_on=date(2026, 6, 1),
+    )
+
+
+def test_a_movement_cannot_be_dated_in_the_future(chalk, main_store):
+    """BR-INV-008. Stock that has not arrived cannot be counted or issued."""
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    with pytest.raises(InventoryError) as exc:
+        stock_service.receive_stock(
+            item=chalk, store=main_store, quantity=10,
+            moved_on=timezone.localdate() + timedelta(days=60),
+        )
+    assert exc.value.code == "in_the_future"
+
+
+def test_a_stale_return_cannot_bring_stock_back_twice(
+    stocked_projector, main_store, teacher
+):
+    """BR-INV-006. Two clicks on Return, or two clerks, return it once."""
+    issue = stock_service.issue_item(
+        item=stocked_projector, store=main_store, issued_to=teacher, quantity=2
+    )
+    first = ItemIssue.objects.get(pk=issue.pk)
+    second = ItemIssue.objects.get(pk=issue.pk)
+    stock_service.return_item(issue=first)
+
+    with pytest.raises(InventoryError) as exc:
+        stock_service.return_item(issue=second)
+    assert exc.value.code == "already_returned"
+    assert stock_service.stock_on_hand(stocked_projector, store=main_store) == 3
+
+
+def test_stock_goes_only_to_current_staff_and_open_stores(
+    stocked_chalk, main_store, teacher
+):
+    """BR-INV-009."""
+    teacher.is_active = False
+    teacher.save(update_fields=["is_active"])
+    with pytest.raises(InventoryError) as exc:
+        stock_service.issue_item(
+            item=stocked_chalk, store=main_store, issued_to=teacher, quantity=1
+        )
+    assert exc.value.code == "staff_inactive"
+
+    main_store.is_active = False
+    main_store.save(update_fields=["is_active"])
+    with pytest.raises(InventoryError) as exc:
+        stock_service.receive_stock(item=stocked_chalk, store=main_store, quantity=1)
+    assert exc.value.code == "store_inactive"
+    # A closed store can still be emptied.
+    stock_service.adjust_stock(
+        item=stocked_chalk, store=main_store, quantity=100, increase=False,
+        reason="Closing the store",
+    )

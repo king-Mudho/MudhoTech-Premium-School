@@ -1,7 +1,34 @@
-import type { IssuedDocument } from "@/types/certificates";
+import { type LANDSCAPE, SHEET_H, SHEET_W, sheetsFor, slot } from "@/features/certificates/card-sheet-layout.mjs";
+import { SvgImage } from "@/features/certificates/svg-image";
+import type { DocumentArtwork, IssuedDocument } from "@/types/certificates";
 
-export function PrintIssuedDocument({ document }: { document: IssuedDocument }) {
+/**
+ * What gets printed for an issued document.
+ *
+ * With frozen design artwork, it prints at true size: a certificate fills an
+ * A4 landscape page edge to edge; ID cards go on an A4 sheet (see CardSheet).
+ * Without artwork, the older plain layout is printed as before.
+ */
+export function PrintIssuedDocument({
+  document,
+  artwork,
+}: {
+  document: IssuedDocument;
+  artwork?: DocumentArtwork | null;
+}) {
   const card = document.kind === "id_card";
+  if (artwork) {
+    if (card) return <CardSheet cards={[{ serial: document.serial, artwork }]} />;
+    return (
+      <article className="print-region print-a4-landscape hidden bg-white print:block">
+        <SvgImage
+          svg={artwork.front}
+          alt={`Certificate ${document.serial}`}
+          style={{ width: `${artwork.width_mm}mm`, height: `${artwork.height_mm}mm`, display: "block" }}
+        />
+      </article>
+    );
+  }
   if (card) {
     const [title, ...fields] = document.rendered_body.split("\n");
     return <article className="print-region id-card-print hidden bg-white text-black print:block">
@@ -22,4 +49,73 @@ export function PrintIssuedDocument({ document }: { document: IssuedDocument }) 
       <div className="flex justify-between gap-4 border-t border-slate-300 pt-4 text-left text-xs"><span>Issued: {document.issued_on}</span><span>Serial: {document.serial}</span></div>
     </div></div>
   </article>;
+}
+
+// ------------------------------------------------------------------ card sheet
+
+type Grid = typeof LANDSCAPE;
+
+function CutMarks({ count, mirrored, g }: { count: number; mirrored: boolean; g: Grid }) {
+  const lines: string[] = [];
+  const off = 1;
+  const len = 4;
+  for (let i = 0; i < count; i += 1) {
+    const { x, y } = slot(i, mirrored, g);
+    for (const [cx, dx] of [[x, -1], [x + g.cardW, 1]] as const) {
+      for (const [cy, dy] of [[y, -1], [y + g.cardH, 1]] as const) {
+        lines.push(`M${cx + dx * off} ${cy}h${dx * len}`, `M${cx} ${cy + dy * off}v${dy * len}`);
+      }
+    }
+  }
+  return (
+    <svg
+      aria-hidden
+      viewBox={`0 0 ${SHEET_W} ${SHEET_H}`}
+      style={{ position: "absolute", inset: 0, width: `${SHEET_W}mm`, height: `${SHEET_H}mm` }}
+    >
+      <path d={lines.join("")} stroke="#000" strokeWidth={0.15} fill="none" />
+    </svg>
+  );
+}
+
+type SheetCard = { serial: string; artwork: DocumentArtwork };
+
+function SheetPage({ cards, side, g }: { cards: SheetCard[]; side: "front" | "back"; g: Grid }) {
+  const mirrored = side === "back";
+  return (
+    <div className="card-sheet-page" style={{ position: "relative", width: `${SHEET_W}mm`, height: `${SHEET_H}mm` }}>
+      <CutMarks count={cards.length} mirrored={mirrored} g={g} />
+      {cards.map((card, index) => {
+        const { x, y } = slot(index, mirrored, g);
+        const svg = side === "front" ? card.artwork.front : card.artwork.back;
+        if (!svg) return null;
+        return (
+          <SvgImage
+            key={`${card.serial}-${side}`}
+            svg={svg}
+            alt={`ID card ${card.serial}, ${side}`}
+            style={{ position: "absolute", left: `${x}mm`, top: `${y}mm`, width: `${g.cardW}mm`, height: `${g.cardH}mm` }}
+          />
+        );
+      })}
+    </div>
+  );
+}
+
+/**
+ * ID cards at true CR80 size on A4 portrait sheets with corner cut marks:
+ * eight landscape cards or nine portrait cards to a sheet. A batch with both
+ * orientations gets separate sheets for each. Each sheet of fronts is
+ * followed by its backs, mirrored so a long-edge duplex print lines each back
+ * up behind its front.
+ */
+export function CardSheet({ cards }: { cards: SheetCard[] }) {
+  const pages: React.ReactNode[] = [];
+  for (const [index, sheet] of sheetsFor(cards).entries()) {
+    pages.push(<SheetPage key={`${index}-front`} cards={sheet.cards} side="front" g={sheet.grid} />);
+    if (sheet.cards.some((card) => card.artwork.back)) {
+      pages.push(<SheetPage key={`${index}-back`} cards={sheet.cards} side="back" g={sheet.grid} />);
+    }
+  }
+  return <article className="print-region print-a4-portrait hidden bg-white print:block">{pages}</article>;
 }

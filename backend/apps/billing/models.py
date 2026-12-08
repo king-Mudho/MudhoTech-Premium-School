@@ -579,7 +579,9 @@ class OnlinePaymentAttempt(AuditedModel):
     reference = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
     learner = models.ForeignKey("learners.Learner", on_delete=models.PROTECT, related_name="online_payment_attempts")
     amount = MoneyField(validators=[MinValueValidator(Decimal("0.0001"))])
-    status = models.CharField(max_length=16, choices=[("pending", "Pending"), ("confirmed", "Confirmed"), ("posted", "Posted")], default="pending")
+    # "failed": the provider reported the payment cancelled or failed before any
+    # money was confirmed. It ends the attempt, so a new one can start.
+    status = models.CharField(max_length=16, choices=[("pending", "Pending"), ("confirmed", "Confirmed"), ("posted", "Posted"), ("failed", "Not paid")], default="pending")
     provider_reference = models.CharField(max_length=128, unique=True, null=True, blank=True)
     payment = models.OneToOneField(Payment, on_delete=models.PROTECT, null=True, blank=True, related_name="online_attempt")
     initiation_state = models.CharField(max_length=16, choices=[
@@ -607,6 +609,7 @@ class OnlinePaymentAttempt(AuditedModel):
                 models.Q(status="pending", payment__isnull=True, provider_reference__isnull=True)
                 | models.Q(status="confirmed", payment__isnull=True, provider_reference__isnull=False)
                 | models.Q(status="posted", payment__isnull=False, provider_reference__isnull=False)
+                | models.Q(status="failed", payment__isnull=True)
             ), name="online_attempt_status_consistent"),
             models.CheckConstraint(condition=(
                 models.Q(initiation_state="ready", initiation_started_at__isnull=True, poll_url="")

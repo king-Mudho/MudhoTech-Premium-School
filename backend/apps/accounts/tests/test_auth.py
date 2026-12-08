@@ -306,3 +306,50 @@ def test_reset_token_cannot_change_a_deactivated_account(client, user):
     assert response.status_code == 400
     user.refresh_from_db()
     assert user.check_password("Correct-Horse-9")
+
+
+def test_failed_logins_counted_from_stale_copies_are_not_lost(user, settings):
+    """
+    BR-AUTH-003. Two attempts that loaded the account at the same moment each
+    count; otherwise parallel guesses would all record "1" and never lock.
+    """
+    first = User.objects.get(pk=user.pk)
+    second = User.objects.get(pk=user.pk)
+    first.register_failed_login(threshold=2, lock_minutes=15)
+    second.register_failed_login(threshold=2, lock_minutes=15)
+    user.refresh_from_db()
+    assert user.failed_login_attempts == 2
+    assert user.is_locked
+
+
+@pytest.mark.django_db(transaction=True)
+def test_parallel_wrong_passwords_still_lock_the_account(settings):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from django.db import close_old_connections, connections
+    from django.test import RequestFactory
+
+    from apps.accounts.services import auth_service
+
+    settings.ACCOUNT_LOCKOUT_THRESHOLD = 5
+    target = User.objects.create_user(username="parallel_target", password="Synthetic-Pass-77")
+    barrier = Barrier(5, timeout=10)
+
+    def guess(_):
+        close_old_connections()
+        try:
+            request = RequestFactory().post("/api/v1/auth/login/")
+            barrier.wait()
+            try:
+                auth_service.login(request, "parallel_target", "wrong-guess")
+            except auth_service.AuthError as exc:
+                return exc.code
+        finally:
+            connections.close_all()
+
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        list(pool.map(guess, range(5)))
+    target.refresh_from_db()
+    assert target.failed_login_attempts == 5
+    assert target.is_locked

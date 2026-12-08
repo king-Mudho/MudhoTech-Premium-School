@@ -4,6 +4,7 @@ import pytest
 from django.urls import reverse
 
 from apps.staff.models import StaffProfile
+from apps.staff.services import staff_service
 
 
 @pytest.mark.django_db
@@ -191,3 +192,94 @@ def test_anonymous_access_is_refused():
     response = APIClient().get(reverse("v1:staff:staff-list"))
     assert response.status_code in (401, 403)
     assert "error" in response.data
+
+
+# --------------------------------------------------- audit 2026-12-07 (D-039..D-042)
+
+
+@pytest.mark.django_db
+def test_hr_cannot_hand_out_roles(hr_client, admin_client, staff):
+    """
+    D-039, BR-STF-007. Roles decide who can do what, so granting them belongs
+    to account administration (`administration.user`) and is audited. HR held
+    only `staff.*`, yet could make anyone, themselves included, a Super Admin.
+    """
+    from apps.accounts.models import AuditAction, AuditEvent
+    from apps.staff.models import StaffProfile
+
+    url = reverse("v1:staff:staff-set-roles", args=[staff.id])
+    assert hr_client.post(url, {"role_codes": ["super_admin"]}, format="json").status_code == 403
+
+    before = StaffProfile.objects.count()
+    onboard = hr_client.post(
+        reverse("v1:staff:staff-list"),
+        {"first_name": "New", "last_name": "Boss", "role_codes": ["super_admin"]},
+        format="json",
+    )
+    assert onboard.status_code == 403
+    assert onboard.data["error"]["code"] == "roles_need_account_admin"
+    assert StaffProfile.objects.count() == before
+
+    granted = admin_client.post(url, {"role_codes": ["teacher", "librarian"]}, format="json")
+    assert granted.status_code == 200
+    assert AuditEvent.objects.filter(
+        action=AuditAction.ROLES_CHANGED, target=staff.user
+    ).exists()
+
+
+@pytest.mark.django_db
+def test_deleting_a_staff_member_closes_their_login(admin_client, staff):
+    """D-040, BR-STF-006. A removed staff record no longer signs in."""
+    response = admin_client.delete(reverse("v1:staff:staff-detail", args=[staff.id]))
+    assert response.status_code == 204
+    staff.user.refresh_from_db()
+    assert staff.user.is_active is False
+
+
+@pytest.mark.django_db
+def test_an_edit_cannot_switch_a_staff_member_off(admin_client, staff):
+    """
+    D-041, BR-STF-006. Editing `is_active` marked a profile as left while the
+    login kept working; only set-active changes it.
+    """
+    response = admin_client.patch(
+        reverse("v1:staff:staff-detail", args=[staff.id]), {"is_active": False}, format="json"
+    )
+    assert response.status_code == 200
+    staff.refresh_from_db()
+    staff.user.refresh_from_db()
+    assert staff.is_active is True
+    assert staff.user.is_active is True
+
+
+@pytest.mark.django_db
+def test_set_active_reads_its_input_and_is_audited(admin_client, staff, seeded):
+    """
+    D-042, BR-STF-006. "false" was read as true (any non-empty string is), a
+    malformed leaving date failed with a server error, and nobody could tell
+    later who had switched a login off.
+    """
+    from rest_framework.test import APIClient
+
+    from apps.accounts.models import AuditAction, AuditEvent, Role
+
+    url = reverse("v1:staff:staff-set-active", args=[staff.id])
+    assert admin_client.post(url, {"is_active": "false", "left_on": "31/12/2026"}, format="json").status_code == 400
+
+    off = admin_client.post(url, {"is_active": "false"}, format="json")
+    assert off.status_code == 200
+    staff.user.refresh_from_db()
+    assert staff.user.is_active is False
+    assert AuditEvent.objects.filter(
+        action=AuditAction.USER_DEACTIVATED, target=staff.user
+    ).exists()
+
+    # Nobody switches off their own login.
+    me = staff_service.onboard_staff(first_name="Ad", last_name="Min", role_codes=["admin"])
+    client = APIClient()
+    client.force_authenticate(user=me.user)
+    mine = client.post(
+        reverse("v1:staff:staff-set-active", args=[me.id]), {"is_active": False}, format="json"
+    )
+    assert mine.status_code == 409
+    assert mine.data["error"]["code"] == "cannot_deactivate_yourself"

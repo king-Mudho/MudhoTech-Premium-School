@@ -181,3 +181,24 @@ def test_database_rejects_posted_attempt_without_receipt(learner):
     from django.db import IntegrityError, transaction
     with pytest.raises(IntegrityError), transaction.atomic():
         OnlinePaymentAttempt.objects.create(learner=learner, currency_code="USD", amount=Decimal("25"), status="posted", provider_reference="ref")
+
+
+def test_a_cancelled_attempt_is_closed_and_a_later_paid_status_is_held_for_review(learner):
+    """BR-BIL-024. Money reported after a cancellation is never posted automatically."""
+    attempt = OnlinePaymentAttempt.objects.create(learner=learner, currency_code="USD", amount=Decimal("25"))
+    closed = confirm_status(attempt_id=attempt.pk, response_body=response(attempt, status="Cancelled", provider="pn-9"),
+                            integration_key="test-key")
+    assert closed.status == "failed" and not closed.requires_review
+    late = confirm_status(attempt_id=attempt.pk, response_body=response(attempt, provider="pn-9"), integration_key="test-key")
+    assert late.status == "failed" and late.requires_review
+    assert late.review_events.get().provider_status == "paid"
+    with pytest.raises(ValueError):
+        post_confirmed(attempt_id=attempt.pk, merchant_currency="USD")
+    assert not Payment.objects.filter(learner=learner).exists()
+
+
+def test_a_cancelled_status_for_a_confirmed_attempt_still_goes_to_review(learner):
+    attempt = OnlinePaymentAttempt.objects.create(learner=learner, currency_code="USD", amount=Decimal("25"))
+    confirm_status(attempt_id=attempt.pk, response_body=response(attempt), integration_key="test-key")
+    later = confirm_status(attempt_id=attempt.pk, response_body=response(attempt, status="Cancelled"), integration_key="test-key")
+    assert later.status == "confirmed" and later.requires_review

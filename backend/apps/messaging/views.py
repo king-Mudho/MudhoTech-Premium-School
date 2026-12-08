@@ -144,15 +144,45 @@ class AnnouncementViewSet(viewsets.ModelViewSet):
             AnnouncementSerializer(announcement).data, status=status.HTTP_201_CREATED
         )
 
-    def perform_update(self, serializer):
-        serializer.save(updated_by=self.request.user)
+    def _not_yours(self, announcement):
+        """BR-MSG-010. None when this user may manage the notice, else a 403."""
+        if announcement_service.may_manage(self.request.user, announcement):
+            return None
+        return build_error(
+            "not_your_notice",
+            "Only the person who posted this notice, or whoever runs the board, "
+            "can change it.",
+            status_code=status.HTTP_403_FORBIDDEN,
+        )
+
+    def update(self, request, *args, **kwargs):
+        announcement = self.get_object()
+        denied = self._not_yours(announcement)
+        if denied:
+            return denied
+        serializer = self.get_serializer(
+            announcement, data=request.data, partial=kwargs.pop("partial", False)
+        )
+        serializer.is_valid(raise_exception=True)
+        try:
+            announcement_service.check_edit(
+                announcement=announcement, changes=serializer.validated_data
+            )
+        except AnnouncementError as exc:
+            return _error(exc)
+        serializer.save(updated_by=request.user)
+        return Response(serializer.data)
 
     @extend_schema(request=None, responses=AnnouncementSerializer)
     @action(detail=True, methods=["post"])
     def withdraw(self, request, pk=None):
+        announcement = self.get_object()
+        denied = self._not_yours(announcement)
+        if denied:
+            return denied
         try:
             announcement = announcement_service.withdraw(
-                announcement=self.get_object(), user=request.user
+                announcement=announcement, user=request.user
             )
         except AnnouncementError as exc:
             return _error(exc)
@@ -186,10 +216,12 @@ class AnnouncementViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=["get"])
     def readership(self, request, pk=None):
         """How many of the people it was posted to have opened it."""
+        announcement = self.get_object()
+        denied = self._not_yours(announcement)
+        if denied:
+            return denied
         return Response(
-            stringify_decimals(
-                announcement_service.readership(self.get_object())
-            )
+            stringify_decimals(announcement_service.readership(announcement))
         )
 
 

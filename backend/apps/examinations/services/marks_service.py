@@ -8,6 +8,10 @@ BR-EXM-007  Percentage is computed against the paper's actual full mark.
 BR-EXM-008  Grades come from the configured scale, matched on percentage.
 BR-EXM-009  Only learners enrolled in the paper's class can be marked.
 BR-EXM-010  Report cards are only produced for published exams.
+BR-EXM-011  Learners on the same percentage share a position (1, 1, 3).
+BR-EXM-012  A percentage between whole-number bands (79.5 between 70-79 and
+            80-100) gets the band it has reached; a gap of a whole mark or
+            more is a mistake in the scale and gives no grade.
 """
 
 from decimal import Decimal
@@ -64,13 +68,22 @@ def grade_for(percentage, scale=None):
         scale = GradeScale.objects.filter(is_default=True, is_active=True).first()
     if scale is None:
         return None
-    return (
-        GradeBand.objects.filter(
-            scale=scale, mark_from__lte=percentage, mark_to__gte=percentage
-        )
+    # The highest band the percentage has reached.
+    band = (
+        GradeBand.objects.filter(scale=scale, mark_from__lte=percentage)
         .order_by("-mark_from")
         .first()
     )
+    if band is None:
+        return None
+    if percentage <= band.mark_to:
+        return band
+    # BR-EXM-012. Bands are usually typed as whole numbers (B 70-79, A 80-100),
+    # which leaves 79.01-79.99 in neither. Inside that last mark the learner
+    # has reached B and not A; a wider gap is a hole in the scale.
+    if percentage < band.mark_to + 1:
+        return band
+    return None
 
 
 def marks_sheet(paper):
@@ -284,7 +297,17 @@ def class_results(*, exam, class_section, scale=None):
     ranked = sorted(
         rows, key=lambda r: (r["percentage"] is None, -(r["percentage"] or Decimal("0")))
     )
-    for position, row in enumerate(ranked, start=1):
-        row["position"] = position if row["percentage"] is not None else None
+    # BR-EXM-011. Equal percentages share a position, and the next one skips
+    # (1, 1, 3), as a school reports it.
+    previous = None
+    for index, row in enumerate(ranked, start=1):
+        if row["percentage"] is None:
+            row["position"] = None
+            continue
+        if previous is None or row["percentage"] != previous["percentage"]:
+            row["position"] = index
+        else:
+            row["position"] = previous["position"]
+        previous = row
 
     return ranked

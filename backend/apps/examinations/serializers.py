@@ -168,3 +168,70 @@ class RecordMarksSerializer(serializers.Serializer):
         if len(seen) != len(value):
             raise serializers.ValidationError("The same learner appears more than once.")
         return value
+
+
+# ------------------------------------------------------------------ report cards
+
+from .models import ReportCard  # noqa: E402
+
+
+class ReportCardSerializer(serializers.ModelSerializer):
+    learner = serializers.CharField(source="enrolment.learner.full_name", read_only=True)
+    learner_id = serializers.IntegerField(source="enrolment.learner_id", read_only=True)
+    admission_no = serializers.CharField(source="enrolment.learner.admission_no", read_only=True)
+    class_section = serializers.CharField(source="enrolment.class_section", read_only=True)
+    class_section_id = serializers.IntegerField(source="enrolment.class_section_id", read_only=True)
+    exam_name = serializers.CharField(source="exam.name", read_only=True, default=None)
+    academic_year_name = serializers.CharField(source="academic_year.name", read_only=True)
+    annual_exams = serializers.PrimaryKeyRelatedField(many=True, read_only=True)
+    published_by_name = serializers.CharField(source="published_by.full_name", read_only=True, default=None)
+    supersedes = serializers.PrimaryKeyRelatedField(read_only=True)
+    page_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ReportCard
+        fields = (
+            "id", "enrolment", "learner", "learner_id", "admission_no", "class_section", "class_section_id",
+            "academic_year", "academic_year_name", "kind", "level", "exam", "exam_name", "annual_exams",
+            "status", "version", "supersedes", "correction_reason", "notes", "class_teacher_comment",
+            "headteacher_comment", "next_term_begins", "artwork_sha256", "layout_revision",
+            "published_on", "published_by_name", "page_count",
+        )
+        read_only_fields = tuple(f for f in fields if f not in (
+            "notes", "class_teacher_comment", "headteacher_comment", "next_term_begins", "level"))
+
+    def get_page_count(self, obj) -> int:
+        return len(obj.pages) if obj.pages else 0
+
+
+class PrepareReportCardsSerializer(serializers.Serializer):
+    kind = serializers.ChoiceField(choices=ReportCard.Kind.choices)
+    level = serializers.ChoiceField(choices=ReportCard.Level.choices)
+    exam = serializers.IntegerField(required=False, allow_null=True)
+    exams = serializers.ListField(child=serializers.IntegerField(), required=False, max_length=6)
+    enrolment = serializers.IntegerField(required=False, allow_null=True)
+    class_section = serializers.IntegerField(required=False, allow_null=True)
+    academic_year = serializers.IntegerField(required=False, allow_null=True)
+
+    def validate(self, attrs):
+        if bool(attrs.get("enrolment")) == bool(attrs.get("class_section")):
+            raise serializers.ValidationError("Give either one learner's enrolment or a class, not both.")
+        if attrs.get("class_section") and not attrs.get("academic_year"):
+            raise serializers.ValidationError({"academic_year": "Required when preparing a whole class."})
+        if attrs["kind"] == "term" and not attrs.get("exam"):
+            raise serializers.ValidationError({"exam": "Required for a term report."})
+        if attrs["kind"] == "annual" and not attrs.get("exams"):
+            raise serializers.ValidationError({"exams": "Choose one exam for each term."})
+        return attrs
+
+
+class CorrectReportCardSerializer(serializers.Serializer):
+    reason = serializers.CharField(max_length=400)
+
+
+class ReportPagesSerializer(serializers.Serializer):
+    pages = serializers.ListField(child=serializers.CharField())
+    warnings = serializers.ListField(child=serializers.CharField())
+    status = serializers.CharField()
+    width_mm = serializers.FloatField()
+    height_mm = serializers.FloatField()

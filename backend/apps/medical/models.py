@@ -262,6 +262,8 @@ class AccessAction(models.TextChoices):
     VIEW_RECORD = "view_record", "Viewed a record"
     LIST_RECORDS = "list_records", "Listed a learner's records"
     EXPORT = "export", "Exported records"
+    #: An edit returns the whole record, so it is a read as well as a write.
+    EDIT_RECORD = "edit_record", "Edited a record"
 
 
 class MedicalAccessLog(models.Model):
