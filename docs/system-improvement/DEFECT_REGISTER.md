@@ -71,3 +71,8 @@
 | D-067 | 2026-12-08 | uniforms | A sale dated before its stock arrived failed with a server error on completion; a sale could be dated in the future | FIXED (BR-UNI-004 strengthened) |
 | D-068 | 2026-12-08 | uniforms | A learner's statement from a date ignored what was owed before it, so its closing balance was wrong | FIXED (BR-UNI-007 strengthened) |
 | D-069 | 2026-12-08 | uniforms | A non-numeric store, product or learner filter on the stock, statement or sales reports failed with a server error | FIXED |
+| D-070 | 2026-12-08 | fixedassets | Disposing of an impaired asset ignored the impairment: the loss already recognised was counted again, and the impairment was left in accumulated depreciation | FIXED (BR-FAS-018) |
+| D-071 | 2026-12-08 | fixedassets | The asset register and the depreciation preview showed impaired assets at their un-impaired book value | FIXED (BR-FAS-018) |
+| D-072 | 2026-12-08 | fixedassets | Reducing-balance depreciation was charged on the value before impairment | FIXED (BR-FAS-018) |
+| D-073 | 2026-12-08 | fixedassets | Posting a depreciation run twice from an older copy charged it twice; two overlapping drafts could both be posted, charging the same days twice | FIXED (BR-FAS-019) |
+| D-074 | 2026-12-08 | fixedassets | Disposing of an asset twice from an older copy failed with a server error; a disposal could be dated inside depreciation already posted | FIXED (BR-FAS-019, BR-FAS-020) |

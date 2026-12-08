@@ -78,6 +78,13 @@ Rules are also documented where they are enforced, in
 | BR-EXM-011 | Learners on the same percentage share a class position, and the next position skips (1, 1, 3). | `marks_service.class_results` | `test_learners_with_the_same_percentage_share_a_position` |
 | BR-EXM-012 | A percentage between whole-number bands gets the band it has reached (79.5 with B 70-79 and A 80-100 is a B). A gap of a whole mark or more is a mistake in the scale and gives no grade. | `marks_service.grade_for` | `test_a_percentage_between_whole_number_bands_gets_the_band_reached`, `test_a_real_gap_in_the_scale_still_gives_no_grade` |
 
+## Fixed assets rules added by the audit
+| ID | Rule | Code | Tests |
+|---|---|---|---|
+| BR-FAS-018 | Impairment is a charge against the asset like depreciation: book value on the register, reducing-balance depreciation and disposal are all net of it, and disposal removes it from accumulated depreciation with the depreciation. | `asset_service.dispose_asset`, `register_report`; `depreciation_service.charge_for`, `preview_run` | `test_disposing_of_an_impaired_asset_counts_the_impairment`, `test_the_register_shows_the_impaired_book_value`, `test_reducing_balance_runs_on_the_impaired_value` |
+| BR-FAS-019 | A depreciation run is posted once and an asset disposed of once (both locked); a draft cannot be posted over days a posted run already covers, or once depreciation has posted since it was made. | `depreciation_service.post_run`; `asset_service.dispose_asset` | `test_a_run_is_posted_once`, `test_an_overlapping_draft_cannot_be_posted`, `test_an_asset_is_disposed_of_once` |
+| BR-FAS-020 | A disposal cannot be dated before the end of depreciation already posted for the asset. | `asset_service.dispose_asset` | `test_a_disposal_is_not_dated_inside_posted_depreciation` |
+
 ## Uniforms rules added by the audit
 | ID | Rule | Code | Tests |
 |---|---|---|---|

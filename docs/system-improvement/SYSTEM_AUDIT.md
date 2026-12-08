@@ -67,6 +67,12 @@ Read: `examinations/services/marks_service.py`, and where `report_card_service.p
 - Defects found and fixed: D-030 (tied positions), D-031 (no grade between whole-number bands). Rules BR-EXM-011 and BR-EXM-012.
 - Noted, not changed: marks can still be corrected after an exam is published (published report cards keep their frozen values, and a correction reaches them only when republished); the settings screen accepts band edges with gaps.
 
+## Fixed assets: audit of the register, depreciation, impairment and disposal (2026-12-08)
+Read: `fixedassets/services/depreciation_service.py`, `asset_service.py`, `impairment_service.py`, `models.py`.
+- Sound: charges are pro-rated by days in service and capped at the residual value; one run per period across the register, with overlap checked against posted runs; posting groups by category and refuses unwired categories; acquisition, depreciation, impairment and disposal all post balanced entries; impairment only writes down and is not future-dated; disposal records proceeds and gain or loss.
+- Defects found and fixed: D-070 to D-074. Rules BR-FAS-018 to BR-FAS-020. No migration (`accumulated_at_disposal` now includes impairment; its comment says so).
+- Noted, not changed: a disposal can be dated in the future (several existing tests dispose on 31 December 2026); `post_run` now refuses a draft made before another run posted, so drafts must be remade in that case.
+
 ## Uniforms: audit of the shop, sales, payments and statements (2026-12-08)
 Read: `uniforms/services/pos_service.py`, `catalogue_service.py`, `views.py`, `models.py`, the uniform accounts page.
 - Sound: line and sale totals are computed by the service (and the line total is a database constraint); change is tendered less total; stock moves and the ledger posts in the sale's transaction; a completed sale is voided, not edited, with stock returned and the posting reversed; allocations are bounded by the payment and the sale; variants are deactivated, not deleted; voiding needs `approve`.

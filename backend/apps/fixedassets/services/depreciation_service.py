@@ -163,8 +163,9 @@ def charge_for(
 
     elif basis == DepreciationBasis.REDUCING_BALANCE:
         # A percentage of what the asset is still worth, so the charge falls
-        # each year. Applied to net book value, not to cost.
-        nbv = asset.cost - opening
+        # each year. Applied to net book value, not to cost — and net of any
+        # impairment (BR-FAS-018), which is as much a charge against it.
+        nbv = asset.cost - opening - impaired_to_date(asset)
         annual = nbv * method.annual_rate / Decimal(100)
         amount = annual * Decimal(days) / DAYS_PER_YEAR
 
@@ -229,6 +230,7 @@ def preview_run(*, period_start, period_end, units_by_asset=None):
             units_used=units_by_asset.get(asset.pk),
         )
         opening = accumulated_depreciation(asset)
+        impaired = impaired_to_date(asset)
         rows.append(
             {
                 "asset_id": asset.pk,
@@ -240,7 +242,7 @@ def preview_run(*, period_start, period_end, units_by_asset=None):
                 "opening_accumulated": opening,
                 "amount": result["amount"],
                 "closing_accumulated": opening + result["amount"],
-                "net_book_value": asset.cost - opening - result["amount"],
+                "net_book_value": asset.cost - opening - impaired - result["amount"],
                 "reason": result["reason"],
             }
         )
@@ -339,8 +341,30 @@ def post_run(*, run: DepreciationRun, user=None) -> DepreciationRun:
     from apps.finance.services import posting_service
     from apps.finance.services.posting_service import FinanceError
 
+    # BR-FAS-019. Work from the run as it stands, locked: a second click on
+    # Post holding an older copy posted the same charges twice.
+    given = run
+    run = DepreciationRun.objects.select_for_update().get(pk=run.pk)
     if run.status == DepreciationRunStatus.POSTED:
         raise FixedAssetError("already_posted", "That run is already posted.")
+
+    # Drafts are only checked against posted runs when created, so two drafts
+    # over the same days could both be posted, charging those days twice.
+    overlapping = (
+        DepreciationRun.objects.filter(
+            status=DepreciationRunStatus.POSTED,
+            period_start__lte=run.period_end,
+            period_end__gte=run.period_start,
+        )
+        .exclude(pk=run.pk)
+        .first()
+    )
+    if overlapping:
+        raise FixedAssetError(
+            "period_overlaps",
+            f"{overlapping} has been posted since this draft was made and covers "
+            "some of the same days. Delete this draft.",
+        )
 
     charges = list(
         run.charges.select_related(
@@ -350,6 +374,22 @@ def post_run(*, run: DepreciationRun, user=None) -> DepreciationRun:
     )
     if not charges:
         raise FixedAssetError("run_is_empty", "That run has nothing to post.")
+
+    # Each charge was worked out from what had been posted when the draft was
+    # made. If another run has posted since, the figures are stale (and could
+    # take an asset below its residual value), so the draft must be remade.
+    stale = [
+        charge.asset.code
+        for charge in charges
+        if accumulated_depreciation(charge.asset) != charge.opening_accumulated
+    ]
+    if stale:
+        raise FixedAssetError(
+            "run_out_of_date",
+            "Depreciation has been posted since this draft was made for "
+            + ", ".join(sorted(stale)[:10])
+            + ". Delete this draft and create it again.",
+        )
 
     # Group by category so the ledger carries one line pair per class of asset
     # rather than two lines per item.
@@ -420,7 +460,9 @@ def post_run(*, run: DepreciationRun, user=None) -> DepreciationRun:
             "updated_at",
         ]
     )
-    return run
+    # Callers hold the object they passed in; keep it in step with the row.
+    given.refresh_from_db()
+    return given
 
 
 @transaction.atomic

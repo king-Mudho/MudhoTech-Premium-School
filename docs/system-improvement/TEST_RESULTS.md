@@ -28,6 +28,7 @@
 | After the school settings fixes (2026-12-07) | 3052 | 9 | 0 | **No failures.** 6 new tests (BR-SYS-002 to 004, BR-BIL-002, BR-EXAM-001) |
 | After the inventory fixes (2026-12-08) | 3058 | 9 | 0 | **No failures.** 6 new tests (BR-INV-003, 006, 008 to 010, D-065) |
 | After the uniforms fixes (2026-12-08) | 3063 | 9 | 0 | **No failures.** 5 new tests (BR-UNI-004, 007, 009, D-069) |
+| After the fixed assets fixes (2026-12-08) | 3070 | 9 | 0 | **No failures.** 7 new tests (BR-FAS-018 to 020) |
 
 ## Certificates app
 121 tests pass, including 43 new ones in `apps/certificates/tests/test_designs.py`:
@@ -97,6 +98,8 @@ School settings (D-056 to D-060): 6 new tests in `schoolsettings/tests/test_sett
 Inventory (D-061 to D-065): 6 new tests in `inventory/tests/test_stock.py` and `test_api.py`; all 6 failed on the original code. One existing test changed its dates, not its assertion: `test_overdue_is_counted_from_the_due_date` issued a projector in January 2020, before the fixture's stock arrived on 1 March 2026, which BR-INV-003 now refuses; it now issues on 2 March 2026 and still asserts 12 days overdue. Inventory, uniforms and fixed assets apps: all pass. Full backend suite: 3058 passed, 9 skipped, 0 failed.
 
 Uniforms (D-066 to D-069): 5 new tests in `uniforms/tests/test_pos.py` and `test_api.py`; all 5 failed on the original code. No existing test changed. Uniforms and inventory apps: all pass. Frontend: tsc, eslint and `npm test` (18/18) clean. Full backend suite: 3063 passed, 9 skipped, 0 failed.
+
+Fixed assets (D-070 to D-074): 7 new tests in `fixedassets/tests/test_depreciation.py`; all 7 failed on the original code. No existing test changed. Fixed assets, finance and reporting apps: all pass. Full backend suite: 3070 passed, 9 skipped, 0 failed.
 
 ## Frontend
 - `node --test`: 9/9 pass.

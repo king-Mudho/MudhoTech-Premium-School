@@ -11,7 +11,9 @@ from decimal import Decimal
 
 import pytest
 
+from apps.core.fields import ZERO
 from apps.fixedassets.models import (
+    Asset,
     AssetStatus,
     DepreciationCharge,
     DepreciationRun,
@@ -375,3 +377,109 @@ def test_preview_explains_why_an_asset_charges_nothing(category, db):
     preview = depreciation_service.preview_run(**FULL_YEAR)
     assert preview["rows"][0]["reason"] == "not_yet_in_service"
     assert preview["total"] == Decimal("0")
+
+
+# ------------------------------------------------------------------ the audit
+
+
+def _impair(asset, recoverable, on=date(2026, 2, 1)):
+    from apps.fixedassets.services import impairment_service
+
+    return impairment_service.impair(
+        asset=asset, recoverable_amount=Decimal(recoverable), reason="Damaged",
+        impairment_date=on,
+    )
+
+
+def test_disposing_of_an_impaired_asset_counts_the_impairment(asset, chart):
+    """
+    BR-FAS-018. An asset written down to 6,000 and sold for 6,000 has no further
+    loss: the 4,000 was recognised when it was impaired. Both charges sit in
+    accumulated depreciation, and both come out of it on disposal.
+    """
+    from apps.finance.services import ledger_service
+
+    _impair(asset, "6000")
+    disposal = asset_service.dispose_asset(
+        asset=asset, kind="sale", disposal_date=date(2026, 3, 1),
+        proceeds=Decimal("6000"),
+    )
+    assert disposal.net_book_value == Decimal("6000.0000")
+    assert disposal.gain_or_loss == ZERO
+    assert ledger_service.account_balance(chart["1300"])["balance"] == ZERO
+
+
+def test_the_register_shows_the_impaired_book_value(asset):
+    """BR-FAS-018."""
+    _impair(asset, "6000")
+    row = asset_service.register_report()["rows"][0]
+    assert row["net_book_value"] == Decimal("6000.0000")
+
+
+def test_reducing_balance_runs_on_the_impaired_value(category, reducing_balance, period):
+    """BR-FAS-018. 25% a year of the 4,000 left after the write-down, not of 10,000."""
+    reducing = asset_service.register_asset(
+        name="Lathe", category=category, cost=Decimal("10000"),
+        purchase_date=date(2026, 1, 1), method=reducing_balance,
+    )
+    _impair(reducing, "4000", on=date(2026, 1, 2))
+    result = depreciation_service.charge_for(
+        reducing, period_start=date(2026, 1, 1), period_end=date(2026, 12, 31)
+    )
+    assert result["amount"] == Decimal("1000.0000")
+
+
+def test_a_run_is_posted_once(asset):
+    """BR-FAS-019. A second post from an older copy is refused."""
+    run = depreciation_service.create_run(
+        period_start=date(2026, 1, 1), period_end=date(2026, 3, 31)
+    )
+    first = DepreciationRun.objects.get(pk=run.pk)
+    second = DepreciationRun.objects.get(pk=run.pk)
+    depreciation_service.post_run(run=first)
+
+    with pytest.raises(FixedAssetError) as exc:
+        depreciation_service.post_run(run=second)
+    assert exc.value.code == "already_posted"
+
+
+def test_an_overlapping_draft_cannot_be_posted(asset):
+    """BR-FAS-019. Two drafts over the same days: once one posts, the other cannot."""
+    quarter = depreciation_service.create_run(
+        period_start=date(2026, 1, 1), period_end=date(2026, 3, 31)
+    )
+    half = depreciation_service.create_run(
+        period_start=date(2026, 1, 1), period_end=date(2026, 6, 30)
+    )
+    depreciation_service.post_run(run=quarter)
+    charged = depreciation_service.accumulated_depreciation(asset)
+
+    with pytest.raises(FixedAssetError) as exc:
+        depreciation_service.post_run(run=half)
+    assert exc.value.code == "period_overlaps"
+    assert depreciation_service.accumulated_depreciation(asset) == charged
+
+
+def test_an_asset_is_disposed_of_once(asset):
+    """BR-FAS-019. A second disposal from an older copy is refused, not a 500."""
+    first = Asset.objects.get(pk=asset.pk)
+    second = Asset.objects.get(pk=asset.pk)
+    asset_service.dispose_asset(asset=first, kind="scrap", disposal_date=date(2026, 3, 1))
+
+    with pytest.raises(FixedAssetError) as exc:
+        asset_service.dispose_asset(
+            asset=second, kind="scrap", disposal_date=date(2026, 3, 1)
+        )
+    assert exc.value.code == "already_disposed"
+
+
+def test_a_disposal_is_not_dated_inside_posted_depreciation(asset):
+    """BR-FAS-020. Depreciation already posted to 30 June cannot be undone by a February disposal."""
+    run = depreciation_service.create_run(
+        period_start=date(2026, 1, 1), period_end=date(2026, 6, 30)
+    )
+    depreciation_service.post_run(run=run)
+
+    with pytest.raises(FixedAssetError) as exc:
+        asset_service.dispose_asset(asset=asset, kind="scrap", disposal_date=date(2026, 2, 1))
+    assert exc.value.code == "disposal_before_posted_depreciation"

@@ -182,8 +182,14 @@ Last updated: 2026-12-03. Branch `feat/school-pulse-shell-portal`. Tranche 1 is 
 - Full backend suite: 3058 passed, 9 skipped, 0 failed.
 - Next in T-AUD-01: the remaining 15 apps.
 
-## Uniforms audit, 2026-12-08, not yet committed
+## Uniforms audit, 2026-12-08, committed c5cc58d and pushed
 - D-066 to D-069 fixed: a sale is completed and voided once (locked); a sale cannot be future-dated and is checked against the stock on its date; a statement from a date carries the opening balance (page and CSV); malformed report filters are a 400.
 - No migration. Frontend: tsc, eslint and `npm test` (18/18) clean.
 - Full backend suite: 3063 passed, 9 skipped, 0 failed.
 - Next in T-AUD-01: the remaining 14 apps.
+
+## Fixed assets audit, 2026-12-08, not yet committed
+- D-070 to D-074 fixed: impairment counts in disposal, the register, the preview and reducing balance; a run is posted once and not over days already posted or from stale figures; an asset is disposed of once and not inside posted depreciation.
+- No migration.
+- Full backend suite: 3070 passed, 9 skipped, 0 failed.
+- Next in T-AUD-01: the remaining 13 apps.
