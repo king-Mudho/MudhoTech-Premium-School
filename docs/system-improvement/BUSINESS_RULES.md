@@ -78,6 +78,15 @@ Rules are also documented where they are enforced, in
 | BR-EXM-011 | Learners on the same percentage share a class position, and the next position skips (1, 1, 3). | `marks_service.class_results` | `test_learners_with_the_same_percentage_share_a_position` |
 | BR-EXM-012 | A percentage between whole-number bands gets the band it has reached (79.5 with B 70-79 and A 80-100 is a B). A gap of a whole mark or more is a mistake in the scale and gives no grade. | `marks_service.grade_for` | `test_a_percentage_between_whole_number_bands_gets_the_band_reached`, `test_a_real_gap_in_the_scale_still_gives_no_grade` |
 
+## School settings rules added by the audit
+| ID | Rule | Code | Tests |
+|---|---|---|---|
+| BR-SYS-002 | An academic year, term or currency that any record uses cannot be removed; the refusal (409) names what uses it. A year's unused terms go with it. | `settings_service.delete_academic_year`, `delete_academic_term`, `delete_currency` | `test_a_year_in_use_cannot_be_deleted`, `test_a_currency_in_use_cannot_be_deleted` |
+| BR-SYS-003 | Editing a year's dates cannot leave any of its terms outside it. | `AcademicYear.clean` | `test_a_year_cannot_shrink_past_its_terms` |
+| BR-SYS-004 | The current term always belongs to the current year: making a term current makes its year current, and making a year current clears a current term from another year. `is_current` changes only through set-current. | `settings_service.set_current_year`, `set_current_term`; serializers | `test_the_current_term_belongs_to_the_current_year` |
+| BR-BIL-002 (strengthened) | A document number counter can be moved forward but never back. | `NumberSequenceSerializer.validate_next_value` | `test_a_number_sequence_cannot_be_wound_back` |
+| BR-EXAM-001 (strengthened) | Grade bands lie between 0 and 100 per cent. | `GradeBand.clean` | `test_grade_bands_are_percentages` |
+
 ## Academics rules added by the audit
 | ID | Rule | Code | Tests |
 |---|---|---|---|

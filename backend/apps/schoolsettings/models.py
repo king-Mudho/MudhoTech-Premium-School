@@ -115,6 +115,16 @@ class AcademicYear(AuditedModel):
     def clean(self):
         if self.start_date and self.end_date and self.end_date <= self.start_date:
             raise ValidationError({"end_date": "End date must be after the start date."})
+        # BR-SYS-003. Editing a year's dates must not leave its terms outside it.
+        if self.pk and self.start_date and self.end_date:
+            outside = self.terms.exclude(
+                start_date__gte=self.start_date, end_date__lte=self.end_date
+            )
+            if outside.exists():
+                names = ", ".join(term.name for term in outside)
+                raise ValidationError(
+                    {"end_date": f"{names} would fall outside the year. Move the term first."}
+                )
 
 
 class AcademicTerm(AuditedModel):
@@ -241,6 +251,11 @@ class GradeBand(TimeStampedModel):
             return
         if self.mark_to < self.mark_from:
             raise ValidationError({"mark_to": "Upper bound must be >= lower bound."})
+        # BR-EXAM-001. Bands are percentages; one outside 0 to 100 never matches.
+        if self.mark_from < 0 or self.mark_to > 100:
+            raise ValidationError(
+                {"mark_from": "A band must lie between 0 and 100 per cent."}
+            )
         clash = (
             GradeBand.objects.filter(scale=self.scale)
             .exclude(pk=self.pk)

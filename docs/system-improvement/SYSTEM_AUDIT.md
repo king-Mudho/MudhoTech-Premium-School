@@ -67,6 +67,13 @@ Read: `examinations/services/marks_service.py`, and where `report_card_service.p
 - Defects found and fixed: D-030 (tied positions), D-031 (no grade between whole-number bands). Rules BR-EXM-011 and BR-EXM-012.
 - Noted, not changed: marks can still be corrected after an exam is published (published report cards keep their frozen values, and a correction reaches them only when republished); the settings screen accepts band edges with gaps.
 
+## School settings: audit of years, terms, currencies, grading and numbering (2026-12-07)
+Read: `schoolsettings/models.py`, `views.py`, `serializers.py`, `services/numbering_service.py`, and what refers to years, terms and currencies.
+- Sound: one current year, term, base currency and default scale (database constraints, refused cleanly as 400); terms sit inside their year and do not overlap; grade bands do not overlap; numbers are allocated under a row lock; the logo is checked and re-encoded; only the super admin can delete settings.
+- Defects found and fixed: D-056 to D-060. Rules BR-SYS-002 to BR-SYS-004; BR-BIL-002 and BR-EXAM-001 strengthened. No migration.
+- Behaviour change: on the Academic Years & Terms page, "Set current" on a term of another year now also makes that year current.
+- Noted, not changed: the current year or term can still be deleted when nothing uses it, leaving none current.
+
 ## Academics: audit of classes, allocations and the timetable (2026-12-07)
 Read: `academics/services/structure_service.py`, `timetable_service.py`, `views.py`, `serializers.py`, and the "mine" filters that call `own_class_sections`.
 - Sound: class levels are created with their sections atomically; names and subject codes are unique; allocations and class teachers are per year; timetable slots check start before end and teacher, class and room clashes on create.

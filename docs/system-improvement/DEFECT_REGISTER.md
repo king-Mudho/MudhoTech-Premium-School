@@ -57,3 +57,8 @@
 | D-053 | 2026-12-07 | academics | A refused class level edit still saved the new name and order | FIXED (BR-ACAD-002 strengthened) |
 | D-054 | 2026-12-07 | academics | Editing an allocation's teacher skipped the timetable clash checks, so a teacher could be double-booked | FIXED (BR-ACAD-013 strengthened) |
 | D-055 | 2026-12-07 | academics | "My classes" included classes taught in earlier years (academics list, and the medical, dormitory, sport and transport "mine" filters) | FIXED (BR-ACAD-009 strengthened) |
+| D-056 | 2026-12-07 | schoolsettings | Deleting an academic year, term or currency in use failed with a server error; deleting a year used only by subject allocations and class teachers silently deleted them | FIXED (BR-SYS-002) |
+| D-057 | 2026-12-07 | schoolsettings | A year's dates could be edited so its terms fell outside it | FIXED (BR-SYS-003) |
+| D-058 | 2026-12-07 | schoolsettings | A document number counter could be wound back, re-issuing receipt, invoice and payslip numbers already in use | FIXED (BR-BIL-002 strengthened) |
+| D-059 | 2026-12-07 | schoolsettings | The current term could belong to a year that was not current, and moving the year left the old term current | FIXED (BR-SYS-004) |
+| D-060 | 2026-12-07 | schoolsettings | Grade bands outside 0 to 100 per cent were accepted | FIXED (BR-EXAM-001 strengthened) |

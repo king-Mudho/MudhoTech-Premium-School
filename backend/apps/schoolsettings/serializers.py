@@ -93,6 +93,8 @@ class AcademicTermSerializer(ValidatedModelSerializer):
             "end_date",
             "is_current",
         )
+        # BR-SYS-004. Moved only by set-current, which keeps year and term together.
+        read_only_fields = ("is_current",)
 
 
 class AcademicYearSerializer(ValidatedModelSerializer):
@@ -101,6 +103,7 @@ class AcademicYearSerializer(ValidatedModelSerializer):
     class Meta:
         model = AcademicYear
         fields = ("id", "name", "start_date", "end_date", "is_current", "terms")
+        read_only_fields = ("is_current",)
 
 
 class GradeBandSerializer(ValidatedModelSerializer):
@@ -140,3 +143,21 @@ class NumberSequenceSerializer(serializers.ModelSerializer):
             "next_number_preview",
         )
         read_only_fields = ("key",)
+
+    def validate_next_value(self, value):
+        """
+        BR-BIL-002. The counter only moves forward: winding it back would issue
+        numbers that are already printed on receipts, invoices and payslips.
+        """
+        if self.instance is not None:
+            issued_up_to = (
+                NumberSequence.objects.filter(pk=self.instance.pk)
+                .values_list("next_value", flat=True)
+                .first()
+            )
+            if issued_up_to is not None and value < issued_up_to:
+                raise serializers.ValidationError(
+                    f"Numbers below {issued_up_to} may already be in use; "
+                    "the next number can only move forward."
+                )
+        return value
