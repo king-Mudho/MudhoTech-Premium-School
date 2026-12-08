@@ -78,6 +78,15 @@ Rules are also documented where they are enforced, in
 | BR-EXM-011 | Learners on the same percentage share a class position, and the next position skips (1, 1, 3). | `marks_service.class_results` | `test_learners_with_the_same_percentage_share_a_position` |
 | BR-EXM-012 | A percentage between whole-number bands gets the band it has reached (79.5 with B 70-79 and A 80-100 is a B). A gap of a whole mark or more is a mistake in the scale and gives no grade. | `marks_service.grade_for` | `test_a_percentage_between_whole_number_bands_gets_the_band_reached`, `test_a_real_gap_in_the_scale_still_gives_no_grade` |
 
+## Inventory rules added by the audit
+| ID | Rule | Code | Tests |
+|---|---|---|---|
+| BR-INV-003 (strengthened) | Stock cannot go negative on any date: an outbound movement is checked against the balance on its own date and every later day, so a backdated issue cannot take stock that had not yet arrived. | `stock_service.available_from`, `record_movement` | `test_stock_cannot_go_negative_on_any_date` |
+| BR-INV-006 (strengthened) | A return works from the issue as it stands, locked, so two clicks or two clerks bring the stock back once. | `stock_service.return_item` | `test_a_stale_return_cannot_bring_stock_back_twice` |
+| BR-INV-008 | A stock movement cannot be dated in the future. | `record_movement` | `test_a_movement_cannot_be_dated_in_the_future` |
+| BR-INV-009 | Stock is issued only to current staff, and received only into open stores; a closed store can still be emptied and take back returns. | `issue_item`, `record_movement` | `test_stock_goes_only_to_current_staff_and_open_stores` |
+| BR-INV-010 | A store or category with stock history cannot be deleted; the refusal (409) says what uses it. | `InUseOnDelete` in `inventory/views.py` | `test_a_store_or_category_in_use_cannot_be_deleted` |
+
 ## School settings rules added by the audit
 | ID | Rule | Code | Tests |
 |---|---|---|---|

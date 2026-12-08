@@ -67,6 +67,12 @@ Read: `examinations/services/marks_service.py`, and where `report_card_service.p
 - Defects found and fixed: D-030 (tied positions), D-031 (no grade between whole-number bands). Rules BR-EXM-011 and BR-EXM-012.
 - Noted, not changed: marks can still be corrected after an exam is published (published report cards keep their frozen values, and a correction reaches them only when republished); the settings screen accepts band edges with gaps.
 
+## Inventory: audit of stock, issues and reports (2026-12-08)
+Read: `inventory/services/stock_service.py`, `views.py`, `serializers.py`, `models.py`.
+- Sound: direction comes from the movement kind; stock on hand is computed from movements; outbound movements lock the item; an issue and its stock movement are written together; "still out" is derived, not flagged; due and return dates are separate; adjustments need a reason and `approve`; transfers are matched pairs; movements cannot be posted directly; an item with history cannot be deleted.
+- Defects found and fixed: D-061 to D-065. Rules BR-INV-008 to BR-INV-010; BR-INV-003 and BR-INV-006 strengthened. No migration.
+- Noted, not changed: the stock report values stock at each item's current unit cost, not the cost it was received at.
+
 ## School settings: audit of years, terms, currencies, grading and numbering (2026-12-07)
 Read: `schoolsettings/models.py`, `views.py`, `serializers.py`, `services/numbering_service.py`, and what refers to years, terms and currencies.
 - Sound: one current year, term, base currency and default scale (database constraints, refused cleanly as 400); terms sit inside their year and do not overlap; grade bands do not overlap; numbers are allocated under a row lock; the logo is checked and re-encoded; only the super admin can delete settings.

@@ -26,6 +26,7 @@
 | After the homework fixes (2026-12-07) | 3042 | 9 | 0 | **No failures.** 5 new tests (BR-HW-005 to 008, D-051) |
 | After the academics fixes (2026-12-07) | 3046 | 9 | 0 | **No failures.** 4 new tests (BR-ACAD-002, 009, 011, 013) |
 | After the school settings fixes (2026-12-07) | 3052 | 9 | 0 | **No failures.** 6 new tests (BR-SYS-002 to 004, BR-BIL-002, BR-EXAM-001) |
+| After the inventory fixes (2026-12-08) | 3058 | 9 | 0 | **No failures.** 6 new tests (BR-INV-003, 006, 008 to 010, D-065) |
 
 ## Certificates app
 121 tests pass, including 43 new ones in `apps/certificates/tests/test_designs.py`:
@@ -91,6 +92,8 @@ Homework (D-047 to D-051): 5 new tests in `homework/tests/test_api.py`; all 5 fa
 Academics (D-052 to D-055): 4 new tests in `academics/tests/test_api.py`; all 4 failed on the original code. One existing fixture changed: the dormitory tests' `year` (2026) is now `is_current=True`, as the medical, sport and transport fixtures already were. Two dormitory tests relied on "my classes" counting a year not flagged current; their assertions are unchanged. Academics, medical, dormitory, sport and transport apps: all pass. Full backend suite: 3046 passed, 9 skipped, 0 failed.
 
 School settings (D-056 to D-060): 6 new tests in `schoolsettings/tests/test_settings.py`; all 6 failed on the original code. No existing test changed. Schoolsettings, currency, examinations and legacy apps: all pass. Full backend suite: 3052 passed, 9 skipped, 0 failed.
+
+Inventory (D-061 to D-065): 6 new tests in `inventory/tests/test_stock.py` and `test_api.py`; all 6 failed on the original code. One existing test changed its dates, not its assertion: `test_overdue_is_counted_from_the_due_date` issued a projector in January 2020, before the fixture's stock arrived on 1 March 2026, which BR-INV-003 now refuses; it now issues on 2 March 2026 and still asserts 12 days overdue. Inventory, uniforms and fixed assets apps: all pass. Full backend suite: 3058 passed, 9 skipped, 0 failed.
 
 ## Frontend
 - `node --test`: 9/9 pass.

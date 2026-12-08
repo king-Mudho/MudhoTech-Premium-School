@@ -297,3 +297,32 @@ def test_a_teacher_cannot_touch_stock(teacher_client, stocked_chalk, main_store)
         format="json",
     ).status_code == 403
     assert teacher_client.get(reverse("v1:inventory:stock")).status_code == 403
+
+
+# ------------------------------------------------------------------ the audit
+
+
+def test_a_store_or_category_in_use_cannot_be_deleted(
+    admin_client, stocked_chalk, main_store, stationery
+):
+    """BR-INV-010. Refused with a reason, not a server error."""
+    response = admin_client.delete(reverse("v1:inventory:store-detail", args=[main_store.pk]))
+    assert response.status_code == 409
+    assert response.data["error"]["code"] == "store_in_use"
+
+    response = admin_client.delete(
+        reverse("v1:inventory:category-detail", args=[stationery.pk])
+    )
+    assert response.status_code == 409
+    assert response.data["error"]["code"] == "category_in_use"
+
+
+def test_a_malformed_filter_is_a_400(admin_client, stocked_chalk):
+    for name, params in (
+        ("stock", {"store": "abc"}),
+        ("stock", {"category": "abc"}),
+        ("ledger", {"item": "abc"}),
+        ("ledger", {"item": stocked_chalk.pk, "store": "abc"}),
+    ):
+        response = admin_client.get(reverse(f"v1:inventory:{name}"), params)
+        assert response.status_code == 400, (name, params)

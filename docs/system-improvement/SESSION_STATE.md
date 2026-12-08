@@ -169,8 +169,15 @@ Last updated: 2026-12-03. Branch `feat/school-pulse-shell-portal`. Tranche 1 is 
 - Full backend suite: 3046 passed, 9 skipped, 0 failed.
 - Next in T-AUD-01: the remaining 17 apps.
 
-## School settings audit, 2026-12-07, not yet committed
+## School settings audit, 2026-12-07, committed d02495c and pushed
 - D-056 to D-060 fixed: years, terms and currencies in use cannot be removed (409, naming what uses them); a year cannot shrink past its terms; number counters move only forward; the current term always belongs to the current year (set-current moves them together); grade bands lie within 0 to 100.
 - New `schoolsettings/services/settings_service.py`. No migration.
 - Full backend suite: 3052 passed, 9 skipped, 0 failed.
 - Next in T-AUD-01: the remaining 16 apps.
+
+## Inventory audit, 2026-12-08, not yet committed
+- D-061 to D-065 fixed: stock cannot go negative on any date, and movements cannot be future-dated; a stale return cannot return stock twice; stock goes only to current staff and open stores; stores and categories in use cannot be deleted (409); malformed report filters are a 400.
+- One existing test's dates changed: `test_overdue_is_counted_from_the_due_date` issued a projector in 2020, before the fixture's stock arrived (March 2026); it now issues on 2 March 2026, with the same 12-day assertion.
+- No migration. Docker Desktop had stopped (the test database was unreachable); it was started again and the database came back unchanged.
+- Full backend suite: 3058 passed, 9 skipped, 0 failed.
+- Next in T-AUD-01: the remaining 15 apps.

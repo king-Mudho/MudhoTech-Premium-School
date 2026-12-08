@@ -62,3 +62,8 @@
 | D-058 | 2026-12-07 | schoolsettings | A document number counter could be wound back, re-issuing receipt, invoice and payslip numbers already in use | FIXED (BR-BIL-002 strengthened) |
 | D-059 | 2026-12-07 | schoolsettings | The current term could belong to a year that was not current, and moving the year left the old term current | FIXED (BR-SYS-004) |
 | D-060 | 2026-12-07 | schoolsettings | Grade bands outside 0 to 100 per cent were accepted | FIXED (BR-EXAM-001 strengthened) |
+| D-061 | 2026-12-08 | inventory | Stock could go negative on a date: an issue backdated before the stock arrived, or one covered only by a future-dated receipt, was accepted | FIXED (BR-INV-003 strengthened, BR-INV-008) |
+| D-062 | 2026-12-08 | inventory | Returning the same issue twice from an older copy (a double click, or two clerks) put the stock back twice | FIXED (BR-INV-006 strengthened) |
+| D-063 | 2026-12-08 | inventory | Stock could be issued to staff who had left, and received into a closed store | FIXED (BR-INV-009) |
+| D-064 | 2026-12-08 | inventory | Deleting a store or category with stock history failed with a server error | FIXED (BR-INV-010) |
+| D-065 | 2026-12-08 | inventory | A non-numeric store, category or item filter on the stock report or ledger failed with a server error | FIXED |
