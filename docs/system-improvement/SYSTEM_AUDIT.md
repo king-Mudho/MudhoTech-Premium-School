@@ -67,6 +67,13 @@ Read: `examinations/services/marks_service.py`, and where `report_card_service.p
 - Defects found and fixed: D-030 (tied positions), D-031 (no grade between whole-number bands). Rules BR-EXM-011 and BR-EXM-012.
 - Noted, not changed: marks can still be corrected after an exam is published (published report cards keep their frozen values, and a correction reaches them only when republished); the settings screen accepts band edges with gaps.
 
+## Uniforms: audit of the shop, sales, payments and statements (2026-12-08)
+Read: `uniforms/services/pos_service.py`, `catalogue_service.py`, `views.py`, `models.py`, the uniform accounts page.
+- Sound: line and sale totals are computed by the service (and the line total is a database constraint); change is tendered less total; stock moves and the ledger posts in the sale's transaction; a completed sale is voided, not edited, with stock returned and the posting reversed; allocations are bounded by the payment and the sale; variants are deactivated, not deleted; voiding needs `approve`.
+- Defects found and fixed: D-066 to D-069. Rule BR-UNI-009; BR-UNI-004 and BR-UNI-007 strengthened. No migration.
+- Frontend: the uniform accounts statement shows the opening balance when a start date is chosen; the CSV carries it too.
+- Noted, not changed: a sale with money against it cannot be voided (BR-UNI-006, tested); for a walk-in, who always pays in full, that means a walk-in sale can never be voided, and there is no refund flow.
+
 ## Inventory: audit of stock, issues and reports (2026-12-08)
 Read: `inventory/services/stock_service.py`, `views.py`, `serializers.py`, `models.py`.
 - Sound: direction comes from the movement kind; stock on hand is computed from movements; outbound movements lock the item; an issue and its stock movement are written together; "still out" is derived, not flagged; due and return dates are separate; adjustments need a reason and `approve`; transfers are matched pairs; movements cannot be posted directly; an item with history cannot be deleted.

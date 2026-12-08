@@ -611,3 +611,72 @@ def test_the_draft_belongs_to_whoever_started_it(shop, admin_client):
 
     assert sale.sold_by == user
     assert UniformSale.objects.get(pk=sale.pk).status == SaleStatus.DRAFT
+
+
+# ------------------------------------------------------------------ the audit
+
+
+def test_a_sale_is_completed_once(stocked_shirt_m, shop, learner, chart, period):
+    """BR-UNI-009. Two clicks on Complete (or two tills) sell the stock once."""
+    from apps.inventory.services import stock_service
+
+    sale = _sale(shop, learner=learner)
+    pos_service.add_line(sale=sale, variant=stocked_shirt_m, quantity=5)
+    first = UniformSale.objects.get(pk=sale.pk)
+    second = UniformSale.objects.get(pk=sale.pk)
+    pos_service.complete_sale(sale=first, on_account=True)
+
+    with pytest.raises(UniformError) as exc:
+        pos_service.complete_sale(sale=second, on_account=True)
+    assert exc.value.code == "sale_not_draft"
+    assert stock_service.stock_on_hand(stocked_shirt_m.item, store=shop) == 45
+
+
+def test_a_sale_is_voided_once(stocked_shirt_m, shop, learner, chart, period):
+    """BR-UNI-009. A second void from an older copy changes nothing."""
+    from apps.inventory.services import stock_service
+
+    sale = _sale(shop, learner=learner)
+    pos_service.add_line(sale=sale, variant=stocked_shirt_m, quantity=5)
+    pos_service.complete_sale(sale=sale, on_account=True)
+    first = UniformSale.objects.get(pk=sale.pk)
+    second = UniformSale.objects.get(pk=sale.pk)
+    pos_service.void_sale(sale=first)
+
+    voided = pos_service.void_sale(sale=second)
+    assert voided.status == SaleStatus.VOIDED
+    assert stock_service.stock_on_hand(stocked_shirt_m.item, store=shop) == 50
+
+
+def test_a_sale_is_dated_when_the_stock_was_there(
+    stocked_shirt_m, shop, learner, chart, period
+):
+    """BR-UNI-004. Not before the stock arrived (5 January), and not in the future."""
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    with pytest.raises(UniformError) as exc:
+        pos_service.start_sale(
+            store=shop, learner=learner,
+            sold_on=timezone.localdate() + timedelta(days=30),
+        )
+    assert exc.value.code == "in_the_future"
+
+    early = pos_service.start_sale(store=shop, learner=learner, sold_on=date(2026, 1, 2))
+    with pytest.raises(UniformError) as exc:
+        pos_service.add_line(sale=early, variant=stocked_shirt_m, quantity=1)
+    assert exc.value.code == "insufficient_stock"
+
+
+def test_a_statement_from_a_date_carries_what_was_owed(
+    stocked_shirt_m, shop, learner, chart, period
+):
+    """BR-UNI-007. The closing balance is what the learner owes, whatever the window."""
+    sale = pos_service.start_sale(store=shop, learner=learner, sold_on=date(2026, 2, 2))
+    pos_service.add_line(sale=sale, variant=stocked_shirt_m, quantity=2)
+    sale = pos_service.complete_sale(sale=sale, on_account=True)
+
+    result = pos_service.statement(learner=learner, date_from=date(2026, 3, 1))
+    assert result["opening_balance"] == sale.total
+    assert result["closing_balance"] == sale.total

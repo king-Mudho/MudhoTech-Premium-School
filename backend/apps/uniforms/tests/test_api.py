@@ -476,3 +476,17 @@ def test_anonymous_is_rejected(shop):
 
     r = APIClient().get(reverse("v1:uniforms:sale-list"))
     assert r.status_code in (401, 403)
+
+
+# ------------------------------------------------------------------ the audit
+
+
+def test_a_malformed_filter_is_a_400(admin_client, shop):
+    for name, params in (
+        ("stock", {"store": "abc"}),
+        ("stock", {"product": "abc"}),
+        ("statement", {"learner": "abc"}),
+        ("sales-report", {"store": "abc"}),
+    ):
+        response = admin_client.get(reverse(f"v1:uniforms:{name}"), params)
+        assert response.status_code == 400, (name, params)

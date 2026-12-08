@@ -67,3 +67,7 @@
 | D-063 | 2026-12-08 | inventory | Stock could be issued to staff who had left, and received into a closed store | FIXED (BR-INV-009) |
 | D-064 | 2026-12-08 | inventory | Deleting a store or category with stock history failed with a server error | FIXED (BR-INV-010) |
 | D-065 | 2026-12-08 | inventory | A non-numeric store, category or item filter on the stock report or ledger failed with a server error | FIXED |
+| D-066 | 2026-12-08 | uniforms | Completing a sale twice from an older copy (a double click, or two tills) sold the stock twice and posted the ledger twice; a second void failed with a server error | FIXED (BR-UNI-009) |
+| D-067 | 2026-12-08 | uniforms | A sale dated before its stock arrived failed with a server error on completion; a sale could be dated in the future | FIXED (BR-UNI-004 strengthened) |
+| D-068 | 2026-12-08 | uniforms | A learner's statement from a date ignored what was owed before it, so its closing balance was wrong | FIXED (BR-UNI-007 strengthened) |
+| D-069 | 2026-12-08 | uniforms | A non-numeric store, product or learner filter on the stock, statement or sales reports failed with a server error | FIXED |

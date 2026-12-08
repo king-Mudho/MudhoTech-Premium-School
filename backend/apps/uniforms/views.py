@@ -67,6 +67,21 @@ def _csv_response(filename, header, rows):
     return response
 
 
+def _id_param(request, name):
+    """A numeric id from the query string, or (None, a 400) if it is not one."""
+    raw = request.query_params.get(name)
+    if raw in (None, ""):
+        return None, None
+    try:
+        return int(raw), None
+    except (TypeError, ValueError):
+        return None, build_error(
+            "invalid_id",
+            f"{name} must be a number.",
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+
+
 def _lookup(model, pk, label):
     obj = model.objects.filter(pk=pk).first()
     if obj is None:
@@ -396,11 +411,19 @@ class UniformStockLevelView(APIView):
 
         from apps.inventory.models import Store
 
+        store_id, error = _id_param(request, "store")
+        if error:
+            return error
+        product_id, error = _id_param(request, "product")
+        if error:
+            return error
         result = catalogue_service.stock_levels(
-            store=Store.objects.filter(pk=request.query_params.get("store")).first(),
-            product=UniformProduct.objects.filter(
-                pk=request.query_params.get("product")
-            ).first(),
+            store=Store.objects.filter(pk=store_id).first() if store_id else None,
+            product=(
+                UniformProduct.objects.filter(pk=product_id).first()
+                if product_id
+                else None
+            ),
             low_only=request.query_params.get("low") == "true",
             as_of=as_of,
         )
@@ -445,9 +468,10 @@ class UniformStatementView(APIView):
     def get(self, request):
         from apps.learners.models import Learner
 
-        learner = Learner.objects.filter(
-            pk=request.query_params.get("learner")
-        ).first()
+        learner_id, error = _id_param(request, "learner")
+        if error:
+            return error
+        learner = Learner.objects.filter(pk=learner_id).first() if learner_id else None
         if learner is None:
             return build_error(
                 "learner_required", "Pass ?learner=<id>.",
@@ -467,7 +491,8 @@ class UniformStatementView(APIView):
             return _csv_response(
                 f"uniform-statement-{learner.admission_no}.csv",
                 ["Date", "Type", "Reference", "Description", "Amount", "Balance"],
-                [
+                [["", "", "", "OPENING BALANCE", "", result["opening_balance"]]]
+                + [
                     [r["date"], r["kind"], r["reference"], r["description"],
                      r["amount"], r["balance"]]
                     for r in result["rows"]
@@ -506,10 +531,13 @@ class UniformSalesReportView(APIView):
 
         from apps.inventory.models import Store
 
+        store_id, error = _id_param(request, "store")
+        if error:
+            return error
         result = pos_service.sales_report(
             date_from=date_from,
             date_to=date_to,
-            store=Store.objects.filter(pk=request.query_params.get("store")).first(),
+            store=Store.objects.filter(pk=store_id).first() if store_id else None,
         )
         if request.query_params.get("export") == "csv":
             return _csv_response(

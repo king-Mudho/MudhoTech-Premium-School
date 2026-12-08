@@ -110,6 +110,7 @@ export default function UniformAccountsPage() {
   });
 
   const rows = statement.data?.rows ?? [];
+  const opening = Number(statement.data?.opening_balance ?? 0);
 
   return (
     <>
@@ -188,7 +189,7 @@ export default function UniformAccountsPage() {
                   message="Could not load the statement."
                   onRetry={() => statement.refetch()}
                 />
-              ) : rows.length === 0 ? (
+              ) : rows.length === 0 && opening === 0 ? (
                 <EmptyState
                   title="Nothing on this account"
                   description="No uniform sales or receipts in this period."
@@ -206,6 +207,16 @@ export default function UniformAccountsPage() {
                       </TableRow>
                     </TableHeader>
                     <TableBody>
+                      {dateFrom ? (
+                        <TableRow>
+                          <TableCell colSpan={4} className="text-muted-foreground">
+                            Opening balance (owed before {dateFrom})
+                          </TableCell>
+                          <TableCell className="text-end font-medium">
+                            <MoneyDisplay amount={statement.data?.opening_balance} />
+                          </TableCell>
+                        </TableRow>
+                      ) : null}
                       {rows.map((row) => (
                         <TableRow key={`${row.kind}-${row.reference}`}>
                           <TableCell className="tabular-figures">{row.date}</TableCell>

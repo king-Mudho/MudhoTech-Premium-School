@@ -78,6 +78,13 @@ Rules are also documented where they are enforced, in
 | BR-EXM-011 | Learners on the same percentage share a class position, and the next position skips (1, 1, 3). | `marks_service.class_results` | `test_learners_with_the_same_percentage_share_a_position` |
 | BR-EXM-012 | A percentage between whole-number bands gets the band it has reached (79.5 with B 70-79 and A 80-100 is a B). A gap of a whole mark or more is a mistake in the scale and gives no grade. | `marks_service.grade_for` | `test_a_percentage_between_whole_number_bands_gets_the_band_reached`, `test_a_real_gap_in_the_scale_still_gives_no_grade` |
 
+## Uniforms rules added by the audit
+| ID | Rule | Code | Tests |
+|---|---|---|---|
+| BR-UNI-009 | A sale is completed once and voided once: both work from the sale as it stands, locked, so a second click or till changes nothing. | `pos_service.complete_sale`, `void_sale` | `test_a_sale_is_completed_once`, `test_a_sale_is_voided_once` |
+| BR-UNI-004 (strengthened) | A sale cannot be dated in the future, and its lines are checked against the stock held on its own date (BR-INV-003); stock sold elsewhere in the meantime is a refusal, not a server error. | `start_sale`, `add_line`, `complete_sale` | `test_a_sale_is_dated_when_the_stock_was_there` |
+| BR-UNI-007 (strengthened) | A statement from a date opens with what was owed before it, so its closing balance is what the learner owes. | `pos_service.statement`; the uniform accounts page and CSV | `test_a_statement_from_a_date_carries_what_was_owed` |
+
 ## Inventory rules added by the audit
 | ID | Rule | Code | Tests |
 |---|---|---|---|

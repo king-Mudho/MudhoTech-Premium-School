@@ -15,6 +15,7 @@ BR-UNI-005  Selling moves the stock, in the same transaction.
 BR-UNI-006  A completed sale is voided, never edited.
 BR-UNI-007  An unpaid sale sits on the learner's account.
 BR-UNI-008  A sale posts revenue and cost of sales to the ledger.
+BR-UNI-009  A sale is completed once and voided once, however often it is asked.
 """
 
 from __future__ import annotations
@@ -131,6 +132,9 @@ def start_sale(
         raise UniformError(
             "no_customer", "A sale needs a learner or a customer name."
         )
+    # BR-UNI-004. The stock leaves on the sale's date; it cannot leave in the future.
+    if sold_on is not None and sold_on > timezone.localdate():
+        raise UniformError("in_the_future", "A sale cannot be dated in the future.")
 
     from apps.schoolsettings.services import numbering_service
 
@@ -165,7 +169,12 @@ def add_line(*, sale, variant, quantity, discount_amount=ZERO, user=None):
     if not variant.is_active:
         raise UniformError("variant_inactive", f"{variant.label} is not on sale.")
 
-    available = stock_service.stock_on_hand(variant.item, store=sale.store)
+    # What can leave on the sale's own date without the shop going negative on
+    # any later day (BR-INV-003): checking today's stock let a backdated sale
+    # through to fail with a server error at completion.
+    available = stock_service.available_from(
+        variant.item, store=sale.store, day=sale.sold_on
+    )
     already = (
         UniformSaleLine.objects.filter(sale=sale, variant=variant).aggregate(
             t=Sum("quantity")
@@ -217,7 +226,11 @@ def complete_sale(
     """
     from apps.inventory.models import MovementKind
     from apps.inventory.services import stock_service
+    from apps.inventory.services.stock_service import InventoryError
 
+    # BR-UNI-009. Work from the sale as it stands, locked: a second click on
+    # Complete holding an older copy sold the stock and posted the ledger twice.
+    sale = UniformSale.objects.select_for_update().get(pk=sale.pk)
     if sale.status != SaleStatus.DRAFT:
         raise UniformError("sale_not_draft", f"{sale.number} is already completed.")
     if not sale.lines.exists():
@@ -244,16 +257,20 @@ def complete_sale(
 
     # BR-UNI-005 — the stock leaves in the same transaction as the sale.
     for line in sale.lines.select_related("variant__item"):
-        stock_service.record_movement(
-            item=line.variant.item,
-            store=sale.store,
-            kind=MovementKind.ISSUE,
-            quantity=line.quantity,
-            moved_on=sale.sold_on,
-            reference=sale.number,
-            note=f"Uniform sale {sale.number}",
-            user=user,
-        )
+        try:
+            stock_service.record_movement(
+                item=line.variant.item,
+                store=sale.store,
+                kind=MovementKind.ISSUE,
+                quantity=line.quantity,
+                moved_on=sale.sold_on,
+                reference=sale.number,
+                note=f"Uniform sale {sale.number}",
+                user=user,
+            )
+        except InventoryError as exc:
+            # Stock sold elsewhere since the line was added: a refusal, not a 500.
+            raise UniformError(exc.code, exc.message) from exc
 
     sale.amount_tendered = amount_tendered
     sale.payment_method = payment_method
@@ -310,6 +327,8 @@ def void_sale(*, sale, reason="", user=None) -> UniformSale:
     from apps.inventory.models import MovementKind
     from apps.inventory.services import stock_service
 
+    # BR-UNI-009. Locked and re-read, so a second void returns the stock once.
+    sale = UniformSale.objects.select_for_update().get(pk=sale.pk)
     if sale.status == SaleStatus.VOIDED:
         return sale
     if sale.status == SaleStatus.DRAFT:
@@ -576,6 +595,17 @@ def statement(*, learner, date_from=None, date_to=None):
     """
     sales = learner.uniform_sales.filter(status=SaleStatus.COMPLETED)
     payments = learner.uniform_payments.all()
+
+    # BR-UNI-007. What was owed before the window opens, so the closing balance
+    # is what the learner owes whatever dates are chosen.
+    opening = ZERO
+    if date_from:
+        opening = (
+            sales.filter(sold_on__lt=date_from).aggregate(t=Sum("total"))["t"] or ZERO
+        ) - (
+            payments.filter(received_on__lt=date_from).aggregate(t=Sum("amount"))["t"]
+            or ZERO
+        )
     if date_from:
         sales = sales.filter(sold_on__gte=date_from)
         payments = payments.filter(received_on__gte=date_from)
@@ -604,7 +634,7 @@ def statement(*, learner, date_from=None, date_to=None):
     ]
     rows.sort(key=lambda row: (row["date"], row["reference"]))
 
-    running = ZERO
+    running = opening
     for row in rows:
         running += row["amount"]
         row["balance"] = running
@@ -613,6 +643,7 @@ def statement(*, learner, date_from=None, date_to=None):
         "learner": {"id": learner.pk, "name": learner.full_name},
         "date_from": date_from,
         "date_to": date_to,
+        "opening_balance": opening,
         "rows": rows,
         "closing_balance": running,
     }

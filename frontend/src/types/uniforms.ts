@@ -142,6 +142,8 @@ export interface UniformStatement {
   learner: { id: number; name: string };
   date_from: string | null;
   date_to: string | null;
+  /** Owed before `date_from`; zero when the statement starts at the beginning. */
+  opening_balance: Money;
   rows: UniformStatementRow[];
   closing_balance: Money;
 }
